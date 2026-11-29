@@ -939,6 +939,11 @@
 			frappe.set_route("List", doctype);
 		}
 
+		function profileNames(list) {
+			const names = (list || []).filter(Boolean);
+			return names.length ? names : ["__none__"];
+		}
+
 		function openEmployee(name) {
 			if (!name) return;
 			frappe.route_options = { person: name };
@@ -2135,11 +2140,19 @@
 			const month = [monthStart(), todayText()];
 			const grid = el("div", "kpi-grid");
 			const counts = el("div", "detail");
-			counts.appendChild(subTap(__("{0} active", [String(summary.active || 0)]), () => openList("Distributor Profile", { is_active: 1 })));
-			counts.appendChild(subTap(__("{0} inactive", [String(summary.inactive || 0)]), () => openList("Distributor Profile", { is_active: 0 })));
+			counts.appendChild(
+				subTap(__("{0} active", [String(summary.active || 0)]), () =>
+					openList("Distributor Profile", { name: ["in", profileNames(summary.active_customers)], is_active: 1 })
+				)
+			);
+			counts.appendChild(
+				subTap(__("{0} inactive", [String(summary.inactive || 0)]), () =>
+					openList("Distributor Profile", { name: ["in", profileNames(summary.inactive_customers)], is_active: 0 })
+				)
+			);
 			grid.appendChild(
 				kpiCard("counters", __("Distributors"), String(summary.distributors || 0), "neutral", counts, () =>
-					openList("Distributor Profile", {})
+					openList("Distributor Profile", { name: ["in", profileNames(summary.customers)] })
 				)
 			);
 			const primary = kpiCard(
@@ -2172,12 +2185,7 @@
 					String(summary.not_billed_30 || 0),
 					Number(summary.not_billed_30) > 0 ? "red" : "green",
 					"",
-					() => {
-						filters.book = "stale";
-						drawMis(misPayload);
-						const table = body.querySelector(".table-wrap");
-						if (table) table.scrollIntoView({ block: "start" });
-					}
+					() => openList("Distributor Profile", { name: ["in", profileNames(summary.stale_customers)] })
 				)
 			);
 			grid.appendChild(
@@ -2196,15 +2204,6 @@
 				)
 			);
 			body.appendChild(grid);
-			if (filters.book === "stale") {
-				const clear = el("button", "subtap", __("Showing distributors not billed in 30+ days. Show all."));
-				clear.type = "button";
-				clear.addEventListener("click", () => {
-					filters.book = "";
-					drawMis(misPayload);
-				});
-				body.appendChild(clear);
-			}
 			body.appendChild(
 				el(
 					"p",
@@ -2214,9 +2213,7 @@
 					)
 				)
 			);
-			let rows = sortedRows(data.rows || []);
-			if (filters.book === "stale") rows = rows.filter((row) => row.billing_stale);
-			body.appendChild(misTable(rows, currency));
+			body.appendChild(misTable(sortedRows(data.rows || []), currency));
 		}
 
 		function sortedRows(rows) {

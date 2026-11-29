@@ -11,7 +11,7 @@ from __future__ import annotations
 import frappe
 from frappe import _
 
-from melliflous_branding.activity import clean, same_person, sees_everyone, timeline
+from melliflous_branding.activity import clean, identity_from, people_directory, same_person, sees_everyone, timeline
 from melliflous_branding.vans import period_bounds
 from melliflous_branding.van_records import _iso
 
@@ -76,34 +76,33 @@ def ensure_activity_link() -> None:
 
 
 def _people():
-	found = []
-	seen = set()
+	sales = []
+	employees = []
+	users = []
 	if frappe.db.table_exists("Sales Person"):
-		for row in frappe.get_all("Sales Person", fields=["name", "sales_person_name"], limit=300):
-			label = clean(row.sales_person_name) or clean(row.name)
-			key = label.casefold()
-			if not key or key in seen:
-				continue
-			seen.add(key)
-			found.append({"person": row.name, "label": label, "kind": "Sales Person"})
+		fields = ["name", "sales_person_name"]
+		columns = set(frappe.db.get_table_columns("Sales Person") or [])
+		if "is_group" in columns:
+			fields.append("is_group")
+		sales = frappe.get_all("Sales Person", fields=fields, limit=300)
 	if frappe.db.table_exists("Employee"):
 		employee_filters = {}
 		if "status" in set(frappe.db.get_table_columns("Employee") or []):
 			employee_filters["status"] = "Active"
-		for row in frappe.get_all(
+		employees = frappe.get_all(
 			"Employee",
 			filters=employee_filters,
 			fields=["name", "employee_name", "user_id"],
 			limit=300,
-		):
-			label = clean(row.employee_name) or clean(row.user_id) or clean(row.name)
-			key = label.casefold()
-			if not key or key in seen:
-				continue
-			seen.add(key)
-			found.append({"person": row.user_id or row.name, "label": label, "kind": "Employee"})
-	found.sort(key=lambda row: row["label"].casefold())
-	return found
+		)
+	if frappe.db.table_exists("User"):
+		users = frappe.get_all(
+			"User",
+			filters={"enabled": 1, "user_type": "System User"},
+			fields=["name", "full_name", "email", "enabled", "user_type"],
+			limit=300,
+		)
+	return people_directory(sales, employees, users)
 
 
 def _people_for(user, email):
@@ -114,41 +113,58 @@ def _people_for(user, email):
 
 def _resolve(person) -> dict:
 	text = clean(person)
-	aliases = {text} if text else set()
-	label = text
 	user = ""
+	user_row = None
+	employee = None
+	sales = None
+	employee_of_sales = None
 	if text and frappe.db.exists("User", text):
 		user = text
-		email = frappe.db.get_value("User", text, "email") or ""
-		full = frappe.db.get_value("User", text, "full_name") or ""
-		aliases.update({email, full, text})
-		label = clean(full) or text
 	elif text and frappe.db.table_exists("User"):
 		found = frappe.db.get_value("User", {"email": text}, "name")
 		if found:
 			user = found
-			aliases.add(found)
-	if frappe.db.table_exists("Employee"):
-		employee = frappe.db.get_value("Employee", {"user_id": user or text}, ["name", "employee_name"], as_dict=True)
-		if not employee and text:
-			employee = frappe.db.get_value("Employee", {"employee_name": text}, ["name", "employee_name", "user_id"], as_dict=True)
-		if employee:
-			aliases.add(clean(employee.employee_name))
-			aliases.add(clean(employee.name))
-			if employee.get("user_id"):
-				user = user or employee.user_id
-				aliases.add(clean(employee.user_id))
-			label = clean(employee.employee_name) or label
 	if frappe.db.table_exists("Sales Person") and text:
 		sales = frappe.db.get_value("Sales Person", text, ["name", "sales_person_name", "employee"], as_dict=True)
 		if not sales:
-			sales = frappe.db.get_value("Sales Person", {"sales_person_name": text}, ["name", "sales_person_name", "employee"], as_dict=True)
-		if sales:
-			aliases.add(clean(sales.name))
-			aliases.add(clean(sales.sales_person_name))
-			label = clean(sales.sales_person_name) or label
-	aliases.discard("")
-	return {"user": user, "label": label, "aliases": aliases}
+			sales = frappe.db.get_value(
+				"Sales Person",
+				{"sales_person_name": text},
+				["name", "sales_person_name", "employee"],
+				as_dict=True,
+			)
+		if sales and sales.get("employee") and frappe.db.table_exists("Employee"):
+			employee_of_sales = frappe.db.get_value(
+				"Employee",
+				sales.employee,
+				["name", "employee_name", "user_id"],
+				as_dict=True,
+			)
+			if employee_of_sales and employee_of_sales.get("user_id"):
+				user = user or employee_of_sales.user_id
+	if frappe.db.table_exists("Employee"):
+		employee = frappe.db.get_value(
+			"Employee",
+			{"user_id": user or text},
+			["name", "employee_name", "user_id"],
+			as_dict=True,
+		)
+		if not employee and text:
+			employee = frappe.db.get_value(
+				"Employee",
+				{"employee_name": text},
+				["name", "employee_name", "user_id"],
+				as_dict=True,
+			)
+		if employee and employee.get("user_id"):
+			user = user or employee.user_id
+	if user and frappe.db.exists("User", user):
+		user_row = {
+			"name": user,
+			"email": frappe.db.get_value("User", user, "email") or "",
+			"full_name": frappe.db.get_value("User", user, "full_name") or "",
+		}
+	return identity_from(text, user_row, employee, sales, employee_of_sales)
 
 
 def _events(identity, start, end) -> list:
@@ -163,6 +179,7 @@ def _events(identity, start, end) -> list:
 	events.extend(_comments(user, aliases, start_s, end_stamp))
 	events.extend(_todos(user, start_s, end_stamp))
 	events.extend(_versions(user, start_s, end_stamp))
+	events.extend(_sales_team(aliases, start_s, end_s))
 	return events
 
 
@@ -308,6 +325,52 @@ def _todos(user, start_s, end_stamp):
 		}
 		for row in rows
 	]
+
+
+def _sales_team(aliases, start_s, end_s):
+	"""Invoices and orders where this person is on the sales team, even if someone else saved them."""
+	if not aliases or not start_s or not frappe.db.table_exists("Sales Team"):
+		return []
+	parents = {}
+	for alias in aliases:
+		if not alias:
+			continue
+		try:
+			rows = frappe.get_all(
+				"Sales Team",
+				filters={"sales_person": alias, "parenttype": ["in", ["Sales Invoice", "Sales Order"]]},
+				fields=["parent", "parenttype"],
+				limit=80,
+			)
+		except Exception:
+			continue
+		for row in rows:
+			parents.setdefault(row.parenttype, set()).add(row.parent)
+	events = []
+	for parenttype, names in parents.items():
+		if not names or not frappe.db.table_exists(parenttype):
+			continue
+		date_field = "posting_date" if parenttype == "Sales Invoice" else "transaction_date"
+		try:
+			docs = frappe.get_all(
+				parenttype,
+				filters={"name": ["in", list(names)], date_field: ["between", [start_s, end_s]]},
+				fields=["name", "customer_name", date_field, "docstatus"],
+				limit=40,
+			)
+		except Exception:
+			continue
+		for doc in docs:
+			events.append(
+				{
+					"when": str(doc.get(date_field) or ""),
+					"doctype": parenttype,
+					"name": doc.name,
+					"title": clean(doc.get("customer_name")) or doc.name,
+					"action": "Sales team",
+				}
+			)
+	return events
 
 
 def _versions(user, start_s, end_stamp):
