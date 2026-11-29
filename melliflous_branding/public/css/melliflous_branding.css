@@ -745,8 +745,34 @@ body.desktop-page .module-folder-app[data-melliflous-tone="brand"] .module-folde
 	text-transform: uppercase;
 	opacity: 0.85;
 }
+.melliflous-360 .band-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
 .melliflous-360 .person-value {
 	font-weight: 700;
+}
+.melliflous-360 .pill.edit-profile {
+	margin-top: 0;
+	background: #fff;
+	color: #7A0019;
+	min-height: 44px;
+}
+.melliflous-360 .person-unset {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+	text-decoration: underline;
 }
 .melliflous-360 .status-pill {
 	display: inline-block;

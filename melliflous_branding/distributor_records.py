@@ -23,6 +23,7 @@ from melliflous_branding.distributors import (
 	build_dashboard,
 	build_distributor_mis,
 	build_history,
+	can_edit_distributor_profile,
 	can_file,
 	can_open_distributor_360,
 	can_read_activity,
@@ -44,6 +45,7 @@ from melliflous_branding.distributors import (
 	plan_target_save,
 	prefill_rows,
 	prepare_profile_values,
+	profile_changes,
 	received_by_item,
 	recommended_monthly_target,
 	statement_period,
@@ -123,10 +125,14 @@ def _profile_match_sql(user, persons, table="`tabDistributor Profile`") -> str:
 
 
 def profile_permission_query(user=None):
-	user = _limited_user(user)
-	if not user:
-		return ""
-	return _profile_match_sql(user, sales_persons_for_user(user))
+	from melliflous_branding.company_records import doctype_condition, merge_conditions
+
+	user = user or frappe.session.user
+	limited = _limited_user(user)
+	assigned = ""
+	if limited:
+		assigned = _profile_match_sql(limited, sales_persons_for_user(limited))
+	return merge_conditions(assigned, doctype_condition(user, "Distributor Profile"))
 
 
 def _activity_permission_query(user, table, identity_columns, sales_person_column=False):
@@ -148,19 +154,33 @@ def _activity_permission_query(user, table, identity_columns, sales_person_colum
 
 
 def visit_permission_query(user=None):
-	return _activity_permission_query(user, "`tabDistributor Visit`", ("salesman", "owner"), True)
+	return _with_company(user, "Distributor Visit", _activity_permission_query(user, "`tabDistributor Visit`", ("salesman", "owner"), True))
 
 
 def statement_permission_query(user=None):
-	return _activity_permission_query(user, "`tabDistributor Stock Statement`", ("owner",), False)
+	return _with_company(
+		user,
+		"Distributor Stock Statement",
+		_activity_permission_query(user, "`tabDistributor Stock Statement`", ("owner",), False),
+	)
 
 
 def complaint_permission_query(user=None):
-	return _activity_permission_query(user, "`tabDistributor Complaint`", ("assigned_to", "owner"), False)
+	return _with_company(
+		user,
+		"Distributor Complaint",
+		_activity_permission_query(user, "`tabDistributor Complaint`", ("assigned_to", "owner"), False),
+	)
 
 
 def benefit_permission_query(user=None):
 	return _activity_permission_query(user, "`tabDistributor Benefit`", ("owner",), False)
+
+
+def _with_company(user, doctype, base) -> str:
+	from melliflous_branding.company_records import doctype_condition, merge_conditions
+
+	return merge_conditions(base, doctype_condition(user, doctype))
 
 
 def _has_activity(doc, ptype, user, identity):
@@ -193,28 +213,51 @@ def _has_activity(doc, ptype, user, identity):
 
 
 def has_profile_permission(doc, ptype="read", user=None):
-	if not doc or isinstance(doc, str):
+	from melliflous_branding.company_records import doc_company_allowed, named_allowed, viewer as company_viewer
+
+	if isinstance(doc, str):
+		return named_allowed("Distributor Profile", doc, user)
+	if doc and not doc_company_allowed(doc, user, "company"):
+		return False
+	if not doc:
 		return True
+	person = company_viewer(user)
+	if ptype in {"write", "create", "delete", "import", "share"}:
+		return can_edit_distributor_profile(person["user"], person["email"], person["roles"])
 	viewer = _viewer(user)
 	if is_manager(viewer):
 		return True
 	if "Sales User" not in set(viewer["roles"]):
 		return True
-	if ptype == "delete" or ptype in {"write", "create", "import", "share"}:
-		return False
 	return can_see_profile(viewer, doc)
 
 
 def has_visit_permission(doc, ptype="read", user=None):
+	if not _company_doc_ok(doc, user, "Distributor Visit"):
+		return False
 	return _has_activity(doc, ptype, user, VISIT_IDENTITY)
 
 
 def has_statement_permission(doc, ptype="read", user=None):
+	if not _company_doc_ok(doc, user, "Distributor Stock Statement"):
+		return False
 	return _has_activity(doc, ptype, user, STATEMENT_IDENTITY)
 
 
 def has_complaint_permission(doc, ptype="read", user=None):
+	if not _company_doc_ok(doc, user, "Distributor Complaint"):
+		return False
 	return _has_activity(doc, ptype, user, COMPLAINT_IDENTITY)
+
+
+def _company_doc_ok(doc, user, doctype) -> bool:
+	from melliflous_branding.company_records import doc_company_allowed, named_allowed
+
+	if isinstance(doc, str):
+		return named_allowed(doctype, doc, user)
+	if not doc:
+		return True
+	return doc_company_allowed(doc, user, "company")
 
 
 def has_benefit_permission(doc, ptype="read", user=None):
@@ -847,18 +890,78 @@ def profile_defaults(customer):
 
 
 @frappe.whitelist()
+def save_distributor_profile(customer, company=None, values=None):
+	"""Create or update the profile on the distributor card. Merge is not involved."""
+	from melliflous_branding.company_records import assert_customer_visible, refuse_company, viewer as company_viewer
+
+	user = require_signed_in()
+	person = company_viewer(user)
+	if not can_edit_distributor_profile(person["user"], person["email"], person["roles"]):
+		frappe.throw(_("You cannot edit distributor profiles."), frappe.PermissionError)
+	customer = clean_text(customer)
+	if not customer:
+		frappe.throw(_("Pick a distributor."))
+	if isinstance(values, str):
+		values = json.loads(values) if values else {}
+	values = values or {}
+	if frappe.db.exists("Customer", customer):
+		assert_customer_visible(customer, user)
+	current = _profile_row(customer)
+	company = clean_text(company) or clean_text(values.get("company")) or (current or {}).get("company")
+	refuse_company(company, user)
+	if current and not person["all"] and clean_text(current.get("company")) not in set(person["companies"]):
+		frappe.throw(_("You cannot edit this distributor."), frappe.PermissionError)
+	try:
+		cleaned = profile_changes(current, values, customer, company, getdate(frappe.utils.today()))
+	except DistributorError as exc:
+		_throw(exc)
+	refuse_company(cleaned.get("company"), user)
+	writable = (
+		"company",
+		"account_manager",
+		"sales_person",
+		"salesman",
+		"territory",
+		"area",
+		"counters",
+		"visit_frequency",
+		"is_active",
+		"notes",
+	)
+	if current:
+		doc = frappe.get_doc("Distributor Profile", current.name)
+		for field in writable:
+			doc.set(field, cleaned.get(field))
+		doc.save(ignore_permissions=True)
+	else:
+		doc = frappe.get_doc({"doctype": "Distributor Profile", "customer": customer})
+		for field in writable:
+			doc.set(field, cleaned.get(field))
+		doc.insert(ignore_permissions=True)
+	return {"profile": _profile_view(doc.as_dict()) if hasattr(doc, "as_dict") else {}}
+
+
+@frappe.whitelist()
 def dashboard(customer, company=None, growth_pct=None, history_preset=None):
+	from melliflous_branding.company_records import assert_customer_visible, refuse_company, viewer as company_viewer
+
 	require_signed_in()
 	customer = clean_text(customer)
 	if not customer:
 		frappe.throw(_("Pick a distributor."))
+	if frappe.db.exists("Customer", customer):
+		assert_customer_visible(customer)
 	profile = _profile_row(customer)
 	viewer = _viewer()
+	person = company_viewer()
+	if profile and not person["all"] and clean_text(profile.get("company")) not in set(person["companies"]):
+		profile = None
 	if not is_manager(viewer) and not can_see_profile(viewer, profile):
 		frappe.throw(_("This distributor is not assigned to you."), frappe.PermissionError)
 	company = clean_text(company) or (profile or {}).get("company") or frappe.defaults.get_user_default("company")
 	if not company:
 		frappe.throw(_("Pick a company."))
+	refuse_company(company)
 	try:
 		bundle = fetch_bundle(customer, company, profile)
 		bundle["current_target"] = _current_month_target(customer, company)
@@ -866,6 +969,7 @@ def dashboard(customer, company=None, growth_pct=None, history_preset=None):
 		built = build_dashboard(bundle, today, growth_pct, _target_settings())
 		window = history_window(history_preset, today, fiscal_start_month())
 		built["history"] = build_history(_history_facts(customer, company, window), today, window["preset"], fiscal_start_month())
+		built["can_edit_profile"] = can_edit_distributor_profile(person["user"], person["email"], person["roles"])
 		return built
 	except DistributorError as exc:
 		_throw(exc)
@@ -1026,10 +1130,13 @@ def distributor_mis(
 	division=None,
 ):
 	"""Book of distributors the user may see. Totals come from grouped queries, not one query per row."""
+	from melliflous_branding.company_records import refuse_company
+
 	_require_360()
 	company = clean_text(company) or frappe.defaults.get_user_default("company")
 	if not company:
 		frappe.throw(_("Pick a company."))
+	refuse_company(company)
 	if division is None:
 		division = frappe.defaults.get_user_default("division")
 	today = getdate(frappe.utils.today())
@@ -1075,6 +1182,9 @@ def set_distributor_target(customer, company=None, source=None, amount=None, tar
 	company = clean_text(company) or (profile or {}).get("company") or frappe.defaults.get_user_default("company")
 	if not company:
 		frappe.throw(_("Pick a company."))
+	from melliflous_branding.company_records import refuse_company
+
+	refuse_company(company)
 	today = getdate(frappe.utils.today())
 	months = trailing_months(today, 6)
 	metrics = _mis_metrics([{"customer": customer}], company, today, months)
@@ -1991,8 +2101,19 @@ def _follow_up_facts(profiles):
 	return facts
 
 
+def ensure_distributor_editor() -> None:
+	"""The role exists so AJ can grant it. This does not add it to any user."""
+	if not frappe.db.exists("DocType", "Role"):
+		return
+	if not frappe.db.exists("Role", "Distributor Editor"):
+		frappe.get_doc(
+			{"doctype": "Role", "role_name": "Distributor Editor", "desk_access": 1}
+		).insert(ignore_permissions=True)
+
+
 def ensure_distributor_places():
 	"""Put the distributor shortcuts back if a migrate left them off the workspace or the sidebar."""
+	_quietly("Distributor editor role", ensure_distributor_editor)
 	_quietly("Distributor shortcuts", _ensure_workspace)
 	_quietly("Distributor sidebar", _ensure_sidebar)
 

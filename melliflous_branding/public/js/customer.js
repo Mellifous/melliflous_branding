@@ -2,6 +2,10 @@
 // Disabled stays a separate checkbox. Aadhaar rows do not keep a number.
 frappe.ui.form.on("Customer", {
 	refresh(frm) {
+		if (frm.is_new() && !frm.doc.custom_company) {
+			const company = frappe.defaults.get_user_default("company");
+			if (company) frm.set_value("custom_company", company);
+		}
 		const status = frm.doc.custom_billing_status;
 		if (status === "Blocked" || status === "Blacklisted") {
 			frm.page.set_indicator(__(status), "red");

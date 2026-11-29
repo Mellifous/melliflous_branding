@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
+from melliflous_branding.companies import active_flag, can_edit_distributor_profile
 from melliflous_branding.customer_compliance import (
 	ComplianceError,
 	clean_billing_status,
@@ -199,6 +200,32 @@ def next_visit_due(last_visit, frequency, today):
 	if frequency == "Fortnightly":
 		return last + timedelta(days=14)
 	return add_months(last, 1)
+
+
+def profile_changes(current, incoming, customer, company, today) -> dict:
+	"""Fields the edit dialog may change. The customer stays the one on the card."""
+	current = current or {}
+	incoming = dict(incoming or {})
+	if "status" in incoming and "is_active" not in incoming:
+		incoming["is_active"] = incoming.get("status")
+	merged = {
+		"customer": clean_text(customer) or clean_text(current.get("customer")),
+		"company": clean_text(incoming.get("company")) or clean_text(company) or clean_text(current.get("company")),
+		"visit_frequency": clean_text(incoming.get("visit_frequency")) or clean_text(current.get("visit_frequency")) or "Monthly",
+		"counters": incoming.get("counters") if "counters" in incoming else current.get("counters"),
+		"is_active": active_flag(
+			incoming.get("is_active") if "is_active" in incoming else current.get("is_active"),
+			default=1,
+		),
+		"area": incoming.get("area") if "area" in incoming else current.get("area"),
+		"last_visit_date": current.get("last_visit_date"),
+	}
+	prepared = prepare_profile_values(merged, today)
+	for field in ("account_manager", "sales_person", "salesman", "territory", "notes"):
+		raw = incoming.get(field) if field in incoming else current.get(field)
+		prepared[field] = clean_text(raw) or None
+	prepared["area"] = clean_text(prepared.get("area")) or None
+	return prepared
 
 
 def prepare_profile_values(row, today) -> dict:
@@ -1016,6 +1043,7 @@ def _profile_view(profile):
 		return None
 	return {
 		"name": profile.get("name") or profile.get("customer"),
+		"company": clean_text(profile.get("company")),
 		"account_manager": clean_text(profile.get("account_manager")),
 		"sales_person": clean_text(profile.get("sales_person")),
 		"salesman": clean_text(profile.get("salesman")),

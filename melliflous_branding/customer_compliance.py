@@ -29,6 +29,28 @@ EXPIRY_SOON_DAYS = 30
 
 CUSTOMER_CUSTOM_FIELDS = (
 	{
+		"fieldname": "custom_company",
+		"label": "Company",
+		"fieldtype": "Link",
+		"options": "Company",
+		"insert_after": "customer_name",
+		"in_standard_filter": 1,
+		"in_list_view": 1,
+		"ignore_user_permissions": 1,
+		"description": (
+			"Home company. People of that company can see this customer. "
+			"Add a row under Also visible to when another company should see the same customer."
+		),
+	},
+	{
+		"fieldname": "custom_also_companies",
+		"label": "Also visible to",
+		"fieldtype": "Table",
+		"options": "Customer Company",
+		"insert_after": "custom_company",
+		"description": "Extra companies. Leave this empty unless the customer is shared.",
+	},
+	{
 		"fieldname": "custom_billing_status",
 		"label": "Billing Status",
 		"fieldtype": "Select",

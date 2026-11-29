@@ -2,6 +2,33 @@
  {
   "doctype": "Custom Field",
   "dt": "Customer",
+  "fieldname": "custom_company",
+  "fieldtype": "Link",
+  "label": "Company",
+  "options": "Company",
+  "insert_after": "customer_name",
+  "in_standard_filter": 1,
+  "in_list_view": 1,
+  "ignore_user_permissions": 1,
+  "description": "Home company. People of that company can see this customer. Add a row under Also visible to when another company should see the same customer.",
+  "module": "Melliflous Branding",
+  "name": "Customer-custom_company"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Customer",
+  "fieldname": "custom_also_companies",
+  "fieldtype": "Table",
+  "label": "Also visible to",
+  "options": "Customer Company",
+  "insert_after": "custom_company",
+  "description": "Extra companies. Leave this empty unless the customer is shared.",
+  "module": "Melliflous Branding",
+  "name": "Customer-custom_also_companies"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Customer",
   "fieldname": "custom_billing_status",
   "fieldtype": "Select",
   "label": "Billing Status",
