@@ -115,22 +115,25 @@ def choose_company(saved: str | None, companies: list[str]) -> str | None:
 	return None
 
 
-def companies_for_user(permission_names: list[str], readable_companies: list[str]) -> list[str]:
+def companies_for_user(
+	permission_names: list[str], readable_companies: list[str], *, unrestricted: bool = False
+) -> list[str]:
 	"""Companies the picker may offer.
 
-	User Permissions on Company restrict the list. With none, the user is
-	unrestricted and sees every company they can read. Names are de-duplicated
-	and sorted so the control is stable.
+	User Permissions on Company are the list. With none, the picker is empty
+	unless this person sees every company. Names are de-duplicated and sorted.
 	"""
+	if unrestricted:
+		return sorted(_unique(readable_companies), key=str.casefold)
 	permitted = _unique(permission_names)
-	if permitted:
-		known = set(_unique(readable_companies))
-		# An empty readable list means we could not list Company (for example the
-		# user cannot read the DocType). Keep the permission names in that case.
-		if known:
-			permitted = [name for name in permitted if name in known]
-		return sorted(permitted, key=str.casefold)
-	return sorted(_unique(readable_companies), key=str.casefold)
+	if not permitted:
+		return []
+	known = set(_unique(readable_companies))
+	# An empty readable list means we could not list Company (for example the
+	# user cannot read the DocType). Keep the permission names in that case.
+	if known:
+		permitted = [name for name in permitted if name in known]
+	return sorted(permitted, key=str.casefold)
 
 
 def status_colour(status: str | None, colours: dict[str, str] | None = None) -> str | None:

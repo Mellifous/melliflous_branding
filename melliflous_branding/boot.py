@@ -63,6 +63,12 @@ def boot_session(bootinfo):
 		apply_invoice_boot(bootinfo)
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not apply invoice admin")
+	try:
+		from melliflous_branding.company_access_records import hide_company_access_link
+
+		hide_company_access_link(bootinfo, getattr(frappe.session, "user", None))
+	except Exception:
+		frappe.logger("melliflous_branding").exception("Could not hide Company Access")
 
 
 def branding_boot() -> dict:

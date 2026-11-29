@@ -79,8 +79,34 @@
 	text-transform: uppercase;
 	opacity: 0.85;
 }
+.melliflous-360 .band-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
 .melliflous-360 .person-value {
 	font-weight: 700;
+}
+.melliflous-360 .pill.edit-profile {
+	margin-top: 0;
+	background: #fff;
+	color: #7A0019;
+	min-height: 44px;
+}
+.melliflous-360 .person-unset {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+	text-decoration: underline;
 }
 .melliflous-360 .status-pill {
 	display: inline-block;
@@ -1155,11 +1181,23 @@
 
 		function headerBand(data, profile) {
 			const band = el("div", "band");
+			const head = el("div", "band-head");
 			const title = el("div", "band-title", data.customer_name || data.customer || __("Distributor"));
-			band.appendChild(title);
+			head.appendChild(title);
+			if (data.can_edit_profile) {
+				head.appendChild(pill(__("Edit"), "edit-profile", () => editProfile(data)));
+			}
+			band.appendChild(head);
 			const people = el("div", "band-people");
 			people.appendChild(person(__("Account manager"), profile && profile.account_manager, true));
-			people.appendChild(person(__("Salesman"), (profile && (profile.sales_person || profile.salesman)) || "", true));
+			people.appendChild(
+				person(
+					__("Salesman"),
+					(profile && (profile.sales_person || profile.salesman)) || "",
+					true,
+					data.can_edit_profile ? () => editProfile(data) : null
+				)
+			);
 			if (profile && (profile.area || profile.territory)) {
 				people.appendChild(person(__("Area"), [profile.area, profile.territory].filter(Boolean).join(" · ")));
 			}
@@ -1187,15 +1225,98 @@
 			}
 			if (!profile) {
 				band.appendChild(el("p", "band-note", __("No distributor profile yet.")));
-				if (frappe.model && frappe.model.can_create && frappe.model.can_create("Distributor Profile")) {
-					const create = pill(__("New Profile"), "stock", () => {
-						frappe.route_options = { customer: data.customer, company: data.company };
-						frappe.new_doc("Distributor Profile");
-					});
-					band.appendChild(create);
-				}
 			}
 			return band;
+		}
+
+		function editProfile(data) {
+			if (!data || !data.can_edit_profile || !frappe.ui || !frappe.ui.Dialog) return;
+			const profile = data.profile || {};
+			const dialog = new frappe.ui.Dialog({
+				title: profile.name ? __("Edit distributor") : __("New distributor profile"),
+				fields: [
+					{
+						fieldname: "sales_person",
+						fieldtype: "Link",
+						label: __("Sales Person"),
+						options: "Sales Person",
+						default: profile.sales_person || "",
+					},
+					{
+						fieldname: "salesman",
+						fieldtype: "Link",
+						label: __("Salesman"),
+						options: "User",
+						default: profile.salesman || "",
+						description: __("The desk user, when the salesman is not a Sales Person."),
+					},
+					{
+						fieldname: "account_manager",
+						fieldtype: "Link",
+						label: __("Account Manager"),
+						options: "User",
+						default: profile.account_manager || "",
+					},
+					{
+						fieldname: "territory",
+						fieldtype: "Link",
+						label: __("Territory"),
+						options: "Territory",
+						default: profile.territory || "",
+					},
+					{ fieldname: "area", fieldtype: "Data", label: __("Area"), default: profile.area || "" },
+					{
+						fieldname: "counters",
+						fieldtype: "Int",
+						label: __("Counters Served"),
+						default: profile.counters || 0,
+					},
+					{
+						fieldname: "visit_frequency",
+						fieldtype: "Select",
+						label: __("Visit Frequency"),
+						options: "Weekly\nFortnightly\nMonthly",
+						default: profile.visit_frequency || "Monthly",
+						reqd: 1,
+					},
+					{
+						fieldname: "status",
+						fieldtype: "Select",
+						label: __("Status"),
+						options: "Active\nInactive",
+						default: profile.is_active === 0 ? "Inactive" : "Active",
+						reqd: 1,
+					},
+					{
+						fieldname: "company",
+						fieldtype: "Link",
+						label: __("Company"),
+						options: "Company",
+						default: profile.company || data.company || "",
+						reqd: 1,
+					},
+					{ fieldname: "notes", fieldtype: "Small Text", label: __("Notes"), default: profile.notes || "" },
+				],
+				primary_action_label: __("Save"),
+				primary_action(values) {
+					dialog.disable_primary_action();
+					frappe
+						.call({
+							method: `${API}.save_distributor_profile`,
+							args: { customer: data.customer, company: values.company, values },
+						})
+						.then(() => {
+							dialog.hide();
+							state = null;
+							load();
+						})
+						.catch((error) => {
+							dialog.enable_primary_action();
+							show(errorText(error), true);
+						});
+				},
+			});
+			dialog.show();
 		}
 
 		function documentsPanel(data) {
@@ -1593,7 +1714,7 @@
 			link.click();
 		}
 
-		function person(label, value, linked) {
+		function person(label, value, linked, onEmpty) {
 			const node = el("div", "person");
 			node.appendChild(el("span", "person-label", label));
 			if (linked && value) {
@@ -1601,6 +1722,11 @@
 				who.type = "button";
 				who.addEventListener("click", () => openEmployee(value));
 				node.appendChild(who);
+			} else if (!value && onEmpty) {
+				const empty = el("button", "person-value person-unset", __("Not set"));
+				empty.type = "button";
+				empty.addEventListener("click", onEmpty);
+				node.appendChild(empty);
 			} else {
 				node.appendChild(el("span", "person-value", value || __("Not set")));
 			}

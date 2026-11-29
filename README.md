@@ -28,8 +28,8 @@ Choosing a company calls `melliflous_branding.api.set_default_company`, which wr
 
 Who sees which companies:
 
-- User Permissions on Company limit the list to those companies, including a permission that applies only to one DocType.
-- A user with no Company user permission is unrestricted and sees every Company they can read. Administrator is in this group.
+- User Permissions on Company are the only companies a person can switch to.
+- A user with no Company user permission sees no company. Administrator, System Manager, and akash@skgourmetspices.com still see every company.
 - One or zero companies: no picker.
 
 ### iPhone and Add to Home Screen

@@ -522,11 +522,7 @@ def _customer_problem(label, context) -> str | None:
 		return None
 	known = (context.get("known_customers") or {}).get(key)
 	if known:
-		other = clean(known.get("company"))
-		shown = known.get("name") or label
-		if other and company and fold(other) != fold(company):
-			return f"Customer {shown} belongs to {other}, not {company}."
-		return f"You cannot bill {shown} for {company}."
+		return "You cannot bill this customer."
 	return f"Customer {label} is not on this site."
 
 

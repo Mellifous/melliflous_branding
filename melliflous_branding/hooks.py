@@ -66,6 +66,7 @@ doc_events = {
 	},
 	"Customer": {
 		"validate": [
+			"melliflous_branding.company_records.prepare_customer_company",
 			"melliflous_branding.customer_records.validate_customer",
 			"melliflous_branding.division_records.apply_division",
 		],
@@ -154,6 +155,8 @@ fixtures = [
 	{
 		"doctype": "Custom Field",
 		"filters": [["name", "in", [
+			"Customer-custom_company",
+			"Customer-custom_also_companies",
 			"Customer-custom_billing_status",
 			"Customer-custom_block_reason",
 			"Customer-custom_blocked_by",
@@ -175,6 +178,11 @@ scheduler_events = {
 }
 
 permission_query_conditions = {
+	"Customer": "melliflous_branding.company_records.customer_permission_query",
+	"Sales Invoice": "melliflous_branding.company_records.sales_invoice_permission_query",
+	"Sales Order": "melliflous_branding.company_records.sales_order_permission_query",
+	"Quotation": "melliflous_branding.company_records.quotation_permission_query",
+	"Payment Entry": "melliflous_branding.company_records.payment_entry_permission_query",
 	"Customer Primary Target": "melliflous_branding.target_records.get_permission_query_conditions",
 	"Distributor Profile": "melliflous_branding.distributor_records.profile_permission_query",
 	"Distributor Visit": "melliflous_branding.distributor_records.visit_permission_query",
@@ -188,6 +196,11 @@ permission_query_conditions = {
 }
 
 has_permission = {
+	"Customer": "melliflous_branding.company_records.has_customer_permission",
+	"Sales Invoice": "melliflous_branding.company_records.has_linked_company_permission",
+	"Sales Order": "melliflous_branding.company_records.has_linked_company_permission",
+	"Quotation": "melliflous_branding.company_records.has_linked_company_permission",
+	"Payment Entry": "melliflous_branding.company_records.has_linked_company_permission",
 	"Customer Primary Target": "melliflous_branding.target_records.has_target_permission",
 	"Distributor Profile": "melliflous_branding.distributor_records.has_profile_permission",
 	"Distributor Visit": "melliflous_branding.distributor_records.has_visit_permission",

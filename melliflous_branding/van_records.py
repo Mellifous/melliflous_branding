@@ -11,12 +11,15 @@ from frappe.utils import cint, getdate, today
 from melliflous_branding.divisions import MIMT_COMPANY
 from melliflous_branding.vans import (
 	SEED_OWNER_EMAIL,
+	VAN_EDITOR_EMAIL,
+	VAN_READER_EMAIL,
 	SK_DIVISION,
 	VanError,
 	add_secondary_qty,
 	beat_status,
 	can_open_vans_360,
 	cash_balances,
+	clean,
 	collections_summary,
 	exceptions,
 	fleet_overview,
@@ -139,11 +142,13 @@ def _grant_named_users() -> None:
 		return
 	for row in frappe.get_all("User", fields=["name", "email"]):
 		blob = f"{row.name} {row.email or ''}".lower()
+		email = (row.email or "").strip().lower()
+		name = (row.name or "").strip().lower()
 		if row.name == "Administrator" or SEED_OWNER_EMAIL in blob:
 			_add_role(row.name, "Van Manager")
-		elif "priti" in blob:
+		elif email == VAN_EDITOR_EMAIL or name == VAN_EDITOR_EMAIL:
 			_add_role(row.name, "Van Editor")
-		elif "sasank" in blob:
+		elif email == VAN_READER_EMAIL or name == VAN_READER_EMAIL:
 			_add_role(row.name, "Van Reader")
 
 
@@ -260,14 +265,23 @@ def _apply_secondary(distributor, company, day, items) -> None:
 
 
 def has_van_permission(doc, ptype, user) -> bool:
+	from melliflous_branding.company_records import doc_company_allowed, named_allowed
+
 	email = frappe.db.get_value("User", user, "email") if user else ""
 	roles = frappe.get_roles(user) if user else []
 	if ptype == "delete" and not may_delete(user, email, roles):
 		return False
 	if ptype in {"write", "create", "submit"} and not may_edit(user, email, roles):
 		return False
+	if isinstance(doc, str):
+		for candidate in ("Van", "Van Daily Report", "Cash Transfer", "Van Beat"):
+			if frappe.db.exists(candidate, doc):
+				return named_allowed(candidate, doc, user)
+		return False
 	if not doc:
 		return van_access(user, email, roles) != "none"
+	if not doc_company_allowed(doc, user, "company"):
+		return False
 	division = doc.get("division") if isinstance(doc, dict) else getattr(doc, "division", "")
 	company = doc.get("company") if isinstance(doc, dict) else getattr(doc, "company", "")
 	return sees_division(user, email, roles, division, company)
@@ -290,13 +304,15 @@ def cash_permission_query(user) -> str:
 
 
 def _division_query(user, doctype) -> str:
+	from melliflous_branding.company_records import doctype_condition, merge_conditions
+
 	email = frappe.db.get_value("User", user, "email") if user else ""
 	roles = frappe.get_roles(user) if user else []
 	if van_access(user, email, roles) == "none":
-		return "1=0"
-	if "sasank" in f"{user} {email or ''}".lower():
-		return f"`tab{doctype}`.division = 'SK Gourmet Spices'"
-	return ""
+		base = "1=0"
+	else:
+		base = ""
+	return merge_conditions(base, doctype_condition(user, doctype))
 
 
 def place_vans_boot(app_data, user) -> list:
@@ -314,7 +330,12 @@ def place_vans_boot(app_data, user) -> list:
 @frappe.whitelist()
 def vans_dashboard(company=None, division=None, preset="MTD", start=None, end=None, van=None):
 	"""One payload for the page. An empty fleet still returns zeros, not an error."""
+	from melliflous_branding.company_records import refuse_company
+
 	_require_reader()
+	company = clean(company) if company else company
+	if company:
+		refuse_company(company)
 	day = today() if callable(today) else None
 	start_d, end_d = period_bounds(preset or "MTD", day, start, end)
 	vans = [plain_row(row) for row in _vans(company, division, van)]
@@ -361,7 +382,7 @@ def _vans(company, division, van):
 		filters["name"] = van
 	if not frappe.db.table_exists("Van"):
 		return []
-	return frappe.get_all(
+	return frappe.get_list(
 		"Van",
 		filters=filters,
 		fields=["name", "code", "area", "van_type", "status", "daily_target", "company", "division", "warehouse", "distributor"],
@@ -372,7 +393,7 @@ def _vans(company, division, van):
 def _reports(vans, start, end):
 	if not vans or not frappe.db.table_exists("Van Daily Report"):
 		return []
-	return frappe.get_all(
+	return frappe.get_list(
 		"Van Daily Report",
 		filters={
 			"van": ["in", list(vans)],
@@ -391,7 +412,7 @@ def _reports(vans, start, end):
 def _invoices(vans, start, end):
 	if not vans or not frappe.db.has_column("Sales Invoice", "custom_van"):
 		return []
-	return frappe.get_all(
+	return frappe.get_list(
 		"Sales Invoice",
 		filters={"custom_van": ["in", list(vans)], "posting_date": ["between", [_iso(start), _iso(end)]], "docstatus": 1},
 		fields=["name", "custom_van as van", "posting_date", "grand_total", "docstatus"],
@@ -402,7 +423,7 @@ def _invoices(vans, start, end):
 def _beats(vans):
 	if not frappe.db.table_exists("Van Beat"):
 		return []
-	return frappe.get_all(
+	return frappe.get_list(
 		"Van Beat",
 		filters={"van": ["in", vans]},
 		fields=["name", "beat_name", "van", "planned_counters", "every_n_days", "active"],
@@ -420,7 +441,7 @@ def _transfers(company, division, start=None, end=None):
 		filters["division"] = division
 	if start and end:
 		filters["posting_date"] = ["between", [_iso(start), _iso(end)]]
-	return frappe.get_all(
+	return frappe.get_list(
 		"Cash Transfer",
 		filters=filters,
 		fields=["name", "posting_date", "from_holder", "to_holder", "to_bank", "amount", "reference"],

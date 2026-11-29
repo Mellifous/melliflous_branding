@@ -725,37 +725,7 @@ def _customer_maps(labels):
 		}
 		for row in rows
 	]
-	allowed = index_customers(shaped)
-	known = {}
-	if _unrestricted():
-		return allowed, known
-	for label in labels:
-		if fold(label) in allowed:
-			continue
-		found = _customer_exists(label, company_field, fields)
-		if not found:
-			continue
-		payload = {"name": found["name"], "company": found.get("company") or ""}
-		known[fold(label)] = payload
-		known.setdefault(fold(found["name"]), payload)
-	return allowed, known
-
-
-def _customer_exists(label, company_field, fields):
-	"""Tell a missing customer from one this user is not allowed to bill.
-
-	The row is not returned to the browser. Only the company name can appear
-	in the validation error.
-	"""
-	row = frappe.db.get_value("Customer", label, fields, as_dict=True)
-	if not row:
-		row = frappe.db.get_value("Customer", {"customer_name": label}, fields, as_dict=True)
-	if not row:
-		return None
-	return {
-		"name": row.name,
-		"company": clean(row.get(company_field)) if company_field else "",
-	}
+	return index_customers(shaped), {}
 
 
 def _item_map(labels) -> dict:
@@ -954,7 +924,7 @@ def _require_customer(customer, company) -> str:
 	found = allowed.get(fold(label))
 	if not found:
 		if known.get(fold(label)):
-			frappe.throw(_("You cannot bill {0} for {1}.").format(label, company), frappe.PermissionError)
+			frappe.throw(_("You cannot bill this customer."), frappe.PermissionError)
 		frappe.throw(_("That customer is not on this site."))
 	other = clean(found.get("company"))
 	if other and company and fold(other) != fold(company):

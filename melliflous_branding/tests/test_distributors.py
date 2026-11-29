@@ -17,6 +17,7 @@ from melliflous_branding.distributors import (
 	billing_tone,
 	build_dashboard,
 	build_distributor_mis,
+	can_edit_distributor_profile,
 	can_file,
 	can_open_distributor_360,
 	can_see_profile,
@@ -38,6 +39,7 @@ from melliflous_branding.distributors import (
 	plan_target_save,
 	prefill_rows,
 	prepare_profile_values,
+	profile_changes,
 	product_pace,
 	quote_tone,
 	received_by_item,
@@ -93,6 +95,42 @@ class TestSchedule(unittest.TestCase):
 		self.assertEqual(next_visit_due("2026-01-31", "Monthly", TODAY), date(2026, 2, 28))
 		with self.assertRaises(DistributorError):
 			next_visit_due("2026-11-01", "Daily", TODAY)
+
+	def test_only_aj_and_distributor_editors_change_a_profile(self):
+		self.assertTrue(can_edit_distributor_profile("Administrator", "", []))
+		self.assertFalse(can_edit_distributor_profile("boss@example.com", "", ["System Manager"]))
+		self.assertTrue(can_edit_distributor_profile("Akash", "akash@skgourmetspices.com", ["Sales User"]))
+		self.assertTrue(can_edit_distributor_profile("editor@example.com", "", ["Distributor Editor"]))
+		self.assertTrue(can_edit_distributor_profile("Priti", "priti@skgourmetspices.com", ["Distributor Editor"]))
+		self.assertFalse(can_edit_distributor_profile("boss@example.com", "", ["Sales Manager"]))
+		self.assertFalse(can_edit_distributor_profile("priya@example.com", "", ["Sales User"]))
+		saved = profile_changes(
+			{"customer": "AJ Traders", "company": "Foods", "last_visit_date": "2026-11-01", "visit_frequency": "Weekly"},
+			{
+				"sales_person": "Ravi",
+				"salesman": "",
+				"account_manager": "priya@example.com",
+				"status": "Inactive",
+				"counters": 4,
+				"territory": "North",
+				"area": "Motihari",
+				"notes": "Call first",
+			},
+			"AJ Traders",
+			"Foods",
+			TODAY,
+		)
+		self.assertEqual(saved["customer"], "AJ Traders")
+		self.assertEqual(saved["is_active"], 0)
+		self.assertEqual(saved["sales_person"], "Ravi")
+		self.assertIsNone(saved["salesman"])
+		self.assertEqual(saved["account_manager"], "priya@example.com")
+		self.assertEqual(saved["next_visit_due"], date(2026, 11, 8))
+		grant = (PACKAGE / "distributor_records.py").read_text().split("def grant_priti_distributor_editor", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("priti@skgourmetspices.com", grant)
+		self.assertEqual(grant.count("add_roles"), 1)
+		self.assertNotIn("akash@", grant)
+		self.assertNotIn("User Permission", (PACKAGE / "company_records.py").read_text().split("def ensure_customer_company", 1)[1])
 
 	def test_profile_keeps_an_inactive_tick_and_computes_the_due_date(self):
 		saved = prepare_profile_values(
@@ -570,8 +608,17 @@ class TestDesk(unittest.TestCase):
 			have = {row["fieldname"] for row in payload["fields"]}
 			self.assertTrue(fields <= have, fields - have)
 			roles = {row["role"]: row for row in payload["permissions"]}
-			self.assertEqual(roles["Sales Manager"]["write"], 1)
-			self.assertEqual(roles["Sales Manager"]["create"], 1)
+			if name == "distributor_profile":
+				self.assertEqual(roles["Sales Manager"]["write"], 0)
+				self.assertEqual(roles["Sales Manager"]["create"], 0)
+				editor = roles["Distributor Editor"]
+				self.assertEqual(editor["read"], 1)
+				self.assertEqual(editor["write"], 1)
+				self.assertEqual(editor["create"], 1)
+				self.assertEqual(editor["delete"], 0)
+			else:
+				self.assertEqual(roles["Sales Manager"]["write"], 1)
+				self.assertEqual(roles["Sales Manager"]["create"], 1)
 			self.assertEqual(roles["System Manager"]["delete"], 1)
 			self.assertEqual(roles["Sales User"]["read"], 1)
 			self.assertEqual(roles["Sales User"]["delete"], 0)
@@ -646,7 +693,13 @@ class TestDesk(unittest.TestCase):
 		self.assertTrue(logo.read_bytes().startswith(b"\x89PNG"))
 		self.assertIn("Customer Primary Target", hooks.permission_query_conditions)
 		self.assertIn("melliflous_branding.target_records.refresh_primary_targets", hooks.scheduler_events["daily"])
+		self.assertIn("save_distributor_profile", script)
+		self.assertIn("edit-profile", script)
+		self.assertIn("person-unset", script)
 		self.assertIn("melliflous_branding.patches.v0_6.ensure_distributors", (PACKAGE / "patches.txt").read_text())
+		self.assertIn("melliflous_branding.patches.v0_21.ensure_company_scope", (PACKAGE / "patches.txt").read_text())
+		self.assertIn("Customer", hooks.permission_query_conditions)
+		self.assertIn("Sales Invoice", hooks.permission_query_conditions)
 		self.assertIn("melliflous_branding.patches.v0_5.ensure_customer_targets", (PACKAGE / "patches.txt").read_text())
 		self.assertIn("ensure_distributor_places", (PACKAGE / "install.py").read_text())
 		self.assertIn("ensure_team_folders", (PACKAGE / "install.py").read_text())

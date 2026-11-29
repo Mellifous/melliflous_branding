@@ -202,19 +202,17 @@ def _document_rows(doctype, date_field, title_field, person_fields, user, aliase
 	rows = []
 	if user and "owner" in meta_fields:
 		rows.extend(
-			frappe.get_all(
+			_scoped_rows(
 				doctype,
 				filters={"owner": user, date_field: ["between", [start_s, end_s if date_field != "modified" and date_field != "creation" else end_stamp]]},
 				fields=fields,
-				limit=40,
 			)
 		)
 		rows.extend(
-			frappe.get_all(
+			_scoped_rows(
 				doctype,
 				filters={"modified_by": user, "modified": ["between", [start_s, end_stamp]]},
 				fields=fields,
-				limit=40,
 			)
 		)
 	for field in person_fields:
@@ -222,11 +220,10 @@ def _document_rows(doctype, date_field, title_field, person_fields, user, aliase
 			continue
 		for alias in aliases:
 			rows.extend(
-				frappe.get_all(
+				_scoped_rows(
 					doctype,
 					filters={field: alias, date_field: ["between", [start_s, end_s]]},
 					fields=fields + [field],
-					limit=40,
 				)
 			)
 	seen = set()
@@ -265,6 +262,8 @@ def _activity_log(user, start_s, end_stamp):
 	events = []
 	for row in rows:
 		action = "Logged in" if clean(row.operation).lower() == "login" else (clean(row.operation) or "Activity")
+		if not _reference_visible(row.reference_doctype, row.reference_name):
+			continue
 		events.append(
 			{
 				"when": str(row.creation or ""),
@@ -293,6 +292,8 @@ def _comments(user, aliases, start_s, end_stamp):
 	events = []
 	for row in rows:
 		if clean(row.comment_type) not in {"Comment", "Info", "Workflow", ""} and row.comment_type:
+			continue
+		if not _reference_visible(row.reference_doctype, row.reference_name):
 			continue
 		events.append(
 			{
@@ -324,6 +325,7 @@ def _todos(user, start_s, end_stamp):
 			"action": "Assigned",
 		}
 		for row in rows
+		if _reference_visible(row.reference_type, row.reference_name)
 	]
 
 
@@ -352,11 +354,10 @@ def _sales_team(aliases, start_s, end_s):
 			continue
 		date_field = "posting_date" if parenttype == "Sales Invoice" else "transaction_date"
 		try:
-			docs = frappe.get_all(
+			docs = _scoped_rows(
 				parenttype,
 				filters={"name": ["in", list(names)], date_field: ["between", [start_s, end_s]]},
 				fields=["name", "customer_name", date_field, "docstatus"],
-				limit=40,
 			)
 		except Exception:
 			continue
@@ -391,4 +392,23 @@ def _versions(user, start_s, end_stamp):
 			"action": "Changed",
 		}
 		for row in rows
+		if _reference_visible(row.ref_doctype, row.docname)
 	]
+
+
+def _scoped_rows(doctype, filters, fields):
+	from melliflous_branding.company_records import list_rows
+
+	return list_rows(doctype, filters=filters, fields=fields, limit=40)
+
+
+def _reference_visible(doctype, name) -> bool:
+	from melliflous_branding.companies import COMPANY_FIELDS
+	from melliflous_branding.company_records import named_allowed
+
+	if not doctype or doctype not in COMPANY_FIELDS or not name:
+		return True
+	try:
+		return bool(named_allowed(doctype, name))
+	except Exception:
+		return False

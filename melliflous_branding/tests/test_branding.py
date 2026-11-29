@@ -53,9 +53,12 @@ class TestCompanyTitle(unittest.TestCase):
 
 
 class TestPermittedCompanies(unittest.TestCase):
-	def test_no_user_permission_lists_every_readable_company(self):
+	def test_no_user_permission_lists_no_companies(self):
+		self.assertEqual(companies_for_user([], list(reversed(COMPANIES))), [])
+
+	def test_an_unrestricted_user_lists_every_readable_company(self):
 		self.assertEqual(
-			companies_for_user([], list(reversed(COMPANIES))),
+			companies_for_user([], list(reversed(COMPANIES)), unrestricted=True),
 			sorted(COMPANIES, key=str.casefold),
 		)
 
