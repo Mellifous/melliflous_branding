@@ -63,6 +63,14 @@
 			title: __("Receive payment"),
 			fields: [
 				{
+					fieldname: "company",
+					fieldtype: "Link",
+					options: "Company",
+					label: __("Company"),
+					read_only: 1,
+					default: seed.company || "",
+				},
+				{
 					fieldname: "customer",
 					fieldtype: "Link",
 					options: "Customer",
@@ -71,12 +79,6 @@
 					default: seed.customer || "",
 					onchange() {
 						refresh();
-					},
-					get_query() {
-						const field = dialog.customer_company_field;
-						const company = seed.company || "";
-						if (field && company) return { filters: { [field]: company } };
-						return {};
 					},
 				},
 				{
@@ -139,6 +141,8 @@
 		});
 		dialog.show();
 		dialog.$wrapper.find(".btn, input, select").css({ minHeight: "44px", fontSize: "16px" });
+		addClose(dialog);
+		fillSeed(dialog, seed);
 		const submit = dialog.get_secondary_btn();
 		submit.css({ minHeight: "44px", fontSize: "16px" });
 		submit.hide();
@@ -187,7 +191,7 @@
 					args: {
 						payload: {
 							customer: values.customer,
-							company: (latest && latest.company) || seed.company || "",
+							company: values.company || (latest && latest.company) || seed.company || "",
 							amount: values.amount,
 							mode: values.mode,
 							reference_no: values.reference_no,
@@ -216,4 +220,49 @@
 
 		if (seed.customer) refresh();
 	};
+
+	function fillSeed(dialog, seed) {
+		const pairs = [
+			["company", seed.company],
+			["customer", seed.customer],
+			["van", seed.van],
+			["collected_by", seed.sales_person],
+			["posting_date", seed.posting_date],
+			["reference_date", seed.posting_date],
+		];
+		pairs.forEach((pair) => {
+			if (!pair[1] || !dialog.fields_dict[pair[0]]) return;
+			dialog.set_value(pair[0], pair[1]);
+		});
+	}
+
+	function addClose(dialog) {
+		const header = dialog.$wrapper.find(".modal-header");
+		let closer = header.find(".btn-modal-close, .close");
+		if (!closer.length) {
+			closer = $(
+				'<button type="button" class="btn btn-modal-close" aria-label="' + __("Close") + '">×</button>'
+			);
+			header.append(closer);
+		}
+		closer.attr("aria-label", __("Close"));
+		closer.css({
+			display: "inline-flex",
+			alignItems: "center",
+			justifyContent: "center",
+			minWidth: "44px",
+			minHeight: "44px",
+			marginLeft: "auto",
+			background: "transparent",
+			color: "#fffaf3",
+			border: "0",
+			fontSize: "28px",
+			lineHeight: "1",
+		});
+		closer.off("click.melliflousPay").on("click.melliflousPay", () => dialog.hide());
+		const cancel = $('<button type="button" class="btn btn-default">' + __("Cancel") + "</button>");
+		cancel.css({ minHeight: "44px", fontSize: "16px" });
+		cancel.on("click", () => dialog.hide());
+		dialog.get_primary_btn().before(cancel);
+	}
 })();

@@ -8,6 +8,7 @@ frappe.ui.form.on("Van Daily Report", {
 			window.melliflousReceivePayment({
 				company: frm.doc.company,
 				van: frm.doc.van,
+				customer: frm.doc.customer || frm.doc.distributor || "",
 				posting_date: frm.doc.date,
 				sales_person: frm.doc.worked_by,
 			});
