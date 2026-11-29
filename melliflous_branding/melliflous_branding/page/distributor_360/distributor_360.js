@@ -897,11 +897,6 @@
 		actions.appendChild(pill(__("New Visit"), "visit", () => openNew("Distributor Visit", { visit_date: frappe.datetime.get_today() })));
 		actions.appendChild(pill(__("New Quotation"), "quote", openQuotation));
 		actions.appendChild(
-			pill(__("New Stock Statement"), "stock", () =>
-				openNew("Distributor Stock Statement", { statement_month: frappe.datetime.month_start() })
-			)
-		);
-		actions.appendChild(
 			pill(__("New Complaint"), "complaint", () =>
 				openNew("Distributor Complaint", { complaint_date: frappe.datetime.get_today() })
 			)
@@ -1758,10 +1753,10 @@
 				kpiCard(
 					"secondary",
 					__("Secondary MTD"),
-					secondary == null ? __("No stock statement this month") : moneyText(secondary, currency),
+					secondary == null ? __("No van sales this period") : moneyText(secondary, currency),
 					secondary == null ? "neutral" : "teal",
 					"",
-					() => openList("Distributor Stock Statement", { distributor: customer })
+					() => openList("Van", { distributor: customer, van_type: "Distributor Van" })
 				)
 			);
 			grid.appendChild(stockCard(data, signals, currency));
@@ -2140,7 +2135,7 @@
 				line.appendChild(track);
 				wrap.appendChild(line);
 			});
-			wrap.appendChild(el("p", "hint", __("A month with no stock statement has no secondary bar.")));
+			wrap.appendChild(el("p", "hint", __("A month with no van item lines has no secondary bar.")));
 			return wrap;
 		}
 

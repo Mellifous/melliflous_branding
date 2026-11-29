@@ -3,7 +3,7 @@
  "allow_rename": 1,
  "autoname": "field:code",
  "creation": "2026-11-28 04:40:00.000000",
- "description": "A distributor van or a company van. Company vans keep stock in a warehouse.",
+ "description": "Each van has one owner: a distributor, or the company. Area is the route.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": ["code", "area", "van_type", "status", "column_break_main", "company", "division", "distributor", "warehouse", "team_section", "dedicated_sr", "sales_officer", "daily_target", "covers_section", "covers"],

@@ -22,7 +22,9 @@ VAN_TYPES = ("Distributor Van", "Company Van")
 VAN_STATUSES = ("Live", "Idle", "Pipeline")
 COVERAGE = ("Dedicated", "Joint", "Substitute")
 ABSENCE_REASONS = ("Holiday", "SR Absent")
-ENTRY_MODES = ("Amount only", "Manual SKU", "FieldAssist upload")
+ENTRY_MODES = ("Upload FieldAssist", "Enter items", "Leave blank")
+LEGACY_ENTRY_MODES = ("Amount only", "Manual SKU", "FieldAssist upload")
+BLANK_ENTRY_MODES = ("Leave blank", "Amount only")
 FORBIDDEN_CODES = frozenset(f"V{number:02d}" for number in range(4, 10))
 
 SEED_VANS = (
@@ -188,18 +190,30 @@ def report_figures(sales, cash, online, credit, discount) -> dict:
 	}
 
 
+def owner_problem(van_type, distributor, *, is_new=False, code="") -> str:
+	"""A van has one owner: a distributor, or the company. Existing rows may stay blank."""
+	kind = clean(van_type)
+	party = clean(distributor)
+	if kind == "Company Van" and party:
+		return "A company van cannot also have a distributor."
+	if kind == "Company Van":
+		return ""
+	if kind == "Distributor Van" and party:
+		return ""
+	if is_new and clean(code).upper() not in {row["code"] for row in SEED_VANS}:
+		return "Choose one owner: a distributor, or Company."
+	return ""
+
+
 def report_name(code, day, existing) -> str:
-	"""One row per van and date, or a second row when that beat is genuine."""
+	"""One report name per van and date."""
 	base = f"{clean(code).upper()}-{as_date(day).isoformat() if as_date(day) else clean(day)}"
-	count = whole(existing)
-	if count <= 0:
-		return base
-	if count == 1:
-		return base + "-2"
-	raise VanError("This van already has two reports on this date.")
+	if whole(existing) > 0:
+		raise VanError("This van already has a report on this date.")
+	return base
 
 
-def validate_report(row, existing_on_day) -> None:
+def validate_report(row, existing_on_day, *, enforce_unique=True) -> None:
 	"""Raise VanError when the daily report is not ready to save."""
 	if not clean(row.get("van")):
 		raise VanError("Choose a van.")
@@ -208,30 +222,20 @@ def validate_report(row, existing_on_day) -> None:
 	worked = clean(row.get("worked")) or "Yes"
 	if worked == "No" and clean(row.get("reason")) not in ABSENCE_REASONS:
 		raise VanError("Choose Holiday or SR Absent when the van did not work.")
-	if clean(row.get("coverage")) == "Joint" and not clean(row.get("second_sr")):
-		raise VanError("A joint beat needs the second SR.")
-	second = str(row.get("second_beat") or "").strip() in {"1", "True", "true", "Yes"}
-	if whole(existing_on_day) >= 1 and not second:
-		raise VanError("Tick second beat to file another report for this van on this date.")
-	if whole(existing_on_day) >= 2:
-		raise VanError("This van already has two reports on this date.")
-	mode = clean(row.get("entry_mode")) or "Amount only"
-	if mode not in ENTRY_MODES:
-		raise VanError("Choose Amount only, Manual SKU, or FieldAssist upload.")
+	if enforce_unique and whole(existing_on_day) >= 1:
+		raise VanError("This van already has a report on this date.")
+	mode = clean(row.get("entry_mode")) or "Leave blank"
+	if mode not in ENTRY_MODES and mode not in LEGACY_ENTRY_MODES:
+		raise VanError("Choose Upload FieldAssist, Enter items, or Leave blank.")
 
 
 def stock_action(van_type, entry_mode, items, stock_updated) -> str:
-	"""What submit should do with stock. pending means amount-only, still to catch up."""
+	"""Item lines stay on the van day. Leave blank is finished, not pending."""
 	if str(stock_updated or "").strip() in {"1", "True", "true"}:
 		return "done"
-	lines = [row for row in items or [] if clean(row.get("item")) and money(row.get("qty")) > 0]
-	if clean(entry_mode) == "Amount only" or not lines:
-		return "pending"
-	if clean(van_type) == "Company Van":
-		return "material_issue"
-	if clean(van_type) == "Distributor Van":
-		return "secondary"
-	return "pending"
+	if clean(entry_mode) in BLANK_ENTRY_MODES:
+		return "blank"
+	return "lines"
 
 
 def line_amount(qty, rate) -> float:

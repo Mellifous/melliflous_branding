@@ -69,13 +69,6 @@ DISTRIBUTOR_LINKS = (
 		"type": "Link",
 	},
 	{
-		"label": "Stock Statements",
-		"link_to": "Distributor Stock Statement",
-		"link_type": "DocType",
-		"icon": "package",
-		"type": "Link",
-	},
-	{
 		"label": "Complaints",
 		"link_to": "Distributor Complaint",
 		"link_type": "DocType",
@@ -764,6 +757,31 @@ def month_target_progress(primary_mtd, target) -> dict:
 	return {"name": name, "target_amount": amount, "achievement_pct": pct, "tone": achievement_tone(pct)}
 
 
+def secondary_from_lines(rows) -> dict:
+	"""Submitted van item lines by month. Leave blank is left out, not stored as zero."""
+	blank = {"leave blank", "amount only"}
+	totals = {}
+	for row in rows or []:
+		if clean_text(row.get("entry_mode")).casefold() in blank:
+			continue
+		if int(row.get("docstatus") or 1) != 1:
+			continue
+		day = as_date(row.get("date"))
+		if not day:
+			continue
+		quantity = float(row.get("qty") or 0)
+		amount = float(row.get("amount") or 0)
+		if not amount:
+			amount = quantity * float(row.get("rate") or 0)
+		if quantity == 0 and amount == 0:
+			continue
+		key = (day.year, day.month)
+		slot = totals.setdefault(key, {"amount": 0.0, "qty": 0.0})
+		slot["amount"] += amount
+		slot["qty"] += quantity
+	return totals
+
+
 def build_dashboard(bundle, today, growth_pct=GROWTH_DEFAULT, settings=None) -> dict:
 	"""KPIs, the 12-month chart, the buying pattern, and the lists for Distributor 360."""
 	bundle = bundle or {}
@@ -793,13 +811,20 @@ def build_dashboard(bundle, today, growth_pct=GROWTH_DEFAULT, settings=None) -> 
 
 	secondary = {}
 	filed = set()
-	for row in statements:
-		start = as_date(row.get("from_date"))
-		if not start:
-			continue
-		key = (start.year, start.month)
-		filed.add(key)
-		secondary[key] = secondary.get(key, 0) + float(row.get("total_secondary_value") or 0)
+	van_lines = None
+	if "van_sales" in bundle:
+		van_lines = secondary_from_lines(bundle.get("van_sales"))
+		for key, slot in van_lines.items():
+			filed.add(key)
+			secondary[key] = slot["amount"]
+	else:
+		for row in statements:
+			start = as_date(row.get("from_date"))
+			if not start:
+				continue
+			key = (start.year, start.month)
+			filed.add(key)
+			secondary[key] = secondary.get(key, 0) + float(row.get("total_secondary_value") or 0)
 
 	chart = []
 	for start in months:
@@ -988,8 +1013,18 @@ def build_dashboard(bundle, today, growth_pct=GROWTH_DEFAULT, settings=None) -> 
 		"signals": signals,
 		"primary_3m": money(sum(row["primary"] for row in chart[-3:])),
 		"primary_12m": money(sum(row["primary"] for row in chart)),
-		"secondary_sales": None if not statement_row else money(statement_row.get("total_secondary_value")),
-		"secondary_qty": None if not statement_row else qty(statement_row.get("total_secondary_qty")),
+		"secondary_sales": (
+			None if not chart or chart[-1]["secondary"] is None else chart[-1]["secondary"]
+		)
+		if van_lines is not None
+		else (None if not statement_row else money(statement_row.get("total_secondary_value"))),
+		"secondary_qty": (
+			None
+			if van_lines is None or not months or (months[-1].year, months[-1].month) not in van_lines
+			else qty(van_lines[(months[-1].year, months[-1].month)]["qty"])
+		)
+		if van_lines is not None
+		else (None if not statement_row else qty(statement_row.get("total_secondary_qty"))),
 		"closing_qty": None if not statement_row else qty(statement_row.get("total_closing_qty")),
 		"closing_value": None if not statement_row else money(statement_row.get("total_closing_value")),
 		"statement_month": None if not latest_statement else latest_statement[0],

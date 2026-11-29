@@ -789,6 +789,59 @@ def _selling_rows(doctype, customer, company, date_field, party_sql, columns, li
 	)
 
 
+def _van_secondary_lines(customer, company, start, end):
+	"""Submitted item lines for vans owned by this distributor. Blank days are omitted."""
+	if not customer or not frappe.db.table_exists("Van") or not frappe.db.table_exists("Van Daily Report"):
+		return []
+	van_filters = {"distributor": customer, "van_type": "Distributor Van"}
+	if company and frappe.db.has_column("Van", "company"):
+		van_filters["company"] = company
+	vans = frappe.get_list("Van", filters=van_filters, pluck="name", limit=0)
+	if not vans:
+		return []
+	report_filters = {
+		"van": ["in", list(vans)],
+		"docstatus": 1,
+		"date": ["between", [start, end]],
+	}
+	if company and frappe.db.has_column("Van Daily Report", "company"):
+		report_filters["company"] = company
+	reports = frappe.get_list(
+		"Van Daily Report",
+		filters=report_filters,
+		fields=["name", "date", "entry_mode", "company"],
+		limit=0,
+	)
+	if not reports:
+		return []
+	by_name = {row.name: row for row in reports}
+	items = frappe.get_all(
+		"Van Daily Report Item",
+		filters={"parent": ["in", list(by_name)], "parenttype": "Van Daily Report"},
+		fields=["parent", "item", "qty", "rate", "amount"],
+		limit=0,
+		ignore_permissions=True,
+	)
+	lines = []
+	for row in items:
+		report = by_name.get(row.parent)
+		if not report:
+			continue
+		lines.append(
+			{
+				"date": report.date,
+				"company": report.company,
+				"entry_mode": report.entry_mode,
+				"docstatus": 1,
+				"item": row.item,
+				"qty": row.qty,
+				"rate": row.rate,
+				"amount": row.amount,
+			}
+		)
+	return lines
+
+
 def _open_complaint_count(customer, company):
 	if not frappe.db.table_exists("Distributor Complaint"):
 		return 0
@@ -865,6 +918,7 @@ def fetch_bundle(customer, company, profile):
 		"quotations": _quotations(customer, company),
 		"sales_orders": _sales_orders(customer, company),
 		"statements": statements,
+		"van_sales": _van_secondary_lines(customer, company, window_start, window_end),
 		"visits": visits,
 		"complaints": complaints,
 		"outstanding": outstanding,

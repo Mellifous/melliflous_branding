@@ -6,6 +6,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
+from melliflous_branding.distributors import secondary_from_lines
 from melliflous_branding.vans import (
 	FORBIDDEN_CODES,
 	VanError,
@@ -25,6 +26,7 @@ from melliflous_branding.vans import (
 	place_vans_360_app,
 	vans_360_boot_app,
 	report_figures,
+	owner_problem,
 	report_name,
 	report_table,
 	reported_vs_invoiced,
@@ -78,16 +80,32 @@ class TestVans(unittest.TestCase):
 		self.assertEqual(figures["total_collected"], 500)
 		self.assertEqual(figures["mismatch"], 0)
 		self.assertEqual(report_name("V01", "2026-11-28", 0), "V01-2026-11-28")
-		self.assertEqual(report_name("V01", "2026-11-28", 1), "V01-2026-11-28-2")
-		with self.assertRaises(Exception):
-			report_name("V01", "2026-11-28", 2)
-		validate_report({"van": "V01", "date": "2026-11-28", "worked": "No", "reason": "SR Absent", "entry_mode": "Amount only"}, 0)
-		with self.assertRaises(Exception):
-			validate_report({"van": "V01", "date": "2026-11-28", "worked": "No", "entry_mode": "Amount only"}, 0)
-		self.assertEqual(stock_action("Company Van", "Amount only", [], 0), "pending")
-		self.assertEqual(stock_action("Company Van", "Manual SKU", [{"item": "Chilli", "qty": 2}], 0), "material_issue")
-		self.assertEqual(stock_action("Distributor Van", "FieldAssist upload", [{"item": "Chilli", "qty": 2}], 0), "secondary")
-		self.assertEqual(stock_action("Company Van", "Manual SKU", [{"item": "Chilli", "qty": 2}], 1), "done")
+		with self.assertRaises(VanError):
+			report_name("V01", "2026-11-28", 1)
+		validate_report({"van": "V01", "date": "2026-11-28", "worked": "No", "reason": "SR Absent", "entry_mode": "Leave blank"}, 0)
+		with self.assertRaises(VanError):
+			validate_report({"van": "V01", "date": "2026-11-28", "worked": "No", "reason": "SR Absent", "entry_mode": "Leave blank"}, 1)
+		validate_report(
+			{"van": "V01", "date": "2026-11-28", "worked": "Yes", "entry_mode": "Amount only"},
+			1,
+			enforce_unique=False,
+		)
+		self.assertEqual(stock_action("Company Van", "Leave blank", [], 0), "blank")
+		self.assertEqual(stock_action("Distributor Van", "Enter items", [{"item": "Chilli", "qty": 2}], 0), "lines")
+		self.assertEqual(stock_action("Company Van", "Upload FieldAssist", [{"item": "Chilli", "qty": 2}], 1), "done")
+		self.assertEqual(owner_problem("Company Van", "Shop A"), "A company van cannot also have a distributor.")
+		self.assertEqual(owner_problem("Distributor Van", "", is_new=True, code="V99"), "Choose one owner: a distributor, or Company.")
+		self.assertEqual(owner_problem("Distributor Van", "", is_new=False, code="V01"), "")
+		self.assertEqual(owner_problem("Distributor Van", "", is_new=True, code="V01"), "")
+		self.assertEqual(owner_problem("Company Van", ""), "")
+		lines = secondary_from_lines(
+			[
+				{"date": "2026-11-02", "entry_mode": "Enter items", "docstatus": 1, "qty": 2, "rate": 10, "amount": 20},
+				{"date": "2026-11-03", "entry_mode": "Leave blank", "docstatus": 1, "qty": 0, "amount": 0},
+			]
+		)
+		self.assertEqual(lines[(2026, 11)]["amount"], 20)
+		self.assertNotIn((2026, 11, "blank"), lines)
 
 	def test_stock_payloads_and_secondary_sales_do_not_touch_a_ledger(self):
 		issue = material_issue_payload("Melliflous", "Van V01", [{"item": "Chilli", "qty": 3, "rate": 10}], "2026-11-28", "V01")
@@ -240,7 +258,10 @@ class TestVans(unittest.TestCase):
 		self.assertIn("vans_dashboard", script)
 		self.assertIn("Excel", script)
 		self.assertIn("PDF", script)
-		self.assertIn("custom_van", (package / "van_records.py").read_text())
+		self.assertIn('"hidden": 1', (package / "van_records.py").read_text())
+		self.assertIn("Set owner", (package / "melliflous_branding/page/vans_360/vans_360.js").read_text())
+		self.assertNotIn("Reported vs invoiced", (package / "melliflous_branding/page/vans_360/vans_360.js").read_text())
+		self.assertIn("v0_22.ensure_van_owner", (package / "patches.txt").read_text())
 		self.assertIn("v0_17.ensure_vans", (package / "patches.txt").read_text())
 		self.assertIn("place_vans_boot", (package / "boot.py").read_text())
 		self.assertEqual(vans_360_boot_app()["app_logo_url"], "/assets/melliflous_branding/images/vans_360.png")
