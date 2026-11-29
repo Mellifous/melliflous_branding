@@ -1,5 +1,6 @@
 {
  "actions": [],
+ "allow_rename": 1,
  "autoname": "field:code",
  "creation": "2026-11-28 04:40:00.000000",
  "description": "A distributor van or a company van. Company vans keep stock in a warehouse.",
@@ -36,6 +37,7 @@
   {"role": "Sales Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1, "export": 1, "print": 1},
   {"role": "Sales User", "read": 1, "write": 0, "create": 0, "delete": 0, "report": 1, "export": 1, "print": 1}
  ],
+ "title_field": "code",
  "sort_field": "code",
  "sort_order": "ASC",
  "track_changes": 1

@@ -38,6 +38,21 @@ class VanError(ValueError):
 	"""The van report or the upload cannot be used."""
 
 
+def rename_plan(old, new, merge=False) -> str:
+	"""New document name for a van. Merge stays off. V04 to V09 stay forbidden.
+
+	Frappe then rewrites every Link to this van, including Van Daily Report.
+	"""
+	if merge:
+		raise VanError("Do not merge vans. Leave merge off and rename only.")
+	code = clean(new).upper()
+	if not code:
+		raise VanError("Enter a new van code.")
+	if code in FORBIDDEN_CODES:
+		raise VanError(f"{code} must not be created.")
+	return code
+
+
 def clean(value) -> str:
 	return " ".join(str(value or "").split())
 

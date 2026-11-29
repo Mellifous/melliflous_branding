@@ -84,8 +84,25 @@ def ensure_vans() -> None:
 		if not frappe.db.exists("Role", row["role_name"]):
 			frappe.get_doc({"doctype": "Role", **row}).insert(ignore_permissions=True)
 	_ensure_van_fields()
+	_allow_van_rename()
 	_seed_van_rows()
 	_grant_named_users()
+
+
+def _allow_van_rename() -> None:
+	"""Turn on the standard Rename action. Merge stays off in Van.before_rename."""
+	if not frappe.db.exists("DocType", "Van"):
+		return
+	current = frappe.db.get_value("DocType", "Van", ["allow_rename", "title_field"], as_dict=True) or {}
+	values = {}
+	if not cint(current.get("allow_rename")):
+		values["allow_rename"] = 1
+	if current.get("title_field") != "code":
+		values["title_field"] = "code"
+	if not values:
+		return
+	frappe.db.set_value("DocType", "Van", values, update_modified=False)
+	frappe.clear_cache(doctype="Van")
 
 
 def _ensure_van_fields() -> None:
