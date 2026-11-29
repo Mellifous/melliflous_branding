@@ -8,6 +8,8 @@ from pathlib import Path
 
 from melliflous_branding.vans import (
 	FORBIDDEN_CODES,
+	VanError,
+	rename_plan,
 	assemble_dashboard,
 	plain_row,
 	add_secondary_qty,
@@ -47,6 +49,16 @@ class TestVans(unittest.TestCase):
 		self.assertEqual(rows[4]["daily_target"], 10000)
 		self.assertEqual(rows[2]["daily_target"], 0)
 		self.assertEqual(rows[2]["status"], "Pipeline")
+		self.assertEqual(rename_plan("V01", "motihari van", merge=False), "MOTIHARI VAN")
+		with self.assertRaises(VanError):
+			rename_plan("V01", "V05", merge=False)
+		with self.assertRaises(VanError):
+			rename_plan("V01", "V01 East", merge=True)
+		van = json.loads((Path(__file__).resolve().parents[1] / "melliflous_branding/doctype/van/van.json").read_text())
+		self.assertEqual(van["allow_rename"], 1)
+		self.assertEqual(van["title_field"], "code")
+		self.assertEqual(van["autoname"], "field:code")
+		self.assertNotIn("van_name", van["field_order"])
 		self.assertFalse(set(codes) & FORBIDDEN_CODES)
 
 	def test_permissions(self):
