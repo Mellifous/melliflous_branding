@@ -98,9 +98,10 @@ class TestSchedule(unittest.TestCase):
 
 	def test_only_aj_and_distributor_editors_change_a_profile(self):
 		self.assertTrue(can_edit_distributor_profile("Administrator", "", []))
-		self.assertTrue(can_edit_distributor_profile("boss@example.com", "", ["System Manager"]))
+		self.assertFalse(can_edit_distributor_profile("boss@example.com", "", ["System Manager"]))
 		self.assertTrue(can_edit_distributor_profile("Akash", "akash@skgourmetspices.com", ["Sales User"]))
 		self.assertTrue(can_edit_distributor_profile("editor@example.com", "", ["Distributor Editor"]))
+		self.assertTrue(can_edit_distributor_profile("Priti", "priti@skgourmetspices.com", ["Distributor Editor"]))
 		self.assertFalse(can_edit_distributor_profile("boss@example.com", "", ["Sales Manager"]))
 		self.assertFalse(can_edit_distributor_profile("priya@example.com", "", ["Sales User"]))
 		saved = profile_changes(
@@ -125,9 +126,10 @@ class TestSchedule(unittest.TestCase):
 		self.assertIsNone(saved["salesman"])
 		self.assertEqual(saved["account_manager"], "priya@example.com")
 		self.assertEqual(saved["next_visit_due"], date(2026, 11, 8))
-		editor = (PACKAGE / "distributor_records.py").read_text().split("def ensure_distributor_editor", 1)[1].split("\ndef ", 1)[0]
-		self.assertNotIn("add_roles", editor)
-		self.assertNotIn("Has Role", editor)
+		grant = (PACKAGE / "distributor_records.py").read_text().split("def grant_priti_distributor_editor", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("priti@skgourmetspices.com", grant)
+		self.assertEqual(grant.count("add_roles"), 1)
+		self.assertNotIn("akash@", grant)
 		self.assertNotIn("User Permission", (PACKAGE / "company_records.py").read_text().split("def ensure_customer_company", 1)[1])
 
 	def test_profile_keeps_an_inactive_tick_and_computes_the_due_date(self):

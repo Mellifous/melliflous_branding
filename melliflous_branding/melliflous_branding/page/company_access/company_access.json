@@ -1,0 +1,13 @@
+{
+ "doctype": "Page",
+ "icon": "shield",
+ "module": "Melliflous Branding",
+ "name": "company-access",
+ "page_name": "company-access",
+ "roles": [
+  {"role": "System Manager"}
+ ],
+ "standard": "Yes",
+ "system_page": 1,
+ "title": "Company Access"
+}

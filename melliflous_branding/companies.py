@@ -10,9 +10,11 @@ that customer.
 
 from __future__ import annotations
 
-from melliflous_branding.activity import sees_everyone
+from melliflous_branding.activity import OWNER_EMAIL, sees_everyone
 
 PROFILE_EDITOR_ROLE = "Distributor Editor"
+PRITI_EMAIL = "priti@skgourmetspices.com"
+COMPANY_ACCESS_PAGE = "company-access"
 COMPANY_FIELDS = {
 	"Sales Invoice": "company",
 	"Sales Order": "company",
@@ -40,10 +42,97 @@ def sees_all_companies(user, email, roles) -> bool:
 
 
 def can_edit_distributor_profile(user, email, roles) -> bool:
-	"""AJ, and anyone he later gives the Distributor Editor role."""
-	if sees_all_companies(user, email, roles):
+	"""AJ, and users with Distributor Editor. A System Manager is not enough."""
+	if clean(user) == "Administrator":
+		return True
+	blob = f"{clean(user)} {clean(email)}".casefold()
+	if OWNER_EMAIL.casefold() in blob:
 		return True
 	return PROFILE_EDITOR_ROLE in {clean(role) for role in roles or []}
+
+
+def account_is_locked(name, email, roles) -> bool:
+	"""Administrator, System Manager, and AJ are not given a company User Permission."""
+	return sees_all_companies(name, email, roles)
+
+
+def tick_action(locked, already, want) -> str:
+	"""create, delete, keep, or refuse. A locked account is never given a permission."""
+	if locked:
+		return "refuse"
+	if want and not already:
+		return "create"
+	if already and not want:
+		return "delete"
+	return "keep"
+
+
+def access_grid(users, companies, permissions) -> dict:
+	"""Rows for the Company Access page, plus the people who will see nothing."""
+	companies = company_names(companies)
+	held = {}
+	defaults = {}
+	for row in permissions or []:
+		user = clean(row.get("user"))
+		company = clean(row.get("for_value") or row.get("company"))
+		if not user or not company:
+			continue
+		held.setdefault(user, set()).add(company)
+		if row.get("is_default") in (1, True, "1"):
+			defaults[user] = company
+	rows = []
+	missing = []
+	for user in users or []:
+		name = clean(user.get("name"))
+		if not name:
+			continue
+		label = clean(user.get("full_name")) or clean(user.get("email")) or name
+		locked = account_is_locked(name, user.get("email"), user.get("roles"))
+		edit = PROFILE_EDITOR_ROLE in {clean(role) for role in user.get("roles") or []}
+		if locked:
+			rows.append(
+				{
+					"user": name,
+					"label": label,
+					"email": clean(user.get("email")),
+					"locked": True,
+					"ticks": {},
+					"default": "",
+					"edit_distributors": False,
+				}
+			)
+			continue
+		ticks = {company: company in held.get(name, set()) for company in companies}
+		chosen = defaults.get(name, "")
+		if chosen not in ticks or not ticks.get(chosen):
+			chosen = ""
+		if not any(ticks.values()):
+			missing.append(label)
+		rows.append(
+			{
+				"user": name,
+				"label": label,
+				"email": clean(user.get("email")),
+				"locked": False,
+				"ticks": ticks,
+				"default": chosen,
+				"edit_distributors": edit,
+			}
+		)
+	rows.sort(key=lambda row: (row["locked"], row["label"].casefold()))
+	return {"companies": companies, "rows": rows, "missing": missing}
+
+
+def without_company_access(items, visible) -> list:
+	"""Hide the one sidebar link from everyone except AJ."""
+	if visible:
+		return list(items or [])
+	kept = []
+	for item in items or []:
+		if isinstance(item, dict) and clean(item.get("link_to")) == COMPANY_ACCESS_PAGE:
+			continue
+		kept.append(item)
+	return kept
 
 
 def company_names(rows) -> list:

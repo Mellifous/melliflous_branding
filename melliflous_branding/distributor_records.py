@@ -2102,13 +2102,30 @@ def _follow_up_facts(profiles):
 
 
 def ensure_distributor_editor() -> None:
-	"""The role exists so AJ can grant it. This does not add it to any user."""
+	"""The role exists, and Priti has it when her user exists. Nobody else is added."""
 	if not frappe.db.exists("DocType", "Role"):
 		return
 	if not frappe.db.exists("Role", "Distributor Editor"):
 		frappe.get_doc(
 			{"doctype": "Role", "role_name": "Distributor Editor", "desk_access": 1}
 		).insert(ignore_permissions=True)
+	grant_priti_distributor_editor()
+
+
+def grant_priti_distributor_editor() -> None:
+	"""Give Distributor Editor to priti@skgourmetspices.com only, and only if that user exists."""
+	from melliflous_branding.companies import PRITI_EMAIL, PROFILE_EDITOR_ROLE
+
+	if not frappe.db.exists("DocType", "User") or not frappe.db.exists("Role", PROFILE_EDITOR_ROLE):
+		return
+	name = frappe.db.get_value("User", {"email": PRITI_EMAIL}, "name")
+	if not name and frappe.db.exists("User", PRITI_EMAIL):
+		name = PRITI_EMAIL
+	if not name:
+		return
+	if frappe.db.exists("Has Role", {"parent": name, "role": PROFILE_EDITOR_ROLE, "parenttype": "User"}):
+		return
+	frappe.get_doc("User", name).add_roles(PROFILE_EDITOR_ROLE)
 
 
 def ensure_distributor_places():

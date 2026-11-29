@@ -12,6 +12,7 @@ def after_install():
 
 
 def after_migrate():
+	from melliflous_branding.company_access_records import ensure_company_access_link
 	from melliflous_branding.company_records import ensure_customer_company
 	from melliflous_branding.customer_records import ensure_customer_fields
 	from melliflous_branding.distributor_records import ensure_distributor_places
@@ -32,6 +33,7 @@ def after_migrate():
 	ensure_simple_desk()
 	ensure_customer_fields()
 	ensure_customer_company()
+	ensure_company_access_link()
 	ensure_invoice_admin()
 	ensure_invoice_numbers()
 	ensure_divisions()

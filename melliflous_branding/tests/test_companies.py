@@ -4,12 +4,15 @@
 import unittest
 
 from melliflous_branding.companies import (
+	access_grid,
 	can_edit_distributor_profile,
 	choose_customer_company,
 	company_allowed,
 	customer_visible,
 	plan_customer_companies,
 	sees_all_companies,
+	tick_action,
+	without_company_access,
 )
 
 
@@ -51,3 +54,49 @@ class TestCompanySeparation(unittest.TestCase):
 		self.assertEqual(plan["already"], ["Kept"])
 		self.assertEqual(plan["unset"], ["Empty"])
 		self.assertFalse(can_edit_distributor_profile("priya@example.com", "", []))
+		self.assertFalse(can_edit_distributor_profile("boss@example.com", "boss@example.com", ["System Manager"]))
+		self.assertTrue(can_edit_distributor_profile("Priti", "priti@skgourmetspices.com", ["Distributor Editor"]))
+
+	def test_company_access_ticks_and_locks_admins(self):
+		self.assertEqual(tick_action(True, False, True), "refuse")
+		self.assertEqual(tick_action(False, False, True), "create")
+		self.assertEqual(tick_action(False, True, False), "delete")
+		self.assertEqual(tick_action(False, True, True), "keep")
+		grid = access_grid(
+			[
+				{"name": "Administrator", "full_name": "Administrator", "email": "admin@example.com", "roles": ["System Manager"]},
+				{"name": "priti@skgourmetspices.com", "full_name": "Priti", "email": "priti@skgourmetspices.com", "roles": ["Distributor Editor"]},
+				{"name": "anu@example.com", "full_name": "Anu", "email": "anu@example.com", "roles": ["Sales User"]},
+			],
+			["Foods", "Spices"],
+			[{"user": "priti@skgourmetspices.com", "for_value": "Foods", "is_default": 1}],
+		)
+		self.assertEqual(grid["companies"], ["Foods", "Spices"])
+		self.assertEqual(grid["missing"], ["Anu"])
+		locked = next(row for row in grid["rows"] if row["user"] == "Administrator")
+		self.assertTrue(locked["locked"])
+		self.assertEqual(locked["ticks"], {})
+		priti = next(row for row in grid["rows"] if row["label"] == "Priti")
+		self.assertEqual(priti["ticks"], {"Foods": True, "Spices": False})
+		self.assertEqual(priti["default"], "Foods")
+		self.assertTrue(priti["edit_distributors"])
+		self.assertEqual(
+			without_company_access(
+				[{"link_to": "company-access", "label": "Company Access"}, {"link_to": "vans-360"}],
+				False,
+			),
+			[{"link_to": "vans-360"}],
+		)
+		self.assertEqual(len(without_company_access([{"link_to": "company-access"}], True)), 1)
+		from pathlib import Path
+
+		package = Path(__file__).resolve().parents[1]
+		sidebar = (package / "melliflous_branding/sidebar/melliflous_branding/melliflous_branding.json").read_text()
+		self.assertEqual(sidebar.count("company-access"), 1)
+		page = (package / "melliflous_branding/page/company_access/company_access.js").read_text()
+		self.assertIn("set_company_access", page)
+		self.assertIn("set_distributor_editor", page)
+		self.assertIn("min-height: 44px", page)
+		self.assertIn("All companies", page)
+		self.assertIn("will see nothing", page)
+		self.assertNotIn("company-access", (package / "hooks.py").read_text().split("add_to_apps_screen", 1)[1].split("DESK_ASSET_VERSION", 1)[0])
