@@ -121,6 +121,46 @@ def plan_customer_companies(rows) -> dict:
 	return {"set": assigned, "ambiguous": ambiguous, "unset": unset, "already": already}
 
 
+def get_permitted_companies() -> list[str]:
+	"""Companies this user may switch to. No User Permission means none, except AJ."""
+	import frappe
+
+	from melliflous_branding.branding import companies_for_user
+
+	user = getattr(frappe.session, "user", None)
+	if not user or user == "Guest":
+		return []
+	if not frappe.db.exists("DocType", "Company"):
+		return []
+	email = frappe.db.get_value("User", user, "email") or ""
+	roles = frappe.get_roles(user) or []
+	unrestricted = sees_all_companies(user, email, roles)
+	if unrestricted:
+		readable = frappe.get_all("Company", pluck="name", order_by="name asc", limit=0)
+		return companies_for_user([], list(readable or []), unrestricted=True)
+
+	from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+
+	permission_names = []
+	for row in get_user_permissions().get("Company") or []:
+		docname = row.get("doc") if isinstance(row, dict) else None
+		if docname:
+			permission_names.append(docname)
+	readable = frappe.get_list("Company", pluck="name", order_by="name asc", limit=0)
+	names = companies_for_user(permission_names, list(readable or []))
+	if permission_names and not readable and names:
+		existing = set(
+			frappe.get_all(
+				"Company",
+				filters={"name": ["in", names]},
+				pluck="name",
+				limit=0,
+			)
+		)
+		names = [name for name in names if name in existing]
+	return names
+
+
 def active_flag(value, default=1) -> int:
 	if value in (None, ""):
 		return 1 if default else 0

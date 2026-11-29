@@ -230,7 +230,7 @@ def _require_company(company) -> str:
 	from melliflous_branding.companies import get_permitted_companies
 
 	allowed = get_permitted_companies()
-	if allowed and company not in allowed:
+	if company not in allowed:
 		frappe.throw(_("You cannot use company {0}.").format(company), frappe.PermissionError)
 	return company
 
