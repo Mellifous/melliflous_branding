@@ -18,6 +18,8 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 	root.innerHTML =
 		'<div class="vans-actions">' +
 		'<button type="button" class="vans-btn vans-btn-solid" data-act="report">+ Daily Report</button>' +
+		'<button type="button" class="vans-btn vans-btn-solid" data-act="invoice">New Invoice</button>' +
+		'<button type="button" class="vans-btn vans-btn-solid" data-act="receive">Receive payment</button>' +
 		'<button type="button" class="vans-btn vans-btn-solid" data-act="cash">+ Cash Transfer</button>' +
 		'<button type="button" class="vans-btn" data-act="excel">Excel</button>' +
 		'<button type="button" class="vans-btn" data-act="pdf">PDF</button>' +
@@ -97,6 +99,8 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		const act = event.target.closest("[data-act]");
 		if (act && root.contains(act)) {
 			if (act.dataset.act === "report") frappe.new_doc("Van Daily Report");
+			else if (act.dataset.act === "invoice") openVanInvoice("");
+			else if (act.dataset.act === "receive") openVanPayment("");
 			else if (act.dataset.act === "cash") frappe.new_doc("Cash Transfer");
 			else if (act.dataset.act === "excel") download("csv");
 			else if (act.dataset.act === "pdf") download("html");
@@ -122,6 +126,11 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 			state.anchor = shiftAnchor(state.anchor, state.kind, Number(step.dataset.step));
 			syncPicker();
 			load();
+			return;
+		}
+		const receiveVan = event.target.closest("[data-receive-van]");
+		if (receiveVan && root.contains(receiveVan)) {
+			openVanPayment(receiveVan.dataset.receiveVan || "");
 			return;
 		}
 		const person = event.target.closest("[data-person]");
@@ -165,6 +174,24 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		syncPicker();
 		load();
 	});
+
+	function vanDay() {
+		return state.kind === "day" ? state.anchor : todayISO();
+	}
+
+	function openVanInvoice(van) {
+		frappe.route_options = { company: state.company || "", van: van || "", posting_date: vanDay() };
+		frappe.set_route("bulk-invoice");
+	}
+
+	function openVanPayment(van) {
+		if (!window.melliflousReceivePayment) return;
+		window.melliflousReceivePayment({
+			company: state.company || "",
+			van: van || "",
+			posting_date: vanDay(),
+		});
+	}
 
 	function load() {
 		const bounds = boundsFor(state.kind, state.anchor);
@@ -312,6 +339,13 @@ function draw(host, data, scope) {
 			{ label: "Last Visited", text: (row) => prettyDate(row.last_worked) },
 			{ label: "Overdue", text: (row) => (Number(row.overdue) ? "Overdue" : "On time") },
 		], (row) => (row.beat_id || row.beat ? attr("data-doc", "Van Beat") + attr("data-name", row.beat_id || row.beat) : attr("data-doc", "Van") + attr("data-name", row.van))) +
+		(span.kind === "day"
+			? sectionBlock("This van day", "M3 7h11v8H3z", true, vans, [
+				{ label: "Van", text: (row) => row.code || row.name || "—" },
+				{ label: "Area", text: (row) => row.area || "—" },
+				{ label: "Collect", text: () => "Receive payment" },
+			], (row) => attr("data-receive-van", row.code || row.name || ""))
+			: "") +
 		sectionBlock("Reported vs invoiced", "M6 4h12v16H6z", false, data.reported_vs_invoiced, [
 			{ label: "Date", text: (row) => prettyDate(row.date) },
 			{ label: "Van", text: (row) => row.van || "—" },

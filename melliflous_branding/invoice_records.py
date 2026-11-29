@@ -15,10 +15,9 @@ from melliflous_branding.access import require_desk_user
 from melliflous_branding.customer_records import customer_billing
 from melliflous_branding.invoices import (
 	ITEM_TAX_5,
-	MIMT_COMPANY,
 	InvoiceError,
+	choose_company_taxes,
 	choose_price_list,
-	choose_taxes_template,
 	exclusive_rate,
 	is_classic_price_list,
 	is_five_percent,
@@ -42,7 +41,7 @@ def form_options(customer: str | None = None) -> dict:
 		existing = frappe.get_all("Price List", filters={"selling": 1, "enabled": 1}, pluck="name")
 	billing = customer_billing(customer) if customer else {"status": "Active", "reason": "", "message": None}
 	return {
-		"company": MIMT_COMPANY,
+		"company": _invoice_company({}, required=False),
 		"price_lists": price_list_choices(default),
 		"price_list": choose_price_list(default, existing),
 		"item_tax_template": ITEM_TAX_5,
@@ -52,7 +51,9 @@ def form_options(customer: str | None = None) -> dict:
 
 
 @frappe.whitelist()
-def item_quote(item_code: str, price_list: str, customer: str | None = None, qty: str | float | None = None) -> dict:
+def item_quote(
+	item_code: str, price_list: str, customer: str | None = None, qty: str | float | None = None
+) -> dict:
 	"""Rate before GST, the item tax, and the batch last used on a bill."""
 	require_desk_user()
 	item_code = " ".join(str(item_code or "").split())
@@ -64,7 +65,7 @@ def item_quote(item_code: str, price_list: str, customer: str | None = None, qty
 		frappe.throw(_("That item is not on this site. Search again and pick one from the list."))
 	if not price_list:
 		frappe.throw(_("Choose a price list."))
-	details = _item_details(item_code, price_list, customer, qty or 1)
+	details = _item_details(item_code, price_list, customer, qty or 1, _invoice_company({}, required=False))
 	raw_rate = flt(details.get("price_list_rate") or details.get("rate") or 0)
 	template = details.get("item_tax_template") or ""
 	percent = _tax_percent(template)
@@ -74,7 +75,9 @@ def item_quote(item_code: str, price_list: str, customer: str | None = None, qty
 		frappe.throw(_(str(error)))
 	return {
 		"item_code": item_code,
-		"item_name": details.get("item_name") or frappe.db.get_value("Item", item_code, "item_name") or item_code,
+		"item_name": details.get("item_name")
+		or frappe.db.get_value("Item", item_code, "item_name")
+		or item_code,
 		"rate": rate,
 		"price_list_rate": raw_rate,
 		"tax_percent": percent if percent is not None else 0,
@@ -104,7 +107,7 @@ def save_draft(payload) -> dict:
 		frappe.throw(_(errors[0]))
 	if not frappe.has_permission(doctype, "create"):
 		frappe.throw(_("You are not allowed to create a {0}.").format(doctype), frappe.PermissionError)
-	_require_company()
+	company = _invoice_company(payload)
 	customer = " ".join(str(payload.get("customer") or "").split())
 	price_list = " ".join(str(payload.get("price_list") or "").split())
 	if not frappe.db.exists("Customer", customer):
@@ -118,8 +121,8 @@ def save_draft(payload) -> dict:
 				price_list
 			)
 		)
-	prepared = _prepare_rows(payload.get("items") or [], price_list, customer)
-	doc = _build_doc(doctype, customer, price_list, prepared)
+	prepared = _prepare_rows(payload.get("items") or [], price_list, customer, company)
+	doc = _build_doc(doctype, customer, price_list, prepared, company)
 	doc.insert()
 	return {
 		"name": doc.name,
@@ -128,19 +131,38 @@ def save_draft(payload) -> dict:
 	}
 
 
-def _require_company() -> None:
-	if not frappe.db.exists("Company", MIMT_COMPANY):
-		frappe.throw(_("Company {0} is not on this site.").format(MIMT_COMPANY))
+def _invoice_company(payload, required=True) -> str:
+	"""The company on the draft. Never a hard-coded company the user cannot use."""
+	from melliflous_branding.companies import get_permitted_companies
+
+	allowed = [clean_name(name) for name in get_permitted_companies() if clean_name(name)]
+	asked = clean_name((payload or {}).get("company"))
+	if asked:
+		if asked not in allowed:
+			frappe.throw(_("You cannot bill for {0}.").format(asked), frappe.PermissionError)
+		return asked
+	default = clean_name(frappe.defaults.get_user_default("company"))
+	if default and default in allowed:
+		return default
+	if len(allowed) == 1:
+		return allowed[0]
+	if required:
+		frappe.throw(_("Choose a company."))
+	return ""
 
 
-def _prepare_rows(items, price_list, customer) -> list[dict]:
+def clean_name(value) -> str:
+	return " ".join(str(value or "").split())
+
+
+def _prepare_rows(items, price_list, customer, company) -> list[dict]:
 	prepared = []
 	for index, row in enumerate(items, start=1):
 		row = row or {}
 		item_code = " ".join(str(row.get("item_code") or "").split())
 		if not frappe.db.exists("Item", item_code):
 			frappe.throw(_("Row {0}: that item is not on this site.").format(index))
-		details = _item_details(item_code, price_list, customer, row.get("qty") or 1)
+		details = _item_details(item_code, price_list, customer, row.get("qty") or 1, company)
 		template = details.get("item_tax_template") or ""
 		percent = _tax_percent(template)
 		raw_rate = flt(details.get("price_list_rate") or details.get("rate") or 0)
@@ -165,9 +187,9 @@ def _prepare_rows(items, price_list, customer) -> list[dict]:
 	return prepared
 
 
-def _build_doc(doctype: str, customer: str, price_list: str, prepared: list[dict]):
+def _build_doc(doctype: str, customer: str, price_list: str, prepared: list[dict], company: str):
 	doc = frappe.new_doc(doctype)
-	doc.company = MIMT_COMPANY
+	doc.company = company
 	doc.selling_price_list = price_list
 	if doctype == "Sales Invoice":
 		doc.customer = customer
@@ -180,7 +202,7 @@ def _build_doc(doctype: str, customer: str, price_list: str, prepared: list[dict
 		doc.order_type = "Sales"
 	if hasattr(doc, "set_missing_values"):
 		doc.set_missing_values()
-	doc.company = MIMT_COMPANY
+	doc.company = company
 	doc.selling_price_list = price_list
 	if doctype == "Sales Invoice":
 		doc.update_stock = 0
@@ -207,15 +229,15 @@ def _build_doc(doctype: str, customer: str, price_list: str, prepared: list[dict
 			child.item_tax_template = row["item_tax_template"]
 		if row["batch_no"]:
 			child.batch_no = row["batch_no"]
-	_apply_taxes(doc, [row["item_tax_template"] for row in prepared])
+	_apply_taxes(doc, [row["item_tax_template"] for row in prepared], company)
 	if hasattr(doc, "calculate_taxes_and_totals"):
 		doc.calculate_taxes_and_totals()
 	return doc
 
 
-def _apply_taxes(doc, templates) -> None:
-	company_default = _company_tax_template()
-	chosen = choose_taxes_template(templates, company_default)
+def _apply_taxes(doc, templates, company) -> None:
+	company_default = _company_tax_template(company)
+	chosen = choose_company_taxes(company, templates, company_default).get("template")
 	if not chosen or not frappe.db.exists("Sales Taxes and Charges Template", chosen):
 		return
 	doc.taxes_and_charges = chosen
@@ -229,19 +251,19 @@ def _apply_taxes(doc, templates) -> None:
 		frappe.logger("melliflous_branding").exception("Could not copy the tax template %s", chosen)
 
 
-def _company_tax_template() -> str | None:
+def _company_tax_template(company) -> str | None:
 	return frappe.db.get_value(
 		"Sales Taxes and Charges Template",
-		{"company": MIMT_COMPANY, "disabled": 0, "is_default": 1},
+		{"company": company, "disabled": 0, "is_default": 1},
 		"name",
 	)
 
 
-def _item_details(item_code: str, price_list: str, customer: str, qty) -> dict:
-	currency = frappe.db.get_value("Company", MIMT_COMPANY, "default_currency") or "INR"
+def _item_details(item_code: str, price_list: str, customer: str, qty, company: str) -> dict:
+	currency = frappe.db.get_value("Company", company, "default_currency") or "INR"
 	args = {
 		"item_code": item_code,
-		"company": MIMT_COMPANY,
+		"company": company,
 		"customer": customer,
 		"price_list": price_list,
 		"qty": flt(qty) or 1,
@@ -259,7 +281,9 @@ def _item_details(item_code: str, price_list: str, customer: str, qty) -> dict:
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Item details failed for %s", item_code)
 		rate = _value("Item Price", {"item_code": item_code, "price_list": price_list}, "price_list_rate")
-		template = _value("Item Tax", {"parent": item_code, "item_tax_template": ITEM_TAX_5}, "item_tax_template")
+		template = _value(
+			"Item Tax", {"parent": item_code, "item_tax_template": ITEM_TAX_5}, "item_tax_template"
+		)
 		return {
 			"price_list_rate": rate or 0,
 			"rate": rate or 0,
