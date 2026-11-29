@@ -124,6 +124,12 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 			load();
 			return;
 		}
+		const person = event.target.closest("[data-person]");
+		if (person && root.contains(person) && person.dataset.person) {
+			frappe.route_options = { person: person.dataset.person };
+			frappe.set_route("employee-activity");
+			return;
+		}
 		const drill = event.target.closest("[data-list], [data-doc]");
 		if (drill && root.contains(drill)) {
 			openDrill(drill);
@@ -293,7 +299,7 @@ function draw(host, data, scope) {
 			{ label: "Sales", text: (row) => rupee(row.sales, true) },
 			{ label: "Target", text: (row) => rupee(row.target, true) },
 			{ label: "Days Worked", text: (row) => String(row.days ?? 0) },
-		], (row) => listAttrs(span, "Van Daily Report", "date") + attr("data-worked", row.worked_by)) +
+		], (row) => (row.worked_by && row.worked_by !== "Unassigned" ? attr("data-person", row.worked_by) : listAttrs(span, "Van Daily Report", "date"))) +
 		sectionBlock("Cash", "M3 10h18v8H3zM5 6h14l2 4H3z", true, null, null, cashBody(data.cash || {}, span)) +
 		sectionBlock("Exceptions", "M12 9v4M12 17h.01", false, data.exceptions, [
 			{ label: "Van", text: (row) => row.van || "—" },
