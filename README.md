@@ -114,6 +114,22 @@ New Sales Invoice, Quotation, and Payment Entry forms start on MIMT with today's
 
 The Quick Invoice page is a standard Page. The first deploy that runs migrate imports it. Until that migrate, the button is on screen and the address answers only after **Update Now**.
 
+## Bulk Invoice
+
+`/desk/bulk-invoice` is one sidebar link, **Bulk Invoice**, on the Melliflous Branding sidebar. It does not add a module.
+
+Pick the company, posting date, and price list. Van and Sales Person are optional and apply to every invoice in the batch. The company list follows User Permissions: a user only sees the companies and customers they are allowed to bill. Administrator, System Manager, and AJ see all of them.
+
+Each row is a customer, an item, and a quantity in pcs. Rate and discount are optional. Several rows for the same customer become one Sales Invoice. A different invoice date on a row splits that customer into a separate invoice. **Add customers** selects several customers at once. **Copy items from last invoice** fills a customer from their latest draft or submitted bill for that company. Rates on those copied lines still come from the price list.
+
+**Excel template** and **CSV template** download a sheet with the columns `customer`, `item_code`, `qty`, `rate`, `discount`, and `invoice_date`. Upload checks the whole file before anything is created. Unknown customers, unknown items, a customer or van from another company, and items with no price are listed per row. Nothing is saved while those errors are on screen.
+
+**Create drafts** inserts Sales Invoices and leaves them in Draft. The invoice number is the next number from the company's existing series, the same one a normal Sales Invoice gets. More than 20 invoices runs in a background job, with a progress line and a result list. A row that fails is listed, and the rest are still created. Each result opens the invoice. **Submit selected** is shown only when the user is allowed to submit. It asks for confirmation, then submits the ticked drafts.
+
+Buttons and fields are at least 44px tall so the page can be used on a phone. Lists and inserts use the signed-in user's permissions.
+
+The page is imported on migrate. Until then, the address answers after **Update Now**.
+
 ## Sales Invoice numbers
 
 The **Invoice No** field is the first field on the Sales Invoice Details tab, including on a phone, above Company. That value is the document name, so it is the number GST and e-invoice use. It can be at most 16 characters: a letter or digit first, then letters, digits, `/` and `-`. It stays on screen when Melliflous Settings has no prefix yet, and the number then comes from the Sales Invoice series.

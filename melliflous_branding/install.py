@@ -41,8 +41,10 @@ def after_migrate():
 	ensure_vans()
 	ensure_priti_price_lists()
 	from melliflous_branding.activity_records import ensure_activity_link
+	from melliflous_branding.bulk_invoice_records import ensure_bulk_invoice_link
 
 	ensure_activity_link()
+	ensure_bulk_invoice_link()
 	try:
 		from melliflous_branding.quick_actions_workspace import remove_quick_actions_workspace
 

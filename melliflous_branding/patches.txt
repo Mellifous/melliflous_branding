@@ -26,3 +26,4 @@ melliflous_branding.patches.v0_16.dedupe_invoice_admins
 melliflous_branding.patches.v0_17.ensure_vans
 melliflous_branding.patches.v0_18.ensure_priti_price_lists
 melliflous_branding.patches.v0_19.ensure_employee_activity
+melliflous_branding.patches.v0_20.ensure_bulk_invoice
