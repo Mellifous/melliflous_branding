@@ -58,6 +58,7 @@ VAN_FIELDS = {
 			"options": "Van",
 			"insert_after": "customer",
 			"search_index": 1,
+			"hidden": 1,
 		}
 	],
 	"Payment Entry": [
@@ -90,6 +91,7 @@ def ensure_vans() -> None:
 	_allow_van_rename()
 	_seed_van_rows()
 	_grant_named_users()
+	hide_retired_links()
 
 
 def _allow_van_rename() -> None:
@@ -192,12 +194,10 @@ def prepare_report(doc) -> None:
 				"date": doc.date,
 				"worked": doc.worked,
 				"reason": doc.reason,
-				"coverage": doc.coverage,
-				"second_sr": doc.second_sr,
-				"second_beat": doc.second_beat,
 				"entry_mode": doc.entry_mode,
 			},
 			existing,
+			enforce_unique=bool(doc.is_new()),
 		)
 	except VanError as exc:
 		frappe.throw(_(str(exc)))
@@ -206,34 +206,30 @@ def prepare_report(doc) -> None:
 
 
 def post_report_stock(doc) -> None:
-	"""Submit path. Amount-only reports stay pending until SKU lines are added."""
-	van = frappe.db.get_value(
-		"Van",
-		doc.van,
-		["van_type", "warehouse", "distributor", "company", "code"],
-		as_dict=True,
-	) or {}
-	items = [{"item": row.item, "qty": row.qty, "rate": row.rate, "uom": getattr(row, "uom", None)} for row in doc.get("items") or []]
-	action = stock_action(van.get("van_type"), doc.entry_mode, items, doc.stock_updated)
-	if action == "done":
+	"""Item lines stay on this report. They are not copied onto a stock statement."""
+	if not doc.name:
 		return
-	if action == "pending":
-		frappe.db.set_value("Van Daily Report", doc.name, {"stock_pending": 1, "stock_updated": 0}, update_modified=False)
+	frappe.db.set_value(
+		"Van Daily Report",
+		doc.name,
+		{"stock_pending": 0, "stock_updated": 0},
+		update_modified=False,
+	)
+
+
+def hide_retired_links() -> None:
+	"""Take Stock Statements and Van Beat off the sidebar. The records stay."""
+	if not frappe.db.exists("Sidebar", "Melliflous Branding"):
 		return
-	if action == "material_issue":
-		payload = material_issue_payload(van.get("company") or doc.company, van.get("warehouse"), items, doc.date, van.get("code"))
-		entry = frappe.get_doc(payload)
-		entry.insert(ignore_permissions=True)
-		entry.submit()
-		frappe.db.set_value(
-			"Van Daily Report",
-			doc.name,
-			{"stock_entry": entry.name, "stock_updated": 1, "stock_pending": 0},
-			update_modified=False,
-		)
+	doc = frappe.get_doc("Sidebar", "Melliflous Branding")
+	retired = {"Distributor Stock Statement", "Van Beat"}
+	removed = [row for row in (doc.items or []) if row.link_to in retired]
+	if not removed:
 		return
-	_apply_secondary(van.get("distributor"), van.get("company") or doc.company, doc.date, items)
-	frappe.db.set_value("Van Daily Report", doc.name, {"stock_updated": 1, "stock_pending": 0}, update_modified=False)
+	for row in removed:
+		doc.remove(row)
+	doc.flags.ignore_permissions = True
+	doc.save(ignore_permissions=True)
 
 
 def _apply_secondary(distributor, company, day, items) -> None:

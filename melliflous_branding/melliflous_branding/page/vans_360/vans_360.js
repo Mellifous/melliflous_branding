@@ -303,6 +303,22 @@ function draw(host, data, scope) {
 	const mismatches = Number(overview.mismatches) || 0;
 	const strike = Number(overview.strike) || 0;
 	const outlets = Number(overview.new_outlets) || 0;
+	const unset = vans.filter((row) => (row.van_type === "Company Van" ? row.distributor : !row.distributor));
+	const ownerPrompt = unset.length
+		? '<div class="vans-warn">' +
+			unset
+				.map(
+					(row) =>
+						'<button type="button" class="vans-tap vans-owner"' +
+						attr("data-doc", "Van") +
+						attr("data-name", row.code || row.name || "") +
+						">Set owner · " +
+						esc(row.code || row.name || "") +
+						"</button>"
+				)
+				.join("") +
+			"</div>"
+		: "";
 	const salesTone = !overview.target ? "" : percent >= 100 ? "is-good" : "is-warn";
 	const cards = [
 		kpi("Daily Run Rate", overview.run_rate == null ? "—" : rupee(overview.run_rate, true), "M4 16a8 8 0 0 1 16 0", "", listAttrs(span, "Van Daily Report", "date")),
@@ -314,6 +330,7 @@ function draw(host, data, scope) {
 	].join("");
 	const bar = Math.max(0, Math.min(percent, 100));
 	host.innerHTML =
+		ownerPrompt +
 		'<button type="button" class="vans-kpi vans-kpi-wide vans-tap ' + salesTone + '"' + listAttrs(span, "Van Daily Report", "date") + ">" +
 		'<span class="vans-kpi-label">' + icon("M4 16l5-5 4 4 7-8") + "<span>Sales vs Target</span></span>" +
 		'<span class="vans-kpi-value">' + esc(rupee(overview.sales, true)) + "</span>" +
@@ -333,26 +350,13 @@ function draw(host, data, scope) {
 			{ label: "Issue", text: (row) => issueLabel(row.kind) },
 			{ label: "Date", text: (row) => prettyDate(row.date) },
 		], (row) => listAttrs(Object.assign({}, span, row.date ? { start: String(row.date).slice(0, 10), end: String(row.date).slice(0, 10) } : {}), "Van Daily Report", "date") + attr("data-van", row.van)) +
-		sectionBlock("Beats", "M4 8h16v10H4z", false, data.beats, [
-			{ label: "Beat", text: (row) => row.beat || "—" },
-			{ label: "Van", text: (row) => row.van || "—" },
-			{ label: "Last Visited", text: (row) => prettyDate(row.last_worked) },
-			{ label: "Overdue", text: (row) => (Number(row.overdue) ? "Overdue" : "On time") },
-		], (row) => (row.beat_id || row.beat ? attr("data-doc", "Van Beat") + attr("data-name", row.beat_id || row.beat) : attr("data-doc", "Van") + attr("data-name", row.van))) +
 		(span.kind === "day"
 			? sectionBlock("This van day", "M3 7h11v8H3z", true, vans, [
 				{ label: "Van", text: (row) => row.code || row.name || "—" },
 				{ label: "Area", text: (row) => row.area || "—" },
 				{ label: "Collect", text: () => "Receive payment" },
 			], (row) => attr("data-receive-van", row.code || row.name || ""))
-			: "") +
-		sectionBlock("Reported vs invoiced", "M6 4h12v16H6z", false, data.reported_vs_invoiced, [
-			{ label: "Date", text: (row) => prettyDate(row.date) },
-			{ label: "Van", text: (row) => row.van || "—" },
-			{ label: "Reported", text: (row) => rupee(row.reported, true) },
-			{ label: "Invoiced", text: (row) => rupee(row.invoiced, true) },
-			{ label: "Unbilled", text: (row) => (Number(row.unbilled) ? "Unbilled" : "Billed") },
-		], (row) => listAttrs({ company: span.company, start: String(row.date || "").slice(0, 10), end: String(row.date || "").slice(0, 10) }, "Sales Invoice", "posting_date") + attr("data-custom-van", row.van));
+			: "");
 }
 
 function kpi(label, value, path, tone, attrs) {
@@ -667,6 +671,8 @@ const VANS_CSS = `
 	border-radius: 16px;
 	box-shadow: 0 1px 2px rgba(28, 25, 23, 0.05), 0 8px 20px rgba(28, 25, 23, 0.04);
 }
+.vans-warn { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.vans-owner { min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: #fff4e5; color: #9a3412; font: inherit; font-weight: 700; cursor: pointer; }
 .vans-kpi { display: flex; flex-direction: column; align-items: stretch; width: 100%; min-height: 44px; padding: 12px; min-width: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .vans-kpi:hover, .vans-item:hover { border-color: #a8a29e; }
 .vans-kpi:active, .vans-item:active { background: #f5f5f4; }
