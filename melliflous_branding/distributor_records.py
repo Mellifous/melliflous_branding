@@ -540,6 +540,13 @@ def _previous_statement_rows(distributor, company, start):
 	)
 
 
+def _wall(alias="") -> str:
+	"""Company User Permission fragment for invoice totals. Empty for AJ."""
+	from melliflous_branding.company_records import invoice_wall
+
+	return invoice_wall(alias)
+
+
 def _column(columns, *names, fallback="null"):
 	for name in names:
 		if name in columns:
@@ -570,7 +577,7 @@ def _invoice_headers(customer, company, start, end):
 			{outstanding} as outstanding, {due} as due_date
 		from `tabSales Invoice`
 		where docstatus = 1 and customer = %s and posting_date between %s and %s
-			{company_sql}
+			{company_sql} {_wall()}
 		order by posting_date desc, name desc
 		""",
 		tuple(params),
@@ -597,7 +604,7 @@ def _latest_sale_row(customer, company, columns, amount, is_return):
 			0 as outstanding, null as due_date
 		from `tabSales Invoice`
 		where docstatus = 1 and customer = %s and ifnull({is_return}, 0) = 0
-			{company_sql}
+			{company_sql} {_wall()}
 		order by posting_date desc, name desc
 		limit 1
 		""",
@@ -621,7 +628,7 @@ def _invoice_totals(customer, company, today):
 		f"""
 		select coalesce(sum(outstanding_amount), 0)
 		from `tabSales Invoice`
-		where docstatus = 1 and customer = %s {company_sql}
+		where docstatus = 1 and customer = %s {company_sql} {_wall()}
 		""",
 		tuple(params),
 	)[0][0]
@@ -635,7 +642,7 @@ def _invoice_totals(customer, company, today):
 			select coalesce(sum(outstanding_amount), 0)
 			from `tabSales Invoice`
 			where docstatus = 1 and customer = %s and outstanding_amount > 0 and due_date < %s
-				{company_sql}
+				{company_sql} {_wall()}
 			""",
 			tuple(overdue_params),
 		)[0][0]
@@ -667,7 +674,7 @@ def _invoice_item_lines(customer, company, start, end):
 		from `tabSales Invoice` si
 		inner join `tabSales Invoice Item` sii on sii.parent = si.name
 		where si.docstatus = 1 and si.customer = %s and si.posting_date between %s and %s
-			{company_sql}
+			{company_sql} {_wall("si")}
 		""",
 		tuple(params),
 		as_dict=True,
@@ -1484,7 +1491,7 @@ def _history_invoices(customer, company, start, end):
 		select name, posting_date, docstatus, {is_return} as is_return,
 			{net} as net, {tax} as tax, {grand} as grand, {outstanding} as outstanding
 		from `tabSales Invoice`
-		where docstatus < 2 and customer = %s {bounds} {company_sql}
+		where docstatus < 2 and customer = %s {bounds} {company_sql} {_wall()}
 		order by posting_date desc, name desc
 		limit 500
 		""",
@@ -1519,7 +1526,7 @@ def _history_month_totals(customer, company, start, end):
 			coalesce(sum({grand}), 0) as grand, coalesce(sum({outstanding}), 0) as outstanding,
 			count(name) as count
 		from `tabSales Invoice`
-		where docstatus = 1 {returns} and customer = %s {bounds} {company_sql}
+		where docstatus = 1 {returns} and customer = %s {bounds} {company_sql} {_wall()}
 		group by year(posting_date), month(posting_date)
 		""",
 		tuple(params),
@@ -1726,6 +1733,8 @@ def _item_filter(customer, alias, inner_alias, company, start, end):
 		where += f" and {alias}.company = %s"
 		inner += f" and {inner_alias}.company = %s"
 		params.append(company)
+	where += _wall(alias)
+	inner += _wall(inner_alias)
 	return where, inner, params
 
 
@@ -1767,7 +1776,7 @@ def _fill_invoice_metrics(metrics, customers, company, today, start, end, month_
 				coalesce(sum({signed}), 0) as amount
 			from `tabSales Invoice`
 			where docstatus = 1 and posting_date between %s and %s and customer in %s
-				{company_sql}
+				{company_sql} {_wall()}
 			group by customer, year(posting_date), month(posting_date)
 			""",
 			tuple(params),
@@ -1782,7 +1791,7 @@ def _fill_invoice_metrics(metrics, customers, company, today, start, end, month_
 			select customer, coalesce(sum({signed}), 0) as amount
 			from `tabSales Invoice`
 			where docstatus = 1 and posting_date between %s and %s and customer in %s
-				{company_sql}
+				{company_sql} {_wall()}
 			group by customer
 			""",
 			tuple(primary_params),
@@ -1803,7 +1812,7 @@ def _fill_invoice_metrics(metrics, customers, company, today, start, end, month_
 					end), 0) as overdue
 				from `tabSales Invoice`
 				where docstatus = 1 and customer in %s
-					{company_sql}
+					{company_sql} {_wall()}
 				group by customer
 				""",
 				tuple(out_params),
@@ -1820,7 +1829,7 @@ def _fill_invoice_metrics(metrics, customers, company, today, start, end, month_
 			select customer, max(posting_date) as last_billing
 			from `tabSales Invoice`
 			where docstatus = 1 {not_return} and customer in %s
-				{company_sql}
+				{company_sql} {_wall()}
 			group by customer
 			""",
 			tuple(last_params),
@@ -2039,7 +2048,7 @@ def _follow_up_facts(profiles):
 					f"""
 					select customer, company, max(posting_date) as last_order
 					from `tabSales Invoice`
-					where docstatus = 1 and {is_return} and customer in %s
+					where docstatus = 1 and {is_return} and customer in %s {_wall()}
 					group by customer, company
 					""",
 					(chunk,),
@@ -2053,7 +2062,7 @@ def _follow_up_facts(profiles):
 						select customer, company, coalesce(sum(outstanding_amount), 0) as overdue
 						from `tabSales Invoice`
 						where docstatus = 1 and outstanding_amount > 0 and due_date < %s
-							and customer in %s
+							and customer in %s {_wall()}
 						group by customer, company
 						""",
 						(today, chunk),

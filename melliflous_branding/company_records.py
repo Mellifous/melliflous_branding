@@ -11,6 +11,7 @@ from melliflous_branding.companies import (
 	COMPANY_FIELDS,
 	clean,
 	company_allowed,
+	company_in_sql,
 	company_names,
 	customer_visible,
 	plan_customer_companies,
@@ -69,6 +70,12 @@ def assigned_companies(user) -> list:
 		ignore_permissions=True,
 	)
 	return company_names(rows)
+
+
+def invoice_wall(alias="", user=None) -> str:
+	"""SQL added to every invoice total so another company's rows stay out."""
+	view = viewer(user)
+	return company_in_sql(view["companies"], view["all"], alias)
 
 
 def refuse_company(company, user=None) -> None:

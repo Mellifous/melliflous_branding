@@ -64,11 +64,13 @@ class TestVans(unittest.TestCase):
 	def test_permissions(self):
 		self.assertEqual(van_access("Administrator", "", []), "delete")
 		self.assertTrue(may_delete("akash@skgourmetspices.com", "akash@skgourmetspices.com", ["System Manager"]))
-		self.assertEqual(van_access("Priti Sharma", "priti@skgourmetspices.com", []), "edit")
+		self.assertEqual(van_access("Priti Sharma", "priti@skgourmetspices.com", []), "none")
+		self.assertEqual(van_access("Priti Sharma", "priti@skgourmetspices.com", ["Van Editor"]), "edit")
 		self.assertFalse(may_delete("Priti Sharma", "priti@skgourmetspices.com", ["System Manager"]))
-		self.assertEqual(van_access("Sasank", "sasank@skgourmetspices.com", []), "read")
-		self.assertTrue(sees_division("Sasank", "sasank@skgourmetspices.com", [], "SK Gourmet Spices", "Melliflous"))
-		self.assertFalse(sees_division("Sasank", "sasank@skgourmetspices.com", [], "Sunkeera", "Melliflous"))
+		self.assertEqual(van_access("Sasank", "sasank@skgourmetspices.com", []), "none")
+		self.assertEqual(van_access("Sasank", "sasank@skgourmetspices.com", ["Van Reader"]), "read")
+		self.assertFalse(sees_division("Sasank", "sasank@skgourmetspices.com", [], "SK Gourmet Spices", "Melliflous"))
+		self.assertTrue(sees_division("Sasank", "sasank@skgourmetspices.com", ["Van Reader"], "Sunkeera", "Melliflous"))
 		self.assertEqual(van_access("accounts@example.com", "", ["Accounts User"]), "none")
 
 	def test_mismatch_second_beat_and_stock_choice(self):
@@ -219,10 +221,17 @@ class TestVans(unittest.TestCase):
 			[{"app_name": "distributor_360", "app_title": "Distributor 360"}],
 			"Priti",
 			"priti@skgourmetspices.com",
-			[],
+			["Van Editor"],
 		)
 		self.assertEqual([row["app_title"] for row in placed], ["Distributor 360", "Vans 360"])
-		again = place_vans_360_app(placed, "Priti", "priti@skgourmetspices.com", [])
+		again = place_vans_360_app(placed, "Priti", "priti@skgourmetspices.com", ["Van Editor"])
+		named = place_vans_360_app(
+			[{"app_name": "distributor_360", "app_title": "Distributor 360"}],
+			"Priti Sharma",
+			"priti@skgourmetspices.com",
+			[],
+		)
+		self.assertEqual([row["app_title"] for row in named], ["Distributor 360"])
 		self.assertEqual(len(again), 2)
 		hidden = place_vans_360_app(placed, "accounts@example.com", "", ["Accounts User"])
 		self.assertEqual([row["app_title"] for row in hidden], ["Distributor 360"])

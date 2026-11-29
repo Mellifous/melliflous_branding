@@ -148,6 +148,18 @@ def company_names(rows) -> list:
 	return seen
 
 
+def company_in_sql(companies, sees_all, alias="") -> str:
+	"""AND fragment for invoice totals. Empty when the person sees every company."""
+	column = f"{alias}.company" if alias else "company"
+	if sees_all:
+		return ""
+	names = company_names(companies)
+	if not names:
+		return " and 1=0"
+	quoted = ", ".join("'" + name.replace("'", "''") + "'" for name in names)
+	return f" and {column} in ({quoted})"
+
+
 def company_allowed(company, companies, sees_all) -> bool:
 	if sees_all:
 		return True

@@ -11,6 +11,8 @@ from frappe.utils import cint, getdate, today
 from melliflous_branding.divisions import MIMT_COMPANY
 from melliflous_branding.vans import (
 	SEED_OWNER_EMAIL,
+	VAN_EDITOR_EMAIL,
+	VAN_READER_EMAIL,
 	SK_DIVISION,
 	VanError,
 	add_secondary_qty,
@@ -140,11 +142,13 @@ def _grant_named_users() -> None:
 		return
 	for row in frappe.get_all("User", fields=["name", "email"]):
 		blob = f"{row.name} {row.email or ''}".lower()
+		email = (row.email or "").strip().lower()
+		name = (row.name or "").strip().lower()
 		if row.name == "Administrator" or SEED_OWNER_EMAIL in blob:
 			_add_role(row.name, "Van Manager")
-		elif "priti" in blob:
+		elif email == VAN_EDITOR_EMAIL or name == VAN_EDITOR_EMAIL:
 			_add_role(row.name, "Van Editor")
-		elif "sasank" in blob:
+		elif email == VAN_READER_EMAIL or name == VAN_READER_EMAIL:
 			_add_role(row.name, "Van Reader")
 
 
@@ -306,8 +310,6 @@ def _division_query(user, doctype) -> str:
 	roles = frappe.get_roles(user) if user else []
 	if van_access(user, email, roles) == "none":
 		base = "1=0"
-	elif "sasank" in f"{user} {email or ''}".lower():
-		base = f"`tab{doctype}`.division = 'SK Gourmet Spices'"
 	else:
 		base = ""
 	return merge_conditions(base, doctype_condition(user, doctype))

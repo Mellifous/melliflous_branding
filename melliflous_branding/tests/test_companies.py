@@ -8,6 +8,7 @@ from melliflous_branding.companies import (
 	can_edit_distributor_profile,
 	choose_customer_company,
 	company_allowed,
+	company_in_sql,
 	customer_visible,
 	plan_customer_companies,
 	sees_all_companies,
@@ -28,6 +29,9 @@ class TestCompanySeparation(unittest.TestCase):
 		self.assertFalse(company_allowed("", ["Foods"], False))
 		self.assertTrue(company_allowed("Foods", ["Foods", "Spices"], False))
 		self.assertFalse(company_allowed("Other", ["Foods"], False))
+		self.assertEqual(company_in_sql([], False), " and 1=0")
+		self.assertEqual(company_in_sql(["Foods"], True), "")
+		self.assertEqual(company_in_sql(["Foods", "Spices"], False, "si"), " and si.company in ('Foods', 'Spices')")
 
 	def test_a_customer_is_shared_only_when_a_company_is_listed(self):
 		self.assertTrue(customer_visible("Foods", [], ["Foods"], False))

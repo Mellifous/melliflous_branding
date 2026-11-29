@@ -15,6 +15,8 @@ from datetime import date, datetime, timedelta
 from xml.etree import ElementTree
 
 SEED_OWNER_EMAIL = "akash@skgourmetspices.com"
+VAN_EDITOR_EMAIL = "priti@skgourmetspices.com"
+VAN_READER_EMAIL = "sasank@skgourmetspices.com"
 SK_DIVISION = "SK Gourmet Spices"
 VAN_TYPES = ("Distributor Van", "Company Van")
 VAN_STATUSES = ("Live", "Idle", "Pipeline")
@@ -92,17 +94,13 @@ def person_blob(user, email="") -> str:
 def van_access(user, email, roles) -> str:
 	"""delete, edit, read, or none.
 
-	Administrator and akash may delete. Priti may create and edit. Sasank may
-	read. A sales role still opens the page for everyone else on the desk.
+	Administrator and akash may delete. Van Editor may create and edit.
+	Van Reader may read. A sales role still opens the page.
 	"""
 	blob = person_blob(user, email)
 	role_names = {clean(role) for role in roles or []}
 	if clean(user) == "Administrator" or SEED_OWNER_EMAIL in blob:
 		return "delete"
-	if "priti" in blob:
-		return "edit"
-	if "sasank" in blob:
-		return "read"
 	if "Van Manager" in role_names:
 		return "delete"
 	if "System Manager" in role_names or "Sales Manager" in role_names or "Van Editor" in role_names:
@@ -121,13 +119,8 @@ def may_edit(user, email, roles) -> bool:
 
 
 def sees_division(user, email, roles, division, company) -> bool:
-	"""Sasank stays on SK Gourmet. Everyone else who can read is not filtered here."""
-	if van_access(user, email, roles) == "none":
-		return False
-	if "sasank" not in person_blob(user, email):
-		return True
-	text = f"{clean(division)} {clean(company)}".lower()
-	return "sk gourmet" in text
+	"""Anyone who can open vans may see the division. Company permissions do the rest."""
+	return van_access(user, email, roles) != "none"
 
 
 def can_open_vans_360(user, email, roles) -> bool:
