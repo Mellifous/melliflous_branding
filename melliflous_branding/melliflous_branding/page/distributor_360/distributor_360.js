@@ -893,7 +893,7 @@
 
 		const actions = el("div", "btn-row");
 		actions.appendChild(pill(__("New Invoice"), "target", openInvoice));
-		actions.appendChild(pill(__("Receive payment"), "visit", openPayment));
+		actions.appendChild(pill(__("Receive payment"), "visit", () => openPayment()));
 		actions.appendChild(pill(__("New Visit"), "visit", () => openNew("Distributor Visit", { visit_date: frappe.datetime.get_today() })));
 		actions.appendChild(pill(__("New Quotation"), "quote", openQuotation));
 		actions.appendChild(
@@ -1121,8 +1121,10 @@
 			frappe.set_route("bulk-invoice");
 		}
 
-		function openPayment() {
-			const customer = selectedDistributor();
+		function openPayment(card) {
+			const customer =
+				(card && card.customer) || (state && state.customer) || selectedDistributor();
+			const company = (card && card.company) || (state && state.company) || selectedCompany();
 			if (!customer) {
 				show(__("Pick a distributor first."), true);
 				return;
@@ -1130,7 +1132,7 @@
 			if (!window.melliflousReceivePayment) return;
 			window.melliflousReceivePayment({
 				customer: customer,
-				company: selectedCompany() || (state && state.company) || "",
+				company: company || "",
 				posting_date: todayText(),
 				onSaved() {
 					load();
@@ -1204,7 +1206,7 @@
 			band.appendChild(people);
 			const cardActions = el("div", "btn-row");
 			cardActions.appendChild(pill(__("New Invoice"), "target", openInvoice));
-			cardActions.appendChild(pill(__("Receive payment"), "visit", openPayment));
+			cardActions.appendChild(pill(__("Receive payment"), "visit", () => openPayment(data)));
 			band.appendChild(cardActions);
 			if (profile) {
 				band.appendChild(
