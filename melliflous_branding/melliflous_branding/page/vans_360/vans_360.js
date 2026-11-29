@@ -52,36 +52,29 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		'<div class="vans-results"></div>';
 
 	const results = root.querySelector(".vans-results");
-	const companyControl = frappe.ui.form.make_control({
-		parent: root.querySelector(".vans-company"),
-		df: {
-			fieldname: "company",
-			fieldtype: "Link",
-			options: "Company",
-			label: __("Company"),
-			default: state.company,
-			change: onCompany,
-			onchange: onCompany,
-		},
-		render_input: true,
+	let booting = true;
+	let requestId = 0;
+	const companyControl = makeLink(root.querySelector(".vans-company"), {
+		fieldname: "company",
+		fieldtype: "Link",
+		options: "Company",
+		label: __("Company"),
+		default: state.company,
+		change: onCompany,
+		onchange: onCompany,
 	});
-	const divisionControl = frappe.ui.form.make_control({
-		parent: root.querySelector(".vans-division"),
-		df: {
-			fieldname: "division",
-			fieldtype: "Link",
-			options: "Division",
-			label: __("Division"),
-			default: state.division,
-			change: onDivision,
-			onchange: onDivision,
-		},
-		render_input: true,
+	const divisionControl = makeLink(root.querySelector(".vans-division"), {
+		fieldname: "division",
+		fieldtype: "Link",
+		options: "Division",
+		label: __("Division"),
+		default: state.division,
+		change: onDivision,
+		onchange: onDivision,
 	});
-	if (state.company) companyControl.set_value(state.company);
-	if (state.division) divisionControl.set_value(state.division);
 
 	function onCompany() {
+		if (booting || !companyControl) return;
 		const next = companyControl.get_value() || "";
 		if (next === state.company) return;
 		state.company = next;
@@ -89,6 +82,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 	}
 
 	function onDivision() {
+		if (booting || !divisionControl) return;
 		const next = divisionControl.get_value() || "";
 		if (next === state.division) return;
 		state.division = next;
@@ -194,6 +188,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 	}
 
 	function load() {
+		const id = ++requestId;
 		const bounds = boundsFor(state.kind, state.anchor);
 		state.start = bounds.start;
 		state.end = bounds.end;
@@ -208,9 +203,11 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 				end: state.end,
 			},
 			callback(response) {
+				if (id !== requestId) return;
 				draw(results, (response && response.message) || {}, state);
 			},
 			error() {
+				if (id !== requestId) return;
 				results.innerHTML = '<p class="vans-empty">' + esc(__("Could not load Vans 360.")) + "</p>";
 			},
 		});
@@ -271,7 +268,19 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 
 	syncPicker();
 	load();
+	setTimeout(() => {
+		booting = false;
+	}, 0);
 };
+
+function makeLink(parent, df) {
+	try {
+		if (!parent || !window.frappe || !frappe.ui || !frappe.ui.form || !frappe.ui.form.make_control) return null;
+		return frappe.ui.form.make_control({ parent: parent, df: df, render_input: true });
+	} catch (error) {
+		return null;
+	}
+}
 
 function ensureStyle() {
 	if (document.getElementById("vans-360-style")) return;

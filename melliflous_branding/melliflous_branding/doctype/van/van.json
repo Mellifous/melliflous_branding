@@ -21,8 +21,8 @@
   {"fieldname": "dedicated_sr", "fieldtype": "Link", "label": "Dedicated SR", "options": "Sales Person", "in_list_view": 1},
   {"fieldname": "sales_officer", "fieldtype": "Link", "label": "SO", "options": "Sales Person"},
   {"fieldname": "daily_target", "fieldtype": "Currency", "label": "Daily Target", "default": "0"},
-  {"fieldname": "covers_section", "fieldtype": "Section Break", "label": "Substitute and joint cover"},
-  {"fieldname": "covers", "fieldtype": "Table", "label": "Cover", "options": "Van Cover"}
+  {"fieldname": "covers_section", "fieldtype": "Section Break", "label": "Substitute and joint cover", "hidden": 1},
+  {"fieldname": "covers", "fieldtype": "Table", "label": "Cover", "options": "Van Cover", "hidden": 1}
  ],
  "links": [],
  "modified": "2026-11-28 04:40:00.000000",
