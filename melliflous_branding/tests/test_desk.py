@@ -21,6 +21,7 @@ from melliflous_branding.invoices import (
 	OUTPUT_GST_5,
 	STANDARD_PRICE_LIST,
 	InvoiceError,
+	choose_company_taxes,
 	choose_price_list,
 	choose_taxes_template,
 	exclusive_rate,
@@ -94,7 +95,16 @@ class TestSimpleDesk(unittest.TestCase):
 		titles = [row["app_title"] for row in result]
 		self.assertEqual(
 			titles,
-			["ERPNext", "Frappe Framework", "Raven", "Frappe Drive", "CRM", "Frappe HR", "Distributor 360", "Quick Actions"],
+			[
+				"ERPNext",
+				"Frappe Framework",
+				"Raven",
+				"Frappe Drive",
+				"CRM",
+				"Frappe HR",
+				"Distributor 360",
+				"Quick Actions",
+			],
 		)
 		erpnext = result[0]
 		self.assertEqual([row["link_to"] for row in erpnext["dock"]], ["Selling", "HR"])
@@ -142,7 +152,9 @@ class TestSimpleDesk(unittest.TestCase):
 		self.assertEqual(len(payload["Selling"]["items"]), 4)
 
 	def test_dock_and_desktop_icons(self):
-		dock = filter_dock({"erpnext": [{"link_to": "Projects"}, {"link_to": "Stock"}, {"link_to": "Leaves"}]})
+		dock = filter_dock(
+			{"erpnext": [{"link_to": "Projects"}, {"link_to": "Stock"}, {"link_to": "Leaves"}]}
+		)
 		self.assertEqual([row["link_to"] for row in dock["erpnext"]], ["Stock", "Leaves"])
 		icons = filter_desktop_icons(
 			[{"label": "Website"}, {"label": "Selling", "module_name": "Selling"}, "keep"]
@@ -172,7 +184,8 @@ class TestSimpleDesk(unittest.TestCase):
 		self.assertEqual(still["Tools"], 1)
 
 	def test_shortcut_trim_keeps_the_named_lists(self):
-		self.assertTrue(shortcut_kept("Selling", "Quick Invoice"))
+		self.assertTrue(shortcut_kept("Selling", "Bulk Invoice"))
+		self.assertFalse(shortcut_kept("Selling", "Quick Invoice"))
 		self.assertTrue(shortcut_kept("Selling", "Distributor 360"))
 		self.assertFalse(shortcut_kept("Selling", "Sales Partner"))
 		self.assertTrue(shortcut_kept("Stock", "Stock Balance"))
@@ -198,10 +211,25 @@ class TestQuickInvoice(unittest.TestCase):
 
 	def test_tax_template_choice(self):
 		self.assertEqual(choose_taxes_template([ITEM_TAX_5, ITEM_TAX_5], "Company Default"), OUTPUT_GST_5)
-		self.assertEqual(choose_taxes_template([ITEM_TAX_5, "GST 12% - MIMT"], "Company Default"), "Company Default")
+		self.assertEqual(
+			choose_taxes_template([ITEM_TAX_5, "GST 12% - MIMT"], "Company Default"), "Company Default"
+		)
 		self.assertEqual(choose_taxes_template([ITEM_TAX_5, ""], "Company Default"), "Company Default")
 		self.assertEqual(choose_taxes_template([], "Company Default"), "Company Default")
 		self.assertIsNone(choose_taxes_template(["Other"], None))
+
+	def test_tax_template_stays_with_its_company(self):
+		self.assertEqual(
+			choose_company_taxes(
+				"Melliflous International Multi Trade Pvt Ltd", [ITEM_TAX_5], "Company Default"
+			),
+			{"template": OUTPUT_GST_5, "missing": False},
+		)
+		foods = choose_company_taxes("Melliflous Foods (OPC) Pvt Ltd", [ITEM_TAX_5], "Output GST 5% - Foods")
+		self.assertEqual(foods["template"], "Output GST 5% - Foods")
+		self.assertFalse(foods["missing"])
+		self.assertTrue(choose_company_taxes("AJ Enterprises", [ITEM_TAX_5], "")["missing"])
+		self.assertIsNone(choose_company_taxes("AJ Enterprises", [ITEM_TAX_5], OUTPUT_GST_5)["template"])
 
 	def test_totals_split_cgst_and_sgst(self):
 		totals = invoice_totals([{"qty": 2, "rate": 95.24, "tax_percent": 5}])
@@ -213,7 +241,10 @@ class TestQuickInvoice(unittest.TestCase):
 	def test_validation_messages(self):
 		self.assertEqual(validate_draft({})[0], "Choose a customer first.")
 		self.assertIn("Choose a price list.", validate_draft({"customer": "Spice House"}))
-		self.assertIn("Add at least one item.", validate_draft({"customer": "Spice House", "price_list": "Classic Distributor"}))
+		self.assertIn(
+			"Add at least one item.",
+			validate_draft({"customer": "Spice House", "price_list": "Classic Distributor"}),
+		)
 		errors = validate_draft(
 			{
 				"customer": "Spice House",
@@ -276,7 +307,9 @@ class TestDeskFiles(unittest.TestCase):
 		):
 			self.assertIn(name, script)
 		self.assertIn("Good morning", script)
-		self.assertIn("New Quick Invoice", script)
+		self.assertIn("New Invoice", script)
+		self.assertIn("/desk/bulk-invoice", script)
+		self.assertNotIn("/desk/quick-invoice", script)
 		self.assertIn("melliflousClamped", script)
 		self.assertIn(".awesomplete > ul", css)
 		self.assertIn("min-height: 44px", css)
@@ -290,22 +323,31 @@ class TestDeskFiles(unittest.TestCase):
 		self.assertIn("desk_theme.css?v=", css)
 		self.assertIn("melliflous_branding.css?v=", css)
 		self.assertIn("apply_simple_boot", (PACKAGE / "boot.py").read_text())
-		self.assertIn("melliflous_branding.patches.v0_7.ensure_simple_desk", (PACKAGE / "patches.txt").read_text())
+		self.assertIn(
+			"melliflous_branding.patches.v0_7.ensure_simple_desk", (PACKAGE / "patches.txt").read_text()
+		)
 		self.assertIn("ensure_simple_desk", (PACKAGE / "install.py").read_text())
 
 	def test_quick_invoice_page_and_settings(self):
-		page = json.loads((PACKAGE / "melliflous_branding" / "page" / "quick_invoice" / "quick_invoice.json").read_text())
+		page = json.loads(
+			(PACKAGE / "melliflous_branding" / "page" / "quick_invoice" / "quick_invoice.json").read_text()
+		)
 		self.assertEqual(page["name"], "quick-invoice")
 		script = (PACKAGE / "melliflous_branding" / "page" / "quick_invoice" / "quick_invoice.js").read_text()
 		self.assertIn('frappe.pages["quick-invoice"].on_page_load', script)
-		self.assertIn("Save as Draft", script)
-		self.assertIn("Save as Draft Quotation", script)
-		self.assertIn("Choose a customer first.", script)
+		self.assertIn('frappe.set_route("bulk-invoice")', script)
+		self.assertNotIn("Melliflous International Multi Trade", script)
 		records = (PACKAGE / "invoice_records.py").read_text()
 		self.assertIn("doc.insert()", records)
 		self.assertNotIn(".submit(", records)
 		settings = json.loads(
-			(PACKAGE / "melliflous_branding" / "doctype" / "melliflous_settings" / "melliflous_settings.json").read_text()
+			(
+				PACKAGE
+				/ "melliflous_branding"
+				/ "doctype"
+				/ "melliflous_settings"
+				/ "melliflous_settings.json"
+			).read_text()
 		)
 		self.assertEqual(settings["issingle"], 1)
 		simple = next(row for row in settings["fields"] if row["fieldname"] == "simple_mode")
@@ -314,7 +356,9 @@ class TestDeskFiles(unittest.TestCase):
 
 	def test_distributor_header_uses_the_shared_palette(self):
 		stylesheet = (PUBLIC / "css" / "melliflous_branding.css").read_text()
-		script = (PACKAGE / "melliflous_branding" / "page" / "distributor_360" / "distributor_360.js").read_text()
+		script = (
+			PACKAGE / "melliflous_branding" / "page" / "distributor_360" / "distributor_360.js"
+		).read_text()
 		self.assertIn(BRAND_RED, stylesheet)
 		self.assertIn(BRAND_MAROON, stylesheet)
 		self.assertIn("#C8102E", script)

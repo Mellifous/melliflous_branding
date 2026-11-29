@@ -100,8 +100,8 @@
 
 	const ESSENTIAL = {
 		Selling: [
-			"Quick Invoice",
-			"New Quick Invoice",
+			"Bulk Invoice",
+			"New Invoice",
 			"Quotation",
 			"New Quotation",
 			"Sales Order",
@@ -404,7 +404,7 @@
 	}
 
 	const SHORTCUTS = [
-		{ label: "New Quick Invoice", tone: "tone-brand", href: "/desk/quick-invoice" },
+		{ label: "New Invoice", tone: "tone-brand", href: "/desk/bulk-invoice" },
 		{
 			label: "New Quotation",
 			tone: "tone-blue",
@@ -612,7 +612,12 @@
 		if (frm.is_new && frm.is_new() && !frm.__melliflous_defaults) {
 			frm.__melliflous_defaults = true;
 			const day = today();
-			if (frm.fields_dict && frm.fields_dict.company) frm.set_value("company", COMPANY);
+			const bootCompany =
+				(window.frappe && frappe.boot && frappe.boot.melliflous_branding && frappe.boot.melliflous_branding.company) ||
+				"";
+			if (frm.fields_dict && frm.fields_dict.company && !frm.doc.company && bootCompany) {
+				frm.set_value("company", bootCompany);
+			}
 			if (frm.doctype === "Quotation" && frm.fields_dict.transaction_date) frm.set_value("transaction_date", day);
 			if ((frm.doctype === "Sales Invoice" || frm.doctype === "Payment Entry") && frm.fields_dict.posting_date) {
 				frm.set_value("posting_date", day);

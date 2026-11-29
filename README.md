@@ -102,15 +102,15 @@ Select lists, link suggestions, the form menu, list filters, and the navbar menu
 
 ## Quick Invoice
 
-`/desk/quick-invoice` writes a **draft** for Melliflous International Multi Trade Pvt Ltd. It does not submit.
+`/desk/quick-invoice` opens Bulk Invoice. It does not write a bill of its own, and it does not force Melliflous International Multi Trade. The company is the one already selected, or the distributor or van you opened the invoice from.
 
 Pick a customer, then a price list. The customer's own price list is selected when they have one. The list always offers Classic Distributor, Classic Retailer, Classic MRP, and Standard Selling. Add items with the big search and a quantity. The rate comes from the price list. Classic lists store a GST-inclusive price at 5 percent, so the draft rate is that price divided by 1.05 when the item's tax template is `GST 5% - MIMT`. Any other tax rate is left as the price-list rate. The batch starts as the last one used on a sales line. The page shows taxable value, CGST, SGST, and the grand total while you type.
 
 **Save as Draft** creates a Sales Invoice and opens it. **Save as Draft Quotation** does the same for a Quotation. If every item uses `GST 5% - MIMT`, the taxes template is `Output GST 5% In-state - MIMT`. Otherwise the company's default selling template is used. A missing customer, price list, item, or quantity is explained on the page.
 
-On `/desk` and on the Selling workspace, six large buttons sit under the greeting: New Quick Invoice, New Quotation, Payment Received (a new Payment Entry of type Receive), New Sales Order, Stock Balance, and Distributor 360.
+On `/desk`, the first home card is **New Invoice**. It opens Bulk Invoice. The other cards are New Quotation, Payment Received, New Sales Order, Stock Balance, Distributor 360, and Vans 360.
 
-New Sales Invoice, Quotation, and Payment Entry forms start on MIMT with today's date, and a new Sales Invoice leaves Update Stock off. Sections people rarely touch (address, terms, print settings, accounting dimensions, and the like) start collapsed. Every field is still there. Open the section to use it.
+A new Sales Invoice leaves Update Stock off and keeps the company already on the form. It is not switched to MIMT. A company with no Sales Taxes template is named on Bulk Invoice, and the draft is saved without copying the MIMT tax template onto it. Sections people rarely touch (address, terms, print settings, accounting dimensions, and the like) start collapsed. Every field is still there. Open the section to use it.
 
 The Quick Invoice page is a standard Page. The first deploy that runs migrate imports it. Until that migrate, the button is on screen and the address answers only after **Update Now**.
 

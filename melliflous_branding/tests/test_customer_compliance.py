@@ -87,8 +87,10 @@ class TestBillingBlock(unittest.TestCase):
 		records = (PACKAGE / "customer_records.py").read_text()
 		self.assertIn("def block_selling", records)
 		self.assertNotIn("Allow once", records)
-		invoice = (PACKAGE / "melliflous_branding" / "page" / "quick_invoice" / "quick_invoice.js").read_text()
+		invoice = (PACKAGE / "invoice_records.py").read_text()
+		bulk = (PACKAGE / "bulk_invoice_records.py").read_text()
 		self.assertIn("block_message", invoice)
+		self.assertIn("customer_billing", bulk)
 
 
 class TestDistributorHistory(unittest.TestCase):

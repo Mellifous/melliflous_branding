@@ -84,6 +84,28 @@ def choose_taxes_template(item_templates, company_default) -> str | None:
 	return default or None
 
 
+def choose_company_taxes(company, item_templates, company_default) -> dict:
+	"""The sales tax template for this company.
+
+	The 5 percent inclusive MIMT template is used only when the company is
+	Melliflous International Multi Trade and every item is on that 5 percent
+	item tax. Every other company uses its own default. A company with no
+	template is flagged so the bill is not silently taxed as MIMT.
+	"""
+	current = " ".join(str(company or "").split())
+	default = " ".join(str(company_default or "").split())
+	if fold(current) == fold(MIMT_COMPANY):
+		chosen = choose_taxes_template(item_templates, default) or ""
+	else:
+		chosen = default
+		if fold(chosen) == fold(OUTPUT_GST_5):
+			chosen = ""
+	chosen = " ".join(str(chosen or "").split())
+	if not chosen:
+		return {"template": None, "missing": True}
+	return {"template": chosen, "missing": False}
+
+
 def line_amount(qty, rate) -> float:
 	return money(Decimal(str(qty)) * Decimal(str(rate)))
 

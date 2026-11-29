@@ -40,10 +40,8 @@ from melliflous_branding.bulk_invoices import read_upload as read_sheet
 from melliflous_branding.customer_records import customer_billing
 from melliflous_branding.invoices import (
 	ITEM_TAX_5,
-	MIMT_COMPANY,
-	OUTPUT_GST_5,
 	InvoiceError,
-	choose_taxes_template,
+	choose_company_taxes,
 	exclusive_rate,
 )
 
@@ -584,14 +582,9 @@ def _build_doc(invoice, header, lines):
 
 
 def _apply_taxes(doc, templates, company) -> None:
-	company_default = frappe.db.get_value(
-		"Sales Taxes and Charges Template",
-		{"company": company, "disabled": 0, "is_default": 1},
-		"name",
-	)
-	chosen = choose_taxes_template(templates, company_default)
-	if fold(chosen) == fold(OUTPUT_GST_5) and fold(company) != fold(MIMT_COMPANY):
-		chosen = company_default
+	plan = choose_company_taxes(company, templates, _company_tax_template(company))
+	doc.flags.melliflous_tax_missing = bool(plan.get("missing"))
+	chosen = plan.get("template")
 	if not chosen or not frappe.db.exists("Sales Taxes and Charges Template", chosen):
 		return
 	doc.taxes_and_charges = chosen
@@ -845,11 +838,41 @@ def _company_choices(company) -> dict:
 	names = _price_list_names(company)
 	preferred = "Standard Selling"
 	selected = next((name for name in names if fold(name) == fold(preferred)), names[0] if names else "")
+	tax = _tax_note(company)
 	return {
 		"price_lists": names,
 		"price_list": selected,
 		"vans": _option_names("Van", company),
 		"sales_persons": _sales_persons(company),
+		"tax_template": tax["template"],
+		"tax_warning": tax["warning"],
+	}
+
+
+def _company_tax_template(company) -> str:
+	if not company or not frappe.db.exists("DocType", "Sales Taxes and Charges Template"):
+		return ""
+	rows = frappe.get_list(
+		"Sales Taxes and Charges Template",
+		filters={"company": company, "disabled": 0},
+		fields=["name", "is_default"],
+		limit=20,
+	)
+	for row in rows:
+		if row.is_default:
+			return row.name
+	return rows[0].name if rows else ""
+
+
+def _tax_note(company) -> dict:
+	template = _company_tax_template(company)
+	if template or not company:
+		return {"template": template, "warning": ""}
+	return {
+		"template": "",
+		"warning": _(
+			"{0} has no Sales Taxes template. Invoices are saved without GST until one is set."
+		).format(company),
 	}
 
 

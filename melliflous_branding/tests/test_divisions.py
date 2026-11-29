@@ -53,7 +53,7 @@ class TestDivisions(unittest.TestCase):
 		self.assertIn("melliflous-division-switch", script)
 		self.assertIn("desk_divisions", script)
 		self.assertIn("melliflous-context-style", script)
-		self.assertIn("20261128b", (PACKAGE / "hooks.py").read_text())
+		self.assertIn("20261129a", (PACKAGE / "hooks.py").read_text())
 		stylesheet = (PACKAGE / "public" / "css" / "melliflous_branding.css").read_text()
 		theme = (PACKAGE / "public" / "css" / "desk_theme.css").read_text()
 		self.assertIn("color: #1c1917", stylesheet)

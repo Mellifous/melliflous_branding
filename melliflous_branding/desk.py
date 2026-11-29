@@ -73,8 +73,8 @@ LOWER_SEQUENCE = 80
 # shortcuts stay in the workspace document; the desk script only hides them.
 ESSENTIAL_SHORTCUTS: dict[str, tuple[str, ...]] = {
 	"Selling": (
-		"Quick Invoice",
-		"New Quick Invoice",
+		"Bulk Invoice",
+		"New Invoice",
 		"Quotation",
 		"New Quotation",
 		"Sales Order",

@@ -12,10 +12,16 @@ frappe.pages["bulk-invoice"].on_page_load = function (wrapper) {
 	(page.body || page.main || wrapper).append(root);
 
 	const API = "melliflous_branding.bulk_invoice_records";
+	const opened = Object.assign({}, (frappe.route_options) || {});
+	if (frappe.route_options) {
+		["company", "customer", "van", "posting_date"].forEach((key) => {
+			delete frappe.route_options[key];
+		});
+	}
 	const state = {
 		company: "",
 		priceList: "",
-		postingDate: frappe.datetime.get_today(),
+		postingDate: opened.posting_date || frappe.datetime.get_today(),
 		canSubmit: false,
 		canCreate: false,
 		customerCompanyField: "",
@@ -129,6 +135,12 @@ frappe.pages["bulk-invoice"].on_page_load = function (wrapper) {
 		const node = el("button", primary ? "btn btn-primary" : "btn btn-default", label);
 		node.type = "button";
 		return node;
+	}
+
+	function showTax(warning) {
+		if (!warning) return;
+		banner.dataset.tax = "1";
+		showBanner(warning, true);
 	}
 
 	function showBanner(message, isError) {
@@ -399,11 +411,20 @@ frappe.pages["bulk-invoice"].on_page_load = function (wrapper) {
 				state.canSubmit = !!data.can_submit;
 				state.canCreate = !!data.can_create;
 				state.customerCompanyField = data.customer_company_field || "";
-				fillSelect(company, data.companies || [], data.company, __("Select"));
+				const wanted = opened.company || data.company;
+				fillSelect(company, data.companies || [], wanted, __("Select"));
 				state.company = company.value || "";
 				applyOptions(data);
+				if (opened.van) van.value = opened.van;
+				if (opened.customer && state.lines[0]) state.lines[0].customer.set_value(opened.customer);
+				showTax(data.tax_warning);
 				create.disabled = !state.canCreate;
 				if (!state.canCreate) showBanner(__("You are not allowed to create a Sales Invoice."), true);
+				else if (opened.company && company.value !== opened.company) {
+					showBanner(__("You cannot bill for {0}.", [opened.company]), true);
+				} else if (state.company && state.company !== data.company) {
+					loadCompany(state.company);
+				}
 			})
 			.catch((response) => showBanner(serverMessage(response), true));
 	}
@@ -415,7 +436,12 @@ frappe.pages["bulk-invoice"].on_page_load = function (wrapper) {
 		}
 		frappe
 			.call({ method: API + ".company_options", args: { company: selected } })
-			.then((response) => applyOptions((response && response.message) || {}, price.value))
+			.then((response) => {
+				const data = (response && response.message) || {};
+				applyOptions(data, price.value);
+				if (opened.van) van.value = opened.van;
+				showTax(data.tax_warning);
+			})
 			.catch((response) => showBanner(serverMessage(response), true));
 	}
 
