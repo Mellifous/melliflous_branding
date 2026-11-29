@@ -1,0 +1,18 @@
+{
+ "doctype": "Page",
+ "icon": "user",
+ "module": "Melliflous Branding",
+ "name": "employee-activity",
+ "page_name": "employee-activity",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Sales Manager"},
+  {"role": "Sales User"},
+  {"role": "Van Manager"},
+  {"role": "Van Editor"},
+  {"role": "Van Reader"}
+ ],
+ "standard": "Yes",
+ "system_page": 1,
+ "title": "Employee activity"
+}

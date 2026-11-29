@@ -40,6 +40,9 @@ def after_migrate():
 
 	ensure_vans()
 	ensure_priti_price_lists()
+	from melliflous_branding.activity_records import ensure_activity_link
+
+	ensure_activity_link()
 	try:
 		from melliflous_branding.quick_actions_workspace import remove_quick_actions_workspace
 

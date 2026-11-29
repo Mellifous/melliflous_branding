@@ -99,12 +99,64 @@
 	gap: 8px;
 	margin-top: 12px;
 }
+.distributor-360-page .page-head {
+	position: relative !important;
+	top: auto !important;
+	height: auto !important;
+	z-index: 2;
+	background: #f8f8f8 !important;
+}
+.distributor-360-page .page-actions,
+.distributor-360-page .custom-actions {
+	position: static !important;
+}
 .melliflous-360 .kpi {
 	padding: 12px;
 	border: 1px solid #eadfd8;
 	border-radius: 14px;
 	background: #fff;
 	border-top: 4px solid #d6d3d1;
+	min-height: 44px;
+	width: 100%;
+	text-align: left;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+}
+.melliflous-360 .kpi:hover { border-color: #a8a29e; }
+.melliflous-360 .kpi:active { background: #f5f5f4; }
+.melliflous-360 .subtap {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	margin-right: 8px;
+	padding: 0 4px;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+}
+.melliflous-360 .pill.bulk-apply {
+	position: static;
+	display: inline-flex;
+	align-items: center;
+	margin-top: 8px;
+	z-index: 0;
+}
+.melliflous-360 .person-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+	text-decoration: underline;
 }
 .melliflous-360 .kpi.tone-green { border-top-color: #1f9d55; background: #f3fbf6; }
 .melliflous-360 .kpi.tone-amber { border-top-color: #e07a1f; background: #fff8ef; }
@@ -626,6 +678,7 @@
 			billing: "",
 			division:
 				(frappe.boot && frappe.boot.melliflous_branding && frappe.boot.melliflous_branding.division) || "",
+			book: "",
 		};
 		const picked = new Set();
 		let misPayload = null;
@@ -720,7 +773,7 @@
 		filterBar.appendChild(
 			pill(__("Export Excel / CSV"), "quote", () => exportDistributors(misPayload))
 		);
-		const bulkButton = pill(__("Apply recommended to selected"), "target", () => applyRecommended());
+		const bulkButton = pill(__("Apply recommended to selected"), "target bulk-apply", () => applyRecommended());
 		filterBar.appendChild(bulkButton);
 		root.appendChild(filterBar);
 		function paintActivity() {
@@ -860,6 +913,36 @@
 
 		function selectedCompany() {
 			return (companyControl.get_value && companyControl.get_value()) || "";
+		}
+
+		function monthStart() {
+			const now = new Date();
+			const month = String(now.getMonth() + 1).padStart(2, "0");
+			return now.getFullYear() + "-" + month + "-01";
+		}
+
+		function todayText() {
+			if (frappe.datetime && frappe.datetime.get_today) return frappe.datetime.get_today();
+			const now = new Date();
+			const month = String(now.getMonth() + 1).padStart(2, "0");
+			const day = String(now.getDate()).padStart(2, "0");
+			return now.getFullYear() + "-" + month + "-" + day;
+		}
+
+		function openList(doctype, filters) {
+			const options = {};
+			Object.keys(filters || {}).forEach((key) => {
+				const value = filters[key];
+				if (value != null && value !== "") options[key] = value;
+			});
+			frappe.route_options = options;
+			frappe.set_route("List", doctype);
+		}
+
+		function openEmployee(name) {
+			if (!name) return;
+			frappe.route_options = { person: name };
+			frappe.set_route("employee-activity");
 		}
 
 		function schedule() {
@@ -1038,8 +1121,8 @@
 			const title = el("div", "band-title", data.customer_name || data.customer || __("Distributor"));
 			band.appendChild(title);
 			const people = el("div", "band-people");
-			people.appendChild(person(__("Account manager"), profile && profile.account_manager));
-			people.appendChild(person(__("Salesman"), (profile && (profile.sales_person || profile.salesman)) || ""));
+			people.appendChild(person(__("Account manager"), profile && profile.account_manager, true));
+			people.appendChild(person(__("Salesman"), (profile && (profile.sales_person || profile.salesman)) || "", true));
 			if (profile && (profile.area || profile.territory)) {
 				people.appendChild(person(__("Area"), [profile.area, profile.territory].filter(Boolean).join(" · ")));
 			}
@@ -1469,10 +1552,17 @@
 			link.click();
 		}
 
-		function person(label, value) {
+		function person(label, value, linked) {
 			const node = el("div", "person");
 			node.appendChild(el("span", "person-label", label));
-			node.appendChild(el("span", "person-value", value || __("Not set")));
+			if (linked && value) {
+				const who = el("button", "person-value person-link", value);
+				who.type = "button";
+				who.addEventListener("click", () => openEmployee(value));
+				node.appendChild(who);
+			} else {
+				node.appendChild(el("span", "person-value", value || __("Not set")));
+			}
 			return node;
 		}
 
@@ -1480,12 +1570,15 @@
 			const grid = el("div", "kpi-grid");
 			const quiet = signals.no_submitted_invoices;
 			const primaryValue = quiet ? __(EMPTY_BILLING) : moneyText(data.primary_mtd, currency);
+			const customer = data.customer || selectedDistributor();
+			const month = [monthStart(), todayText()];
 			const primaryCard = kpiCard(
 				"primary",
 				__("Primary MTD"),
 				primaryValue,
 				signals.primary_tone || "neutral",
-				signals.achievement_pct != null ? `${signals.achievement_pct}% ${__("of target")}` : __("No target set")
+				signals.achievement_pct != null ? `${signals.achievement_pct}% ${__("of target")}` : __("No target set"),
+				() => openList("Sales Invoice", { customer, company: selectedCompany(), docstatus: 1, posting_date: ["Between", month] })
 			);
 			if (signals.target_amount) {
 				primaryCard.appendChild(progress(signals.achievement_pct, signals.primary_tone));
@@ -1497,7 +1590,9 @@
 					"secondary",
 					__("Secondary MTD"),
 					secondary == null ? __("No stock statement this month") : moneyText(secondary, currency),
-					secondary == null ? "neutral" : "teal"
+					secondary == null ? "neutral" : "teal",
+					"",
+					() => openList("Distributor Stock Statement", { distributor: customer })
 				)
 			);
 			grid.appendChild(stockCard(data, signals, currency));
@@ -1510,7 +1605,8 @@
 						? __(EMPTY_BILLING)
 						: `${prettyDate(last.posting_date)} · ${moneyText(last.amount, currency)}`,
 					signals.billing_tone || "neutral",
-					data.days_since_order == null ? "" : __("{0} days ago", [String(data.days_since_order)])
+					data.days_since_order == null ? "" : __("{0} days ago", [String(data.days_since_order)]),
+					() => openList("Sales Invoice", { customer, company: selectedCompany(), docstatus: 1 })
 				)
 			);
 			grid.appendChild(
@@ -1518,7 +1614,9 @@
 					"counters",
 					__("Counters active"),
 					data.counters == null ? __("No profile yet") : String(data.counters),
-					data.counters ? "green" : "neutral"
+					data.counters ? "green" : "neutral",
+					"",
+					() => openList("Distributor Profile", { customer })
 				)
 			);
 			const owing = kpiCard(
@@ -1528,7 +1626,8 @@
 				signals.overdue_tone || "green",
 				Number(data.overdue_amount) > 0
 					? __("Overdue {0}", [moneyText(data.overdue_amount, currency)])
-					: __("Nothing overdue")
+					: __("Nothing overdue"),
+				() => openList("Sales Invoice", { customer, company: selectedCompany(), docstatus: 1, outstanding_amount: [">", 0] })
 			);
 			grid.appendChild(owing);
 			const due = data.profile && data.profile.next_visit_due;
@@ -1537,7 +1636,9 @@
 					"visit",
 					__("Next visit due"),
 					due ? prettyDate(due) : __("No visit scheduled"),
-					signals.visit_tone || "red"
+					signals.visit_tone || "red",
+					"",
+					() => openList("Distributor Visit", { distributor: customer })
 				)
 			);
 			const quotes = data.quotations || {};
@@ -1549,7 +1650,8 @@
 					quotes.count ? "amber" : "neutral",
 					quotes.count
 						? __("{0} drafts · {1} submitted", [String(quotes.draft_count || 0), String(quotes.submitted_count || 0)])
-						: ""
+						: "",
+					() => openList("Quotation", { party_name: customer, company: selectedCompany() })
 				)
 			);
 			return grid;
@@ -1621,18 +1723,42 @@
 				value = `${Number(data.closing_qty)} · ${moneyText(data.closing_value, currency)}`;
 				detail = coverText;
 			}
-			return kpiCard("stock", __("Stock on hand"), value, signals.cover_tone || "neutral", detail);
+			return kpiCard("stock", __("Stock on hand"), value, signals.cover_tone || "neutral", detail, () =>
+				openList("Distributor Stock Statement", { distributor: data.customer || "" })
+			);
 		}
 
-		function kpiCard(iconName, label, value, tone, detail) {
+		function kpiCard(iconName, label, value, tone, detail, onClick) {
 			const card = el("div", `kpi tone-${tone || "neutral"}`);
+			card.setAttribute("role", "button");
+			card.tabIndex = 0;
+			if (onClick) {
+				card.addEventListener("click", onClick);
+				card.addEventListener("keydown", (event) => {
+					if (event.key === "Enter" || event.key === " ") {
+						event.preventDefault();
+						onClick();
+					}
+				});
+			}
 			const head = el("div", "kpi-head");
 			head.appendChild(glyph(iconName));
 			head.appendChild(el("div", "label", label));
 			card.appendChild(head);
 			card.appendChild(el("div", "value", value));
-			if (detail) card.appendChild(el("div", "detail", detail));
+			if (detail && detail.nodeType) card.appendChild(detail);
+			else if (detail) card.appendChild(el("div", "detail", detail));
 			return card;
+		}
+
+		function subTap(label, onClick) {
+			const button = el("button", "subtap", label);
+			button.type = "button";
+			button.addEventListener("click", (event) => {
+				event.stopPropagation();
+				onClick();
+			});
+			return button;
 		}
 
 		function progress(pct, tone) {
@@ -2005,14 +2131,15 @@
 			body.replaceChildren();
 			const summary = data.summary || {};
 			const currency = data.currency;
+			const company = selectedCompany();
+			const month = [monthStart(), todayText()];
 			const grid = el("div", "kpi-grid");
+			const counts = el("div", "detail");
+			counts.appendChild(subTap(__("{0} active", [String(summary.active || 0)]), () => openList("Distributor Profile", { is_active: 1 })));
+			counts.appendChild(subTap(__("{0} inactive", [String(summary.inactive || 0)]), () => openList("Distributor Profile", { is_active: 0 })));
 			grid.appendChild(
-				kpiCard(
-					"counters",
-					__("Distributors"),
-					String(summary.distributors || 0),
-					"neutral",
-					__("{0} active · {1} inactive", [String(summary.active || 0), String(summary.inactive || 0)])
+				kpiCard("counters", __("Distributors"), String(summary.distributors || 0), "neutral", counts, () =>
+					openList("Distributor Profile", {})
 				)
 			);
 			const primary = kpiCard(
@@ -2020,19 +2147,22 @@
 				__("Primary MTD"),
 				`${moneyText(summary.primary_mtd, currency)} / ${moneyText(summary.target, currency)}`,
 				summary.achievement_tone || "neutral",
-				summary.achievement_pct == null ? __("No targets set") : `${summary.achievement_pct}%`
+				summary.achievement_pct == null ? __("No targets set") : `${summary.achievement_pct}%`,
+				() => {
+					if (!summary.target) openList("Customer Primary Target", company ? { company } : {});
+					else openList("Sales Invoice", { company, docstatus: 1, posting_date: ["Between", month] });
+				}
 			);
 			if (summary.target) primary.appendChild(progress(summary.achievement_pct, summary.achievement_tone));
 			grid.appendChild(primary);
 			grid.appendChild(
-				kpiCard("money", __("Outstanding"), moneyText(summary.outstanding, currency), Number(summary.overdue) > 0 ? "red" : "green")
+				kpiCard("money", __("Outstanding"), moneyText(summary.outstanding, currency), Number(summary.overdue) > 0 ? "red" : "green", "", () =>
+					openList("Sales Invoice", { company, docstatus: 1, outstanding_amount: [">", 0] })
+				)
 			);
 			grid.appendChild(
-				kpiCard(
-					"money",
-					__("Overdue"),
-					moneyText(summary.overdue, currency),
-					Number(summary.overdue) > 0 ? "red" : "green"
+				kpiCard("money", __("Overdue"), moneyText(summary.overdue, currency), Number(summary.overdue) > 0 ? "red" : "green", "", () =>
+					openList("Sales Invoice", { company, docstatus: 1, outstanding_amount: [">", 0], due_date: ["<", todayText()] })
 				)
 			);
 			grid.appendChild(
@@ -2040,19 +2170,41 @@
 					"billing",
 					__("Not billed in 30+ days"),
 					String(summary.not_billed_30 || 0),
-					Number(summary.not_billed_30) > 0 ? "red" : "green"
+					Number(summary.not_billed_30) > 0 ? "red" : "green",
+					"",
+					() => {
+						filters.book = "stale";
+						drawMis(misPayload);
+						const table = body.querySelector(".table-wrap");
+						if (table) table.scrollIntoView({ block: "start" });
+					}
 				)
 			);
 			grid.appendChild(
-				kpiCard("visit", __("Visits this month"), String(summary.visits_mtd || 0), summary.visits_mtd ? "green" : "neutral")
+				kpiCard("visit", __("Visits this month"), String(summary.visits_mtd || 0), summary.visits_mtd ? "green" : "neutral", "", () =>
+					openList("Distributor Visit", { visit_date: ["Between", month] })
+				)
 			);
 			grid.appendChild(
-				kpiCard("quote", __("Open quotations"), moneyText(summary.open_quotations, currency), "amber")
+				kpiCard("quote", __("Open quotations"), moneyText(summary.open_quotations, currency), "amber", "", () =>
+					openList("Quotation", { company, status: "Open" })
+				)
 			);
 			grid.appendChild(
-				kpiCard("primary", __("Collections MTD"), moneyText(summary.collections_mtd, currency), "green")
+				kpiCard("primary", __("Collections MTD"), moneyText(summary.collections_mtd, currency), "green", "", () =>
+					openList("Payment Entry", { company, docstatus: 1, payment_type: "Receive", posting_date: ["Between", month] })
+				)
 			);
 			body.appendChild(grid);
+			if (filters.book === "stale") {
+				const clear = el("button", "subtap", __("Showing distributors not billed in 30+ days. Show all."));
+				clear.type = "button";
+				clear.addEventListener("click", () => {
+					filters.book = "";
+					drawMis(misPayload);
+				});
+				body.appendChild(clear);
+			}
 			body.appendChild(
 				el(
 					"p",
@@ -2062,7 +2214,9 @@
 					)
 				)
 			);
-			body.appendChild(misTable(sortedRows(data.rows || []), currency));
+			let rows = sortedRows(data.rows || []);
+			if (filters.book === "stale") rows = rows.filter((row) => row.billing_stale);
+			body.appendChild(misTable(rows, currency));
 		}
 
 		function sortedRows(rows) {
@@ -2466,6 +2620,7 @@
 	}
 
 	frappe.pages["distributor-360"].on_page_load = function (wrapper) {
+		wrapper.classList.add("distributor-360-page");
 		installStyles();
 		try {
 			const page = frappe.ui.make_app_page({
