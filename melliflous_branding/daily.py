@@ -1,0 +1,322 @@
+# Copyright (c) 2026, Melliflous and contributors
+# License: MIT. See license.txt
+"""Daily task reports, the team board, and the 50 m attendance check.
+
+No Frappe import. The records module loads employees and punches and passes
+them here. The allowed radius is never widened by GPS accuracy.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import date, datetime
+
+OWNER_EMAIL = "akash@skgourmetspices.com"
+TEAM_ROLE = "Team Manager"
+RADIUS_M = 50
+ACCURACY_M = 40
+PHOTO_LIMIT = 5_000_000
+FIELD_KINDS = frozenset({"Field sales", "Van"})
+SITE_KINDS = frozenset({"Office", "Production"})
+STAFF_KINDS = ("Field sales", "Office", "Production", "Van")
+SEED_SITES = ("Office", "Bathna Plant")
+
+
+def clean(value) -> str:
+	return " ".join(str(value or "").split())
+
+
+def sees_team(user, email, roles) -> bool:
+	"""Administrator, System Manager, Team Manager, and AJ."""
+	name = clean(user)
+	if name == "Administrator":
+		return True
+	held = {clean(role) for role in roles or []}
+	if "System Manager" in held or TEAM_ROLE in held:
+		return True
+	blob = f"{name} {clean(email)}".casefold()
+	return OWNER_EMAIL.casefold() in blob
+
+
+def as_date(value):
+	if isinstance(value, datetime):
+		return value.date()
+	if isinstance(value, date):
+		return value
+	text = clean(value)
+	if len(text) >= 10:
+		try:
+			return date.fromisoformat(text[:10])
+		except ValueError:
+			return None
+	return None
+
+
+def whole(value) -> int:
+	try:
+		return int(float(value or 0))
+	except (TypeError, ValueError):
+		return 0
+
+
+def money(value) -> float:
+	try:
+		return round(float(value or 0), 2)
+	except (TypeError, ValueError):
+		return 0.0
+
+
+def _coord(value):
+	if value is None or clean(value) == "":
+		return None
+	try:
+		return float(value)
+	except (TypeError, ValueError):
+		return None
+
+
+def haversine_m(lat1, lon1, lat2, lon2) -> float:
+	"""Metres between two WGS84 points."""
+	radius = 6_371_000
+	phi1, phi2 = math.radians(lat1), math.radians(lat2)
+	dphi = math.radians(lat2 - lat1)
+	dlambda = math.radians(lon2 - lon1)
+	arc = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+	return 2 * radius * math.asin(math.sqrt(arc))
+
+
+def strike_rate(productive, visited) -> float:
+	visited_n = whole(visited)
+	if not visited_n:
+		return 0.0
+	return round(whole(productive) / visited_n * 100, 2)
+
+
+def prepare_daily(row, viewer_employee, sees_all, duplicate) -> dict:
+	"""Rules for one Daily Task Report. Van staff stay on the Van Daily Report."""
+	errors = []
+	kind = clean(row.get("staff_kind"))
+	if kind == "Van":
+		errors.append("Van staff file a Van Daily Report, not this form.")
+	elif kind not in STAFF_KINDS:
+		errors.append("Pick a staff type.")
+	if not clean(row.get("employee")):
+		errors.append("Pick the employee.")
+	if not as_date(row.get("date")):
+		errors.append("Pick the date.")
+	if not sees_all and clean(row.get("employee")) != clean(viewer_employee):
+		errors.append("You can file only your own day.")
+	if duplicate:
+		errors.append("This employee already has a report for that day.")
+	return {"errors": errors, "strike_rate": strike_rate(row.get("productive_counters"), row.get("counters_visited"))}
+
+
+def photo_error(data_url) -> str:
+	raw = str(data_url or "").strip()
+	if not raw.startswith("data:image/jpeg") and not raw.startswith("data:image/png"):
+		return "Take a live photo. A saved picture is not accepted."
+	if "," not in raw or len(raw.split(",", 1)[1]) < 32:
+		return "Take a live photo. A saved picture is not accepted."
+	if len(raw) > PHOTO_LIMIT:
+		return "That photo is too large. Take it again."
+	return ""
+
+
+def _no(message) -> dict:
+	return {"ok": False, "message": message}
+
+
+def decide_checkin(staff_kind, log_type, lat, lng, accuracy, site, place, open_in, photo) -> dict:
+	"""Accept a punch only inside 50 m, with a live photo and a sharp GPS fix.
+
+	Accuracy never adds to the radius. A fix worse than 40 m is refused so the
+	person can try again. There is no manual override.
+	"""
+	failed = photo_error(photo)
+	if failed:
+		return _no(failed)
+	acc = _coord(accuracy)
+	if acc is None or acc < 0:
+		return _no("Turn on location and try again.")
+	if acc > ACCURACY_M:
+		return _no(f"Location is only accurate to {acc:.1f} m. Move into the open and try again.")
+	here_lat, here_lng = _coord(lat), _coord(lng)
+	if here_lat is None or here_lng is None or not (-90 <= here_lat <= 90) or not (-180 <= here_lng <= 180):
+		return _no("Turn on location and try again.")
+	kind = clean(staff_kind)
+	if kind in SITE_KINDS:
+		if not isinstance(site, dict) or _coord(site.get("latitude")) is None or _coord(site.get("longitude")) is None:
+			return _no("This site has no pin yet. Ask AJ to set it.")
+		target_lat, target_lng = _coord(site.get("latitude")), _coord(site.get("longitude"))
+		label = clean(site.get("location_name") or site.get("name"))
+	elif kind in FIELD_KINDS:
+		if not isinstance(place, dict):
+			return _no("Choose the shop or market you are at.")
+		if clean(place.get("status")) != "Approved":
+			return _no("That pin is still waiting for AJ to approve it.")
+		if _coord(place.get("latitude")) is None or _coord(place.get("longitude")) is None:
+			return _no("That place has no pin.")
+		target_lat, target_lng = _coord(place.get("latitude")), _coord(place.get("longitude"))
+		label = clean(place.get("place_name") or place.get("name"))
+	else:
+		return _no("Ask AJ to set your staff type.")
+	action = clean(log_type).upper()
+	if action not in {"IN", "OUT"}:
+		return _no("Choose check in or check out.")
+	if action == "OUT" and not open_in:
+		return _no("Check in before you check out.")
+	if action == "IN" and open_in:
+		return _no("Check out before you check in again.")
+	distance = haversine_m(here_lat, here_lng, target_lat, target_lng)
+	if distance > RADIUS_M:
+		return _no(f"You are {math.ceil(distance)} m away. Check in only works within 50 m.")
+	return {"ok": True, "distance": round(distance, 1), "place": label, "log_type": action}
+
+
+def propose_pin(place_name, lat, lng, accuracy, sees_all, status="Pending") -> dict:
+	"""A new pin is Pending unless AJ or a Team Manager saves it as Approved."""
+	if not clean(place_name):
+		return _no("Name the shop or market.")
+	acc = _coord(accuracy)
+	if acc is None or acc < 0 or acc > ACCURACY_M:
+		return _no("Location is not accurate enough to save a pin. Try again in the open.")
+	if _coord(lat) is None or _coord(lng) is None:
+		return _no("Turn on location and try again.")
+	wanted = clean(status) or "Pending"
+	if wanted not in {"Pending", "Approved"}:
+		return _no("Status must be Pending or Approved.")
+	if wanted == "Approved" and not sees_all:
+		return _no("Only AJ or a Team Manager can approve a place pin.")
+	return {
+		"ok": True,
+		"status": wanted if sees_all else "Pending",
+		"latitude": float(lat),
+		"longitude": float(lng),
+		"place_name": clean(place_name),
+	}
+
+
+def pin_block(status, previous, sees_all) -> str:
+	"""Field staff cannot approve a pin or edit one that is already approved."""
+	wanted = clean(status) or "Pending"
+	before = clean(previous)
+	if wanted not in {"Pending", "Approved"}:
+		return "Status must be Pending or Approved."
+	if wanted == "Approved" and before != "Approved" and not sees_all:
+		return "Only AJ or a Team Manager can approve a place pin."
+	if before == "Approved" and not sees_all:
+		return "An approved pin can only be changed by AJ or a Team Manager."
+	return ""
+
+
+def _same_day(value, day) -> bool:
+	return bool(day and as_date(value) == day)
+
+
+def _van_report(employee, reports, day):
+	keys = {
+		clean(employee.get("sales_person")).casefold(),
+		clean(employee.get("employee_name")).casefold(),
+		clean(employee.get("name")).casefold(),
+	}
+	keys.discard("")
+	for row in reports or []:
+		if not isinstance(row, dict) or not _same_day(row.get("date"), day):
+			continue
+		if whole(row.get("docstatus")) == 2:
+			continue
+		who = clean(row.get("worked_by")).casefold()
+		if who and who in keys:
+			return clean(row.get("name"))
+	return ""
+
+
+def _task_report(employee, tasks, day):
+	for row in tasks or []:
+		if not isinstance(row, dict) or not _same_day(row.get("date"), day):
+			continue
+		if whole(row.get("docstatus")) == 2:
+			continue
+		if clean(row.get("employee")) == clean(employee.get("name")):
+			return clean(row.get("name"))
+	return ""
+
+
+def _clock(value) -> str:
+	text = str(value or "").strip()
+	if len(text) >= 16 and text[10] in {" ", "T"}:
+		return text[11:16]
+	return text
+
+
+def task_counts(todos, user, day) -> tuple[int, int]:
+	open_n = overdue = 0
+	person = clean(user)
+	if not person or not day:
+		return 0, 0
+	for row in todos or []:
+		if not isinstance(row, dict) or clean(row.get("allocated_to")) != person:
+			continue
+		if clean(row.get("status") or "Open") != "Open":
+			continue
+		open_n += 1
+		due = as_date(row.get("date"))
+		if due and due < day:
+			overdue += 1
+	return open_n, overdue
+
+
+def team_board(employees, tasks, van_reports, punches, todos, day) -> list:
+	"""One row per active employee for the team page."""
+	day_d = as_date(day)
+	rows = []
+	for employee in employees or []:
+		if not isinstance(employee, dict):
+			continue
+		if clean(employee.get("status") or "Active") != "Active":
+			continue
+		kind = clean(employee.get("staff_kind"))
+		if kind == "Van":
+			report_name = _van_report(employee, van_reports, day_d)
+			report_doctype = "Van Daily Report" if report_name else ""
+		else:
+			report_name = _task_report(employee, tasks, day_d)
+			report_doctype = "Daily Task Report" if report_name else ""
+		mine = [
+			row
+			for row in punches or []
+			if isinstance(row, dict) and clean(row.get("employee")) == clean(employee.get("name")) and _same_day(row.get("time"), day_d)
+		]
+		mine.sort(key=lambda row: str(row.get("time") or ""))
+		ins = [row for row in mine if clean(row.get("log_type")).upper() == "IN"]
+		outs = [row for row in mine if clean(row.get("log_type")).upper() == "OUT"]
+		latest = mine[-1] if mine else {}
+		open_tasks, overdue = task_counts(todos, employee.get("user_id"), day_d)
+		rows.append(
+			{
+				"employee": clean(employee.get("name")),
+				"label": clean(employee.get("employee_name") or employee.get("name")),
+				"staff_kind": kind or "Not set",
+				"filed": bool(report_name),
+				"report_doctype": report_doctype,
+				"report_name": report_name,
+				"check_in": _clock(ins[0].get("time")) if ins else "",
+				"check_out": _clock(outs[-1].get("time")) if outs else "",
+				"place": clean(latest.get("place")),
+				"photo": clean(latest.get("photo")),
+				"open_tasks": open_tasks,
+				"overdue_tasks": overdue,
+				"person": clean(employee.get("user_id") or employee.get("employee_name") or employee.get("name")),
+			}
+		)
+	rows.sort(key=lambda row: row["label"].casefold())
+	return rows
+
+
+def missing_notice(rows, day) -> str:
+	"""Desk text for AJ. Empty when every active employee has filed."""
+	missing = [clean(row.get("label")) for row in rows or [] if not row.get("filed")]
+	missing = [name for name in missing if name]
+	if not missing:
+		return ""
+	return f"Daily reports missing for {as_date(day) or day}: " + ", ".join(missing)

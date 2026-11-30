@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import getdate, now_datetime
 
-from melliflous_branding.team import (
+from melliflous_branding.daily import (
 	OWNER_EMAIL,
 	SEED_SITES,
 	TEAM_ROLE,

@@ -1,322 +1,248 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
-"""Daily task reports, the team board, and the 50 m attendance check.
-
-No Frappe import. The records module loads employees and punches and passes
-them here. The allowed radius is never widened by GPS accuracy.
-"""
+"""Add or update a team member: user, roles, and one permission per company."""
 
 from __future__ import annotations
 
-import math
-from datetime import date, datetime
+import frappe
+from frappe import _
 
-OWNER_EMAIL = "akash@skgourmetspices.com"
-TEAM_ROLE = "Team Manager"
-RADIUS_M = 50
-ACCURACY_M = 40
-PHOTO_LIMIT = 5_000_000
-FIELD_KINDS = frozenset({"Field sales", "Van"})
-SITE_KINDS = frozenset({"Office", "Production"})
-STAFF_KINDS = ("Field sales", "Office", "Production", "Van")
-SEED_SITES = ("Office", "Bathna Plant")
-
-
-def clean(value) -> str:
-	return " ".join(str(value or "").split())
-
-
-def sees_team(user, email, roles) -> bool:
-	"""Administrator, System Manager, Team Manager, and AJ."""
-	name = clean(user)
-	if name == "Administrator":
-		return True
-	held = {clean(role) for role in roles or []}
-	if "System Manager" in held or TEAM_ROLE in held:
-		return True
-	blob = f"{name} {clean(email)}".casefold()
-	return OWNER_EMAIL.casefold() in blob
+from melliflous_branding.access import require_system_manager
+from melliflous_branding.quick import (
+	ROLE_CHOICES,
+	clean_companies,
+	guess_role,
+	is_protected_user,
+	managed_roles,
+	role_label,
+	roles_to_assign,
+	split_name,
+)
+from melliflous_branding.raven_roles import grant_raven_role_on_user
 
 
-def as_date(value):
-	if isinstance(value, datetime):
-		return value.date()
-	if isinstance(value, date):
-		return value
-	text = clean(value)
-	if len(text) >= 10:
-		try:
-			return date.fromisoformat(text[:10])
-		except ValueError:
-			return None
-	return None
-
-
-def whole(value) -> int:
-	try:
-		return int(float(value or 0))
-	except (TypeError, ValueError):
-		return 0
-
-
-def money(value) -> float:
-	try:
-		return round(float(value or 0), 2)
-	except (TypeError, ValueError):
-		return 0.0
-
-
-def _coord(value):
-	if value is None or clean(value) == "":
-		return None
-	try:
-		return float(value)
-	except (TypeError, ValueError):
-		return None
-
-
-def haversine_m(lat1, lon1, lat2, lon2) -> float:
-	"""Metres between two WGS84 points."""
-	radius = 6_371_000
-	phi1, phi2 = math.radians(lat1), math.radians(lat2)
-	dphi = math.radians(lat2 - lat1)
-	dlambda = math.radians(lon2 - lon1)
-	arc = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
-	return 2 * radius * math.asin(math.sqrt(arc))
-
-
-def strike_rate(productive, visited) -> float:
-	visited_n = whole(visited)
-	if not visited_n:
-		return 0.0
-	return round(whole(productive) / visited_n * 100, 2)
-
-
-def prepare_daily(row, viewer_employee, sees_all, duplicate) -> dict:
-	"""Rules for one Daily Task Report. Van staff stay on the Van Daily Report."""
-	errors = []
-	kind = clean(row.get("staff_kind"))
-	if kind == "Van":
-		errors.append("Van staff file a Van Daily Report, not this form.")
-	elif kind not in STAFF_KINDS:
-		errors.append("Pick a staff type.")
-	if not clean(row.get("employee")):
-		errors.append("Pick the employee.")
-	if not as_date(row.get("date")):
-		errors.append("Pick the date.")
-	if not sees_all and clean(row.get("employee")) != clean(viewer_employee):
-		errors.append("You can file only your own day.")
-	if duplicate:
-		errors.append("This employee already has a report for that day.")
-	return {"errors": errors, "strike_rate": strike_rate(row.get("productive_counters"), row.get("counters_visited"))}
-
-
-def photo_error(data_url) -> str:
-	raw = str(data_url or "").strip()
-	if not raw.startswith("data:image/jpeg") and not raw.startswith("data:image/png"):
-		return "Take a live photo. A saved picture is not accepted."
-	if "," not in raw or len(raw.split(",", 1)[1]) < 32:
-		return "Take a live photo. A saved picture is not accepted."
-	if len(raw) > PHOTO_LIMIT:
-		return "That photo is too large. Take it again."
-	return ""
-
-
-def _no(message) -> dict:
-	return {"ok": False, "message": message}
-
-
-def decide_checkin(staff_kind, log_type, lat, lng, accuracy, site, place, open_in, photo) -> dict:
-	"""Accept a punch only inside 50 m, with a live photo and a sharp GPS fix.
-
-	Accuracy never adds to the radius. A fix worse than 40 m is refused so the
-	person can try again. There is no manual override.
-	"""
-	failed = photo_error(photo)
-	if failed:
-		return _no(failed)
-	acc = _coord(accuracy)
-	if acc is None or acc < 0:
-		return _no("Turn on location and try again.")
-	if acc > ACCURACY_M:
-		return _no(f"Location is only accurate to {acc:.1f} m. Move into the open and try again.")
-	here_lat, here_lng = _coord(lat), _coord(lng)
-	if here_lat is None or here_lng is None or not (-90 <= here_lat <= 90) or not (-180 <= here_lng <= 180):
-		return _no("Turn on location and try again.")
-	kind = clean(staff_kind)
-	if kind in SITE_KINDS:
-		if not isinstance(site, dict) or _coord(site.get("latitude")) is None or _coord(site.get("longitude")) is None:
-			return _no("This site has no pin yet. Ask AJ to set it.")
-		target_lat, target_lng = _coord(site.get("latitude")), _coord(site.get("longitude"))
-		label = clean(site.get("location_name") or site.get("name"))
-	elif kind in FIELD_KINDS:
-		if not isinstance(place, dict):
-			return _no("Choose the shop or market you are at.")
-		if clean(place.get("status")) != "Approved":
-			return _no("That pin is still waiting for AJ to approve it.")
-		if _coord(place.get("latitude")) is None or _coord(place.get("longitude")) is None:
-			return _no("That place has no pin.")
-		target_lat, target_lng = _coord(place.get("latitude")), _coord(place.get("longitude"))
-		label = clean(place.get("place_name") or place.get("name"))
-	else:
-		return _no("Ask AJ to set your staff type.")
-	action = clean(log_type).upper()
-	if action not in {"IN", "OUT"}:
-		return _no("Choose check in or check out.")
-	if action == "OUT" and not open_in:
-		return _no("Check in before you check out.")
-	if action == "IN" and open_in:
-		return _no("Check out before you check in again.")
-	distance = haversine_m(here_lat, here_lng, target_lat, target_lng)
-	if distance > RADIUS_M:
-		return _no(f"You are {math.ceil(distance)} m away. Check in only works within 50 m.")
-	return {"ok": True, "distance": round(distance, 1), "place": label, "log_type": action}
-
-
-def propose_pin(place_name, lat, lng, accuracy, sees_all, status="Pending") -> dict:
-	"""A new pin is Pending unless AJ or a Team Manager saves it as Approved."""
-	if not clean(place_name):
-		return _no("Name the shop or market.")
-	acc = _coord(accuracy)
-	if acc is None or acc < 0 or acc > ACCURACY_M:
-		return _no("Location is not accurate enough to save a pin. Try again in the open.")
-	if _coord(lat) is None or _coord(lng) is None:
-		return _no("Turn on location and try again.")
-	wanted = clean(status) or "Pending"
-	if wanted not in {"Pending", "Approved"}:
-		return _no("Status must be Pending or Approved.")
-	if wanted == "Approved" and not sees_all:
-		return _no("Only AJ or a Team Manager can approve a place pin.")
+@frappe.whitelist()
+def form_options() -> dict:
+	require_system_manager()
 	return {
-		"ok": True,
-		"status": wanted if sees_all else "Pending",
-		"latitude": float(lat),
-		"longitude": float(lng),
-		"place_name": clean(place_name),
+		"companies": _companies(),
+		"roles": [{"key": choice["key"], "label": choice["label"]} for choice in ROLE_CHOICES],
 	}
 
 
-def pin_block(status, previous, sees_all) -> str:
-	"""Field staff cannot approve a pin or edit one that is already approved."""
-	wanted = clean(status) or "Pending"
-	before = clean(previous)
-	if wanted not in {"Pending", "Approved"}:
-		return "Status must be Pending or Approved."
-	if wanted == "Approved" and before != "Approved" and not sees_all:
-		return "Only AJ or a Team Manager can approve a place pin."
-	if before == "Approved" and not sees_all:
-		return "An approved pin can only be changed by AJ or a Team Manager."
-	return ""
+@frappe.whitelist()
+def list_members() -> list[dict]:
+	require_system_manager()
+	users = frappe.get_all(
+		"User",
+		filters={
+			"user_type": "System User",
+			"name": ["not in", ["Administrator", "Guest"]],
+		},
+		fields=["name", "full_name", "enabled", "mobile_no"],
+		order_by="full_name asc",
+		limit=0,
+	)
+	if not users:
+		return []
+	names = [user.name for user in users]
+	permissions = frappe.get_all(
+		"User Permission",
+		filters={"allow": "Company", "user": ["in", names]},
+		fields=["user", "for_value", "is_default"],
+		limit=0,
+	)
+	role_rows = frappe.get_all(
+		"Has Role",
+		filters={"parent": ["in", names], "parenttype": "User"},
+		fields=["parent", "role"],
+		limit=0,
+	)
+	companies_by_user: dict[str, list[dict]] = {}
+	for row in permissions:
+		companies_by_user.setdefault(row.user, []).append(row)
+	roles_by_user: dict[str, set[str]] = {}
+	for row in role_rows:
+		roles_by_user.setdefault(row.parent, set()).add(row.role)
 
-
-def _same_day(value, day) -> bool:
-	return bool(day and as_date(value) == day)
-
-
-def _van_report(employee, reports, day):
-	keys = {
-		clean(employee.get("sales_person")).casefold(),
-		clean(employee.get("employee_name")).casefold(),
-		clean(employee.get("name")).casefold(),
-	}
-	keys.discard("")
-	for row in reports or []:
-		if not isinstance(row, dict) or not _same_day(row.get("date"), day):
+	members = []
+	for user in users:
+		if is_protected_user(user.name):
 			continue
-		if whole(row.get("docstatus")) == 2:
-			continue
-		who = clean(row.get("worked_by")).casefold()
-		if who and who in keys:
-			return clean(row.get("name"))
-	return ""
-
-
-def _task_report(employee, tasks, day):
-	for row in tasks or []:
-		if not isinstance(row, dict) or not _same_day(row.get("date"), day):
-			continue
-		if whole(row.get("docstatus")) == 2:
-			continue
-		if clean(row.get("employee")) == clean(employee.get("name")):
-			return clean(row.get("name"))
-	return ""
-
-
-def _clock(value) -> str:
-	text = str(value or "").strip()
-	if len(text) >= 16 and text[10] in {" ", "T"}:
-		return text[11:16]
-	return text
-
-
-def task_counts(todos, user, day) -> tuple[int, int]:
-	open_n = overdue = 0
-	person = clean(user)
-	if not person or not day:
-		return 0, 0
-	for row in todos or []:
-		if not isinstance(row, dict) or clean(row.get("allocated_to")) != person:
-			continue
-		if clean(row.get("status") or "Open") != "Open":
-			continue
-		open_n += 1
-		due = as_date(row.get("date"))
-		if due and due < day:
-			overdue += 1
-	return open_n, overdue
-
-
-def team_board(employees, tasks, van_reports, punches, todos, day) -> list:
-	"""One row per active employee for the team page."""
-	day_d = as_date(day)
-	rows = []
-	for employee in employees or []:
-		if not isinstance(employee, dict):
-			continue
-		if clean(employee.get("status") or "Active") != "Active":
-			continue
-		kind = clean(employee.get("staff_kind"))
-		if kind == "Van":
-			report_name = _van_report(employee, van_reports, day_d)
-			report_doctype = "Van Daily Report" if report_name else ""
-		else:
-			report_name = _task_report(employee, tasks, day_d)
-			report_doctype = "Daily Task Report" if report_name else ""
-		mine = [
-			row
-			for row in punches or []
-			if isinstance(row, dict) and clean(row.get("employee")) == clean(employee.get("name")) and _same_day(row.get("time"), day_d)
-		]
-		mine.sort(key=lambda row: str(row.get("time") or ""))
-		ins = [row for row in mine if clean(row.get("log_type")).upper() == "IN"]
-		outs = [row for row in mine if clean(row.get("log_type")).upper() == "OUT"]
-		latest = mine[-1] if mine else {}
-		open_tasks, overdue = task_counts(todos, employee.get("user_id"), day_d)
-		rows.append(
+		companies = companies_by_user.get(user.name, [])
+		default = next((row.for_value for row in companies if row.is_default), "")
+		if not default and companies:
+			default = companies[0].for_value
+		role_key = guess_role(roles_by_user.get(user.name, set()))
+		members.append(
 			{
-				"employee": clean(employee.get("name")),
-				"label": clean(employee.get("employee_name") or employee.get("name")),
-				"staff_kind": kind or "Not set",
-				"filed": bool(report_name),
-				"report_doctype": report_doctype,
-				"report_name": report_name,
-				"check_in": _clock(ins[0].get("time")) if ins else "",
-				"check_out": _clock(outs[-1].get("time")) if outs else "",
-				"place": clean(latest.get("place")),
-				"photo": clean(latest.get("photo")),
-				"open_tasks": open_tasks,
-				"overdue_tasks": overdue,
-				"person": clean(employee.get("user_id") or employee.get("employee_name") or employee.get("name")),
+				"email": user.name,
+				"full_name": user.full_name or user.name,
+				"mobile": user.mobile_no or "",
+				"enabled": int(user.enabled or 0),
+				"companies": [row.for_value for row in companies],
+				"default_company": default,
+				"role": role_key or "",
+				"role_label": role_label(role_key),
 			}
 		)
-	rows.sort(key=lambda row: row["label"].casefold())
-	return rows
+	return members
 
 
-def missing_notice(rows, day) -> str:
-	"""Desk text for AJ. Empty when every active employee has filed."""
-	missing = [clean(row.get("label")) for row in rows or [] if not row.get("filed")]
-	missing = [name for name in missing if name]
-	if not missing:
-		return ""
-	return f"Daily reports missing for {as_date(day) or day}: " + ", ".join(missing)
+@frappe.whitelist(methods=["POST"])
+def save_member(
+	full_name: str,
+	email: str,
+	mobile: str | None = None,
+	companies: str | list | None = None,
+	default_company: str | None = None,
+	role: str | None = None,
+) -> dict:
+	"""Create or update one person. System Manager only. Never Administrator or Guest."""
+	require_system_manager()
+	full_name = (full_name or "").strip()
+	email = (email or "").strip().lower()
+	mobile = (mobile or "").strip()
+	if not full_name:
+		frappe.throw(_("Enter their full name."))
+	if "@" not in email or email.startswith("@") or email.endswith("@"):
+		frappe.throw(_("Enter a real email address."))
+	if is_protected_user(email):
+		frappe.throw(_("That account is protected and cannot be changed here."))
+
+	try:
+		ticked, default = clean_companies(frappe.parse_json(companies) or [], default_company)
+	except ValueError as error:
+		frappe.throw(_(str(error)))
+
+	missing = [name for name in ticked if not frappe.db.exists("Company", name)]
+	if missing:
+		frappe.throw(_("That company is not on this site: {0}").format(", ".join(missing)))
+
+	choice_roles = _installed_roles(role)
+	first_name, last_name = split_name(full_name)
+
+	if frappe.db.exists("User", email):
+		user = frappe.get_doc("User", email)
+		if is_protected_user(user.name):
+			frappe.throw(_("That account is protected and cannot be changed here."))
+		created = False
+	else:
+		user = frappe.new_doc("User")
+		user.email = email
+		user.name = email
+		created = True
+
+	user.enabled = 1
+	user.user_type = "System User"
+	user.send_welcome_email = 0
+	user.first_name = first_name
+	user.last_name = last_name
+	user.mobile_no = mobile
+	_apply_roles(user, choice_roles)
+	# Raven User is not one of the job roles. Add it when the role exists so a
+	# new person can open Team Chat without waiting for the next migrate.
+	grant_raven_role_on_user(user)
+	user.flags.ignore_permissions = True
+	user.save()
+
+	_sync_company_permissions(user.name, ticked, default)
+	frappe.defaults.set_user_default("company", default, user.name)
+
+	message = _("Saved. {0} is set up. No email was sent. Set a password before they sign in.").format(
+		user.full_name or full_name
+	)
+	if not created:
+		message = _("Saved changes for {0}.").format(user.full_name or full_name)
+	return {"email": user.name, "full_name": user.full_name or full_name, "message": message}
+
+
+def _companies() -> list[str]:
+	return frappe.get_all("Company", pluck="name", order_by="name asc", limit=0)
+
+
+def _installed_roles(role_key: str | None) -> list[str]:
+	from melliflous_branding.quick import role_choice
+
+	choice = role_choice(role_key)
+	if not choice:
+		frappe.throw(_("Choose what this person does."))
+	installed = set(frappe.get_all("Role", pluck="name", limit=0))
+	wanted = roles_to_assign(choice["key"], installed)
+	if not wanted:
+		frappe.throw(_("The {0} role is not installed on this site yet.").format(choice["label"]))
+	return wanted
+
+
+def _apply_roles(user, wanted: list[str]) -> None:
+	"""Replace the jobs we manage. Leave unrelated roles such as Employee alone.
+
+	Any Role Profile is cleared. On v16 a profile replaces the user's whole
+	role list on save, which would undo this choice and drop roles it does
+	not name.
+	"""
+	if user.meta.has_field("role_profiles"):
+		user.role_profiles = []
+	if user.meta.has_field("role_profile_name"):
+		user.role_profile_name = None
+
+	managed = managed_roles()
+	user.roles = [row for row in user.roles if row.role not in managed or row.role in wanted]
+	have = {row.role for row in user.roles}
+	for role in wanted:
+		if role not in have:
+			user.append("roles", {"role": role})
+
+
+def _sync_company_permissions(user: str, companies: list[str], default: str) -> None:
+	rows = frappe.get_all(
+		"User Permission",
+		filters={"user": user, "allow": "Company"},
+		fields=["name", "for_value"],
+		limit=0,
+	)
+	keep = set(companies)
+	for row in rows:
+		if row.for_value not in keep:
+			frappe.delete_doc("User Permission", row.name, ignore_permissions=True, force=True)
+
+	# Clear every default first so two Company permissions are never default together.
+	frappe.db.set_value(
+		"User Permission",
+		{"user": user, "allow": "Company"},
+		"is_default",
+		0,
+		update_modified=False,
+	)
+	existing = {
+		row.for_value: row.name
+		for row in frappe.get_all(
+			"User Permission",
+			filters={"user": user, "allow": "Company"},
+			fields=["name", "for_value"],
+			limit=0,
+		)
+	}
+	for company in companies:
+		if company in existing:
+			frappe.db.set_value(
+				"User Permission",
+				existing[company],
+				{
+					"apply_to_all_doctypes": 1,
+					"applicable_for": "",
+					"is_default": 1 if company == default else 0,
+				},
+				update_modified=False,
+			)
+			continue
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": user,
+				"allow": "Company",
+				"for_value": company,
+				"apply_to_all_doctypes": 1,
+				"is_default": 1 if company == default else 0,
+			}
+		).insert(ignore_permissions=True)

@@ -6,7 +6,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from melliflous_branding.team import (
+from melliflous_branding.daily import (
 	ACCURACY_M,
 	OWNER_EMAIL,
 	RADIUS_M,
@@ -146,7 +146,7 @@ class TeamTests(unittest.TestCase):
 		records = (PACKAGE / "team_records.py").read_text()
 		self.assertNotIn("sendmail", records)
 		self.assertIn("OWNER_EMAIL", records)
-		self.assertIn(OWNER_EMAIL, (PACKAGE / "team.py").read_text())
+		self.assertIn(OWNER_EMAIL, (PACKAGE / "daily.py").read_text())
 		self.assertIn("Bathna Plant", str(SEED_SITES))
 		check = (PACKAGE / "melliflous_branding" / "page" / "check_in" / "check_in.js").read_text()
 		self.assertIn("getUserMedia", check)
@@ -172,7 +172,7 @@ class TeamTests(unittest.TestCase):
 		self.assertIn("v0_23.ensure_team", patches)
 		grant = (PACKAGE / "team_records.py").read_text()
 		self.assertNotIn("priti@", grant)
-		self.assertNotIn("priti@", (PACKAGE / "team.py").read_text())
+		self.assertNotIn("priti@", (PACKAGE / "daily.py").read_text())
 
 
 if __name__ == "__main__":
