@@ -25,6 +25,8 @@ from melliflous_branding.daily import (
 	sees_team,
 	strike_rate,
 	team_board,
+	team_employees,
+	team_empty_reason,
 )
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -162,6 +164,33 @@ class TeamTests(unittest.TestCase):
 		self.assertNotIn("Raju", notice)
 		self.assertEqual(missing_notice([{"label": "Raju", "filed": True}], "2026-11-30"), "")
 
+	def test_company_filter_does_not_hide_people_without_a_company(self):
+		rows = [
+			{"name": "E1", "employee_name": "Raju", "status": "Active", "company": "MIMT"},
+			{"name": "E2", "employee_name": "Mina", "status": "Active", "company": "Foods"},
+			{"name": "E3", "employee_name": "Office", "status": "Active", "company": ""},
+			{"name": "E4", "employee_name": "Left", "status": "Left", "company": "MIMT"},
+		]
+		everyone, counts, other = team_employees(rows, "", [], True)
+		self.assertEqual({row["name"] for row in everyone}, {"E1", "E2", "E3"})
+		self.assertEqual(counts["MIMT"], 1)
+		self.assertEqual(counts["Foods"], 1)
+		self.assertEqual(counts["No company"], 1)
+		self.assertEqual(other, 1)
+		self.assertEqual(team_empty_reason("", everyone, counts, other), "")
+		mimt, _counts, _other = team_employees(rows, "MIMT", [], True)
+		self.assertEqual({row["name"] for row in mimt}, {"E1", "E3"})
+		self.assertEqual(team_empty_reason("MIMT", [], counts, 0), "No Active Employee records for MIMT.")
+		self.assertEqual(team_empty_reason("", [], {}, 2), "No Active Employee records. 2 employees have another status.")
+		self.assertEqual(team_empty_reason("", [], {}, 0), "No Active Employee records.")
+		limited, limited_counts, _other = team_employees(rows, "", ["Foods"], False)
+		self.assertEqual({row["name"] for row in limited}, {"E2", "E3"})
+		self.assertNotIn("MIMT", limited_counts)
+		none, none_counts, _other = team_employees(rows, "", [], False)
+		self.assertEqual(none, [])
+		self.assertEqual(none_counts, {})
+		self.assertEqual(team_empty_reason("", none, none_counts, 0), "No Active Employee records.")
+
 	def test_pages_and_the_seven_pm_note_are_wired_once(self):
 		hooks = (PACKAGE / "hooks.py").read_text()
 		self.assertIn("0 19 * * *", hooks)
@@ -180,6 +209,9 @@ class TeamTests(unittest.TestCase):
 		team = (PACKAGE / "melliflous_branding" / "page" / "team" / "team.js").read_text()
 		self.assertIn("employee-activity", team)
 		self.assertIn("team-page", team)
+		self.assertIn("All companies", team)
+		self.assertIn("empty_reason", team)
+		self.assertIn("tabEmployee", (PACKAGE / "team_records.py").read_text())
 		self.assertIn("Type not set", (PACKAGE / "daily.py").read_text())
 		self.assertNotIn('filters={"status": "Active"}', (PACKAGE / "team_records.py").read_text())
 		self.assertIn('data-punch="approve"', team)

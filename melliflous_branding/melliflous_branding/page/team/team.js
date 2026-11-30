@@ -5,7 +5,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 	const root = document.createElement("div");
 	root.className = "team-day";
 	page.main.append(root);
-	const state = { rows: [], pending: [], waiting: [], open: "" };
+	const state = { rows: [], pending: [], waiting: [], open: "", company: "" };
 
 	root.addEventListener("click", (event) => {
 		const activity = event.target.closest("[data-activity]");
@@ -40,15 +40,25 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 		}
 	});
 
+	root.addEventListener("change", (event) => {
+		if (!event.target.classList.contains("team-company")) return;
+		state.company = event.target.value || "";
+		load();
+	});
+
 	function load() {
 		frappe.call({
 			method: "melliflous_branding.team_records.team_today",
+			args: { company: state.company || "" },
 			callback(response) {
 				const data = (response && response.message) || {};
 				state.rows = data.rows || [];
 				state.pending = data.pending_pins || [];
 				state.waiting = data.pending_punches || [];
 				state.day = data.day || "";
+				state.companies = data.companies || [];
+				state.counts = data.counts || {};
+				state.empty = data.empty_reason || "";
 				draw();
 			},
 		});
@@ -97,11 +107,23 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 					esc(pin.name) + '">' + esc(__("Approve")) + "</button></li>"
 			)
 			.join("");
+		const options = ['<option value="">' + esc(__("All companies")) + "</option>"]
+			.concat((state.companies || []).map((name) => '<option value="' + esc(name) + '">' + esc(name) + "</option>"))
+			.join("");
+		const counts = Object.keys(state.counts || {})
+			.map((name) => esc(name) + " " + esc(String(state.counts[name])))
+			.join(", ");
+		const empty = state.empty || __("No active employees.");
 		root.innerHTML =
+			'<label class="team-filter">' + esc(__("Company")) +
+			' <select class="team-company">' + options + "</select></label>" +
 			"<p class=\"team-count\">" + esc(state.day || "") + " · " + filed + "/" + state.rows.length + " " + esc(__("reports in")) + "</p>" +
-			'<div class="team-list">' + (people || "<p>" + esc(__("No active employees.")) + "</p>") + "</div>" +
+			(counts ? "<p class=\"team-counts\">" + esc(__("Active")) + ": " + counts + "</p>" : "") +
+			'<div class="team-list">' + (people || "<p class=\"team-empty\">" + esc(empty) + "</p>") + "</div>" +
 			(waiting ? "<h2>" + esc(__("Weak GPS")) + "</h2><ul class=\"team-pins team-waiting\">" + waiting + "</ul>" : "") +
 			(pins ? "<h2>" + esc(__("Pins waiting")) + "</h2><ul class=\"team-pins\">" + pins + "</ul>" : "");
+		const companyPick = root.querySelector(".team-company");
+		if (companyPick) companyPick.value = state.company || "";
 	}
 
 	function personDetail(row) {
@@ -130,7 +152,9 @@ function ensureTeamStyle() {
 .team-page .page-head { position: relative !important; top: auto !important; height: auto !important; background: #f8f8f8 !important; border-bottom: 1px solid #e7e5e4; }
 .team-page .layout-main-section { margin-top: 0 !important; background: transparent; border: 0; box-shadow: none; }
 .team-day { padding: 12px 12px 80px; color: #1c1917; max-width: 760px; }
-.team-count { font-weight: 800; margin: 0 0 8px; }
+.team-count { font-weight: 800; margin: 8px 0; }
+.team-filter, .team-counts, .team-empty { color: #57534e; }
+.team-company { min-height: 44px; font-size: 16px; margin-left: 8px; }
 .team-person, .team-pins button, .team-link {
 	min-height: 44px; border-radius: 12px; border: 1px solid #d6d3d1; background: #fff; color: #1c1917;
 	font-weight: 700; font-size: 16px; cursor: pointer;

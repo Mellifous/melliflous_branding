@@ -308,6 +308,60 @@ def task_counts(todos, user, day) -> tuple[int, int]:
 	return open_n, overdue
 
 
+def team_employees(employees, company, allowed, sees_all) -> tuple[list, dict, int]:
+	"""Active employees this person may see.
+
+	A company narrows the list only when the employee has a company. An employee
+	with no company stays visible. Someone who does not see every company only
+	gets the companies on their User Permission.
+	"""
+	chosen = clean(company)
+	if chosen.casefold() in {"all", "all companies"}:
+		chosen = ""
+	allowed_set = {clean(name) for name in allowed or [] if clean(name)}
+	permitted = []
+	other = 0
+	for row in employees or []:
+		if not isinstance(row, dict):
+			continue
+		if clean(row.get("status") or "Active") not in {"", "Active"}:
+			other += 1
+			continue
+		row_company = clean(row.get("company"))
+		if not sees_all:
+			if not allowed_set or (row_company and row_company not in allowed_set):
+				continue
+		permitted.append(row)
+	counts = {}
+	for row in permitted:
+		key = clean(row.get("company")) or "No company"
+		counts[key] = counts.get(key, 0) + 1
+	if not chosen:
+		visible = permitted
+	else:
+		visible = [row for row in permitted if not clean(row.get("company")) or clean(row.get("company")) == chosen]
+	return visible, counts, other
+
+
+def team_empty_reason(company, visible, counts, other=0, read_error="") -> str:
+	"""Why the team list is empty. Blank when there are rows to show."""
+	if read_error:
+		return clean(read_error)
+	if visible:
+		return ""
+	chosen = clean(company)
+	total = sum((counts or {}).values())
+	if chosen and total:
+		return f"No Active Employee records for {chosen}."
+	if chosen and not total:
+		return f"No Active Employee records for {chosen}."
+	if not total and other:
+		return f"No Active Employee records. {other} employees have another status."
+	if not total:
+		return "No Active Employee records."
+	return "No Active Employee records you can see."
+
+
 def team_board(employees, tasks, van_reports, punches, todos, day) -> list:
 	"""One row per active employee for the team page."""
 	day_d = as_date(day)
@@ -339,6 +393,7 @@ def team_board(employees, tasks, van_reports, punches, todos, day) -> list:
 				"employee": clean(employee.get("name")),
 				"label": clean(employee.get("employee_name") or employee.get("name")),
 				"staff_kind": kind or "Type not set",
+				"company": clean(employee.get("company")),
 				"filed": bool(report_name),
 				"report_doctype": report_doctype,
 				"report_name": report_name,

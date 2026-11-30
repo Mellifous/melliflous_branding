@@ -17,6 +17,7 @@ from melliflous_branding.daily import (
 	OWNER_EMAIL,
 	SEED_SITES,
 	TEAM_ROLE,
+	clean,
 	decide_checkin,
 	missing_notice,
 	pin_block,
@@ -26,6 +27,8 @@ from melliflous_branding.daily import (
 	review_checkin,
 	sees_team,
 	team_board,
+	team_employees,
+	team_empty_reason,
 	waiting_block,
 )
 
@@ -76,6 +79,7 @@ def _plain_employee(row) -> dict:
 		"employee_name": row.get("employee_name"),
 		"user_id": row.get("user_id"),
 		"status": row.get("status") or "Active",
+		"company": row.get("company") or "",
 		"staff_kind": row.get("custom_staff_kind") or "",
 		"work_location": row.get("custom_work_location") or "",
 		"sales_person": row.get("custom_sales_person") or "",
@@ -265,10 +269,25 @@ def my_attendance() -> dict:
 
 
 @frappe.whitelist()
-def team_today() -> dict:
+def team_today(company=None) -> dict:
+	"""Active employees the viewer may see. Blank company means all of those.
+
+	AJ, Administrator, and System Manager default to every company. The desk
+	header company is not applied here. A chosen company hides only employees
+	who belong to a different company.
+	"""
 	_require_team()
+	from melliflous_branding.company_records import refuse_company, viewer
+
+	view = viewer()
+	chosen = clean(company)
+	if chosen.casefold() in {"all", "all companies"}:
+		chosen = ""
+	if chosen:
+		refuse_company(chosen)
 	day = frappe.utils.today()
-	employees = _listed_employees()
+	employees, read_error = _read_employees()
+	visible, counts, other = team_employees(employees, chosen, view["companies"], view["all"])
 	tasks = []
 	if frappe.db.table_exists("Daily Task Report"):
 		tasks = frappe.get_all(
@@ -298,7 +317,11 @@ def team_today() -> dict:
 		)
 	return {
 		"day": str(day),
-		"rows": team_board(employees, tasks, vans, _punches("", day), todos, day),
+		"company": chosen,
+		"companies": _company_choices(view),
+		"counts": counts,
+		"empty_reason": team_empty_reason(chosen, visible, counts, other, read_error),
+		"rows": team_board(visible, tasks, vans, _punches("", day), todos, day),
 		"pending_pins": pending,
 		"pending_punches": _pending_punches(),
 	}
@@ -588,7 +611,7 @@ def remind_missing_reports() -> None:
 		return
 	day = frappe.utils.today()
 	rows = team_board(
-		_listed_employees(),
+		_read_employees()[0],
 		_reports("Daily Task Report", ["name", "employee", "date", "docstatus"]),
 		_reports("Van Daily Report", ["name", "date", "worked_by", "docstatus"]),
 		_punches("", day),
@@ -615,29 +638,49 @@ def remind_missing_reports() -> None:
 	).insert(ignore_permissions=True)
 
 
-def _employee_fields() -> list:
-	fields = ["name", "employee_name", "user_id", "status"]
-	if not frappe.db.table_exists("Employee"):
-		return fields
-	meta = frappe.get_meta("Employee")
-	for extra in ("custom_staff_kind", "custom_work_location", "custom_sales_person"):
-		# A custom field in the meta without its column must not blank the team list.
-		if meta.has_field(extra) and frappe.db.has_column("Employee", extra):
-			fields.append(extra)
-	return fields
+def _read_employees() -> tuple[list, str]:
+	"""Read Employee rows with a direct select.
 
-
-def _listed_employees() -> list:
-	"""Every employee. team_board keeps Active, and a blank status.
-
-	Staff type is optional. Custom columns are read only when the column exists,
-	so a missing column cannot fail the page. Status is not filtered in SQL:
-	a status condition on Employee can join a child table and return nobody.
+	The desk company, division, user id, and staff type are not filters. get_all
+	was still returning no rows on the live desk, so this reads the table itself.
 	"""
 	if not frappe.db.table_exists("Employee"):
+		return [], "The Employee list is not installed on this site."
+	columns = set(frappe.db.get_table_columns("Employee") or [])
+	wanted = [
+		"name",
+		"employee_name",
+		"user_id",
+		"status",
+		"company",
+		"custom_staff_kind",
+		"custom_work_location",
+		"custom_sales_person",
+	]
+	fields = [field for field in wanted if field in columns]
+	if "name" not in fields:
+		return [], "Employee records could not be read."
+	quoted = ", ".join(f"`{field}`" for field in fields)
+	try:
+		rows = frappe.db.sql(f"select {quoted} from `tabEmployee`", as_dict=True)
+	except Exception:
+		frappe.log_error(title="Team employees")
+		return [], "Employee records could not be read."
+	return [_plain_employee(row) for row in rows or []], ""
+
+
+def _company_choices(view) -> list:
+	if not frappe.db.table_exists("Company"):
 		return []
-	rows = frappe.get_all("Employee", fields=_employee_fields(), limit_page_length=0)
-	return [_plain_employee(row) for row in rows]
+	try:
+		rows = frappe.db.sql("select name from `tabCompany` order by name asc", as_dict=True)
+	except Exception:
+		return []
+	names = [clean(row.get("name")) for row in rows or [] if clean(row.get("name"))]
+	if view.get("all"):
+		return names
+	allowed = {clean(name) for name in view.get("companies") or []}
+	return [name for name in names if name in allowed]
 
 
 def _reports(doctype, fields):
