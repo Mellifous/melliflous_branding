@@ -13,6 +13,9 @@ from melliflous_branding.daily import (
 	SEED_SITES,
 	TEAM_ROLE,
 	decide_checkin,
+	request_block,
+	review_checkin,
+	waiting_block,
 	haversine_m,
 	missing_notice,
 	photo_error,
@@ -42,7 +45,7 @@ class TeamTests(unittest.TestCase):
 		self.assertFalse(sees_team("Raju", "raju@example.com", ["Sales User"]))
 		self.assertFalse(sees_team("Priti", "priti@skgourmetspices.com", ["Employee"]))
 
-	def test_radius_stays_50_metres_and_a_poor_fix_is_refused(self):
+	def test_a_weak_fix_waits_and_a_sharp_fix_outside_50m_is_refused(self):
 		self.assertEqual(RADIUS_M, 50)
 		self.assertEqual(ACCURACY_M, 40)
 		self.assertAlmostEqual(haversine_m(26.1, 85.4, 26.1, 85.4), 0, places=3)
@@ -50,16 +53,32 @@ class TeamTests(unittest.TestCase):
 		self.assertLess(haversine_m(lat, lng, 26.1, 85.4), 50)
 		accepted = decide_checkin("Office", "IN", lat, lng, 12, OFFICE, None, False, PHOTO)
 		self.assertTrue(accepted["ok"])
+		self.assertEqual(accepted["status"], "Approved")
 		far = decide_checkin("Office", "IN", 26.11, 85.4, 10, OFFICE, None, False, PHOTO)
 		self.assertFalse(far["ok"])
 		self.assertIn("50 m", far["message"])
 		blurry = decide_checkin("Office", "IN", lat, lng, 40.1, OFFICE, None, False, PHOTO)
-		self.assertFalse(blurry["ok"])
-		self.assertIn("try again", blurry["message"])
+		self.assertTrue(blurry["ok"])
+		self.assertEqual(blurry["status"], "Pending Approval")
+		self.assertLess(blurry["distance"], 50)
+		far_and_weak = decide_checkin("Office", "IN", 26.11, 85.4, 80, OFFICE, None, False, PHOTO)
+		self.assertTrue(far_and_weak["ok"])
+		self.assertEqual(far_and_weak["status"], "Pending Approval")
+		self.assertGreater(far_and_weak["distance"], 50)
 		sharp = decide_checkin("Office", "IN", lat, lng, 40, OFFICE, None, False, PHOTO)
-		self.assertTrue(sharp["ok"])
+		self.assertEqual(sharp["status"], "Approved")
 		empty = decide_checkin("Office", "IN", lat, lng, 5, {"location_name": "Office"}, None, False, PHOTO)
 		self.assertIn("no pin", empty["message"])
+		self.assertIn("waiting", waiting_block({"name": "REQ-1"}))
+		self.assertEqual(waiting_block(None), "")
+		self.assertFalse(review_checkin("Pending Approval", "Approved", False)["ok"])
+		approved = review_checkin("Pending Approval", "Approved", True)
+		self.assertEqual(approved["status"], "Approved")
+		rejected = review_checkin("Pending Approval", "Rejected", True)
+		self.assertEqual(rejected["status"], "Rejected")
+		self.assertIn("no longer waiting", review_checkin("Approved", "Rejected", True)["message"])
+		self.assertIn("Team Manager", request_block("Approved", "Pending Approval", False))
+		self.assertEqual(request_block("Approved", "Pending Approval", True), "")
 
 	def test_field_staff_need_an_approved_pin_and_cannot_approve_their_own(self):
 		place = {"name": "PIN-1", "place_name": "Market", "status": "Approved", "latitude": 26.1, "longitude": 85.4}
@@ -150,10 +169,15 @@ class TeamTests(unittest.TestCase):
 		self.assertIn("Bathna Plant", str(SEED_SITES))
 		check = (PACKAGE / "melliflous_branding" / "page" / "check_in" / "check_in.js").read_text()
 		self.assertIn("getUserMedia", check)
+		self.assertIn("Pending approval", check)
+		self.assertNotIn("not sharp enough", check)
 		self.assertNotIn('type="file"', check)
 		self.assertNotIn("type='file'", check)
 		team = (PACKAGE / "melliflous_branding" / "page" / "team" / "team.js").read_text()
 		self.assertIn("employee-activity", team)
+		self.assertIn('data-punch="approve"', team)
+		self.assertIn('data-punch="reject"', team)
+		self.assertIn("Checkin Request", (PACKAGE / "hooks.py").read_text())
 		sidebar = json.loads((PACKAGE / "melliflous_branding" / "sidebar" / "melliflous_branding" / "melliflous_branding.json").read_text())
 		labels = [item.get("label") for item in sidebar["items"]]
 		self.assertEqual(labels.count("Team"), 1)

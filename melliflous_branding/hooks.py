@@ -209,6 +209,7 @@ permission_query_conditions = {
 	"Van Beat": "melliflous_branding.van_records.beat_permission_query",
 	"Daily Task Report": "melliflous_branding.team_records.task_permission_query",
 	"Place Pin": "melliflous_branding.team_records.pin_permission_query",
+	"Checkin Request": "melliflous_branding.team_records.checkin_permission_query",
 }
 
 has_permission = {
@@ -229,4 +230,5 @@ has_permission = {
 	"Van Beat": "melliflous_branding.van_records.has_van_permission",
 	"Daily Task Report": "melliflous_branding.team_records.has_task_permission",
 	"Place Pin": "melliflous_branding.team_records.has_pin_permission",
+	"Checkin Request": "melliflous_branding.team_records.has_checkin_permission",
 }

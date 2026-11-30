@@ -127,10 +127,11 @@ def _no(message) -> dict:
 
 
 def decide_checkin(staff_kind, log_type, lat, lng, accuracy, site, place, open_in, photo) -> dict:
-	"""Accept a punch only inside 50 m, with a live photo and a sharp GPS fix.
+	"""A sharp fix inside 50 m counts at once. A weak fix waits for approval.
 
-	Accuracy never adds to the radius. A fix worse than 40 m is refused so the
-	person can try again. There is no manual override.
+	Accuracy never widens the radius. A sharp fix outside 50 m is refused.
+	A fix worse than 40 m is saved as Pending Approval, with its photo, place,
+	and distance, and does not count until AJ or a Team Manager approves it.
 	"""
 	failed = photo_error(photo)
 	if failed:
@@ -138,8 +139,6 @@ def decide_checkin(staff_kind, log_type, lat, lng, accuracy, site, place, open_i
 	acc = _coord(accuracy)
 	if acc is None or acc < 0:
 		return _no("Turn on location and try again.")
-	if acc > ACCURACY_M:
-		return _no(f"Location is only accurate to {acc:.1f} m. Move into the open and try again.")
 	here_lat, here_lng = _coord(lat), _coord(lng)
 	if here_lat is None or here_lng is None or not (-90 <= here_lat <= 90) or not (-180 <= here_lng <= 180):
 		return _no("Turn on location and try again.")
@@ -168,9 +167,52 @@ def decide_checkin(staff_kind, log_type, lat, lng, accuracy, site, place, open_i
 	if action == "IN" and open_in:
 		return _no("Check out before you check in again.")
 	distance = haversine_m(here_lat, here_lng, target_lat, target_lng)
-	if distance > RADIUS_M:
+	weak = acc > ACCURACY_M
+	if not weak and distance > RADIUS_M:
 		return _no(f"You are {math.ceil(distance)} m away. Check in only works within 50 m.")
-	return {"ok": True, "distance": round(distance, 1), "place": label, "log_type": action}
+	return {
+		"ok": True,
+		"distance": round(distance, 1),
+		"place": label,
+		"log_type": action,
+		"status": "Pending Approval" if weak else "Approved",
+		"accuracy": acc,
+		"latitude": here_lat,
+		"longitude": here_lng,
+	}
+
+
+def waiting_block(pending) -> str:
+	"""One weak punch at a time. It does not count while it is waiting."""
+	if pending:
+		return "A check-in is already waiting for approval."
+	return ""
+
+
+def review_checkin(current, decision, sees_all) -> dict:
+	"""Approve or reject a weak punch. Only AJ or a Team Manager may decide."""
+	if not sees_all:
+		return _no("Only AJ or a Team Manager can approve a check-in.")
+	if clean(current) != "Pending Approval":
+		return _no("That check-in is no longer waiting.")
+	wanted = clean(decision)
+	if wanted not in {"Approved", "Rejected"}:
+		return _no("Choose approve or reject.")
+	return {"ok": True, "status": wanted}
+
+
+def request_block(status, previous, sees_all) -> str:
+	"""An employee cannot mark their own weak punch approved."""
+	allowed = {"Pending Approval", "Approved", "Rejected"}
+	wanted = clean(status) or "Pending Approval"
+	before = clean(previous) or "Pending Approval"
+	if wanted not in allowed:
+		return "Status must be Pending Approval, Approved, or Rejected."
+	if before in {"Approved", "Rejected"} and wanted != before:
+		return "That check-in is no longer waiting."
+	if wanted != before and not sees_all:
+		return "Only AJ or a Team Manager can approve a check-in."
+	return ""
 
 
 def propose_pin(place_name, lat, lng, accuracy, sees_all, status="Pending") -> dict:

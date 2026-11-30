@@ -4,7 +4,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 	const root = document.createElement("div");
 	root.className = "team-day";
 	page.main.append(root);
-	const state = { rows: [], pending: [], open: "" };
+	const state = { rows: [], pending: [], waiting: [], open: "" };
 
 	root.addEventListener("click", (event) => {
 		const activity = event.target.closest("[data-activity]");
@@ -26,6 +26,16 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 				args: { name: approve.dataset.approve },
 				callback: () => load(),
 			});
+			return;
+		}
+		const punch = event.target.closest("[data-punch]");
+		if (punch) {
+			const method = punch.dataset.punch === "reject" ? "reject_checkin" : "approve_checkin";
+			frappe.call({
+				method: "melliflous_branding.team_records." + method,
+				args: { name: punch.dataset.name },
+				callback: () => load(),
+			});
 		}
 	});
 
@@ -36,6 +46,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 				const data = (response && response.message) || {};
 				state.rows = data.rows || [];
 				state.pending = data.pending_pins || [];
+				state.waiting = data.pending_punches || [];
 				state.day = data.day || "";
 				draw();
 			},
@@ -60,6 +71,24 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 				);
 			})
 			.join("");
+		const waiting = (state.waiting || [])
+			.map((row) => {
+				const photo = row.photo ? '<img alt="" src="' + esc(row.photo) + '">' : "";
+				const map = row.latitude != null && row.longitude != null
+					? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(row.latitude + "," + row.longitude) + '" target="_blank" rel="noopener">' +
+						esc(__("Map")) + "</a>"
+					: "";
+				return (
+					'<li><strong>' + esc(row.employee_name || row.employee) + "</strong> " +
+					esc(row.log_type || "") + " · " + esc(row.place || "") +
+					"<span>" + esc(__("Distance")) + " " + esc(String(row.distance == null ? "—" : row.distance)) + " m</span>" +
+					"<span>" + esc(__("Accuracy")) + " " + esc(String(row.accuracy == null ? "—" : row.accuracy)) + " m</span>" +
+					photo + map +
+					'<button type="button" data-punch="approve" data-name="' + esc(row.name) + '">' + esc(__("Approve")) + "</button>" +
+					'<button type="button" data-punch="reject" data-name="' + esc(row.name) + '">' + esc(__("Reject")) + "</button></li>"
+				);
+			})
+			.join("");
 		const pins = state.pending
 			.map(
 				(pin) =>
@@ -70,6 +99,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 		root.innerHTML =
 			"<p class=\"team-count\">" + esc(state.day || "") + " · " + filed + "/" + state.rows.length + " " + esc(__("reports in")) + "</p>" +
 			'<div class="team-list">' + (people || "<p>" + esc(__("No active employees.")) + "</p>") + "</div>" +
+			(waiting ? "<h2>" + esc(__("Weak GPS")) + "</h2><ul class=\"team-pins team-waiting\">" + waiting + "</ul>" : "") +
 			(pins ? "<h2>" + esc(__("Pins waiting")) + "</h2><ul class=\"team-pins\">" + pins + "</ul>" : "");
 	}
 
@@ -99,7 +129,7 @@ function ensureTeamStyle() {
 		".team-day{max-width:720px}.team-person,.team-pins button,.team-link{min-height:44px;font-size:16px}" +
 		".team-person{display:grid;grid-template-columns:1.4fr .8fr .7fr .8fr 1fr;gap:8px;width:100%;align-items:center;text-align:left;border:0;border-bottom:1px solid #e7e5e4;background:#fff;padding:8px}" +
 		".team-card .is-out{color:#b45309}.team-card .is-in{color:#15803d}.team-detail{padding:8px 8px 16px}.team-detail img{max-width:160px;border-radius:8px}" +
-		".team-pins{list-style:none;padding:0}.team-pins li{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}";
+		".team-pins{list-style:none;padding:0}.team-pins li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;min-height:44px}.team-waiting img{max-width:120px;border-radius:8px}";
 	document.head.appendChild(style);
 }
 
