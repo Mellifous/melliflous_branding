@@ -134,6 +134,12 @@ doc_events = {
 	"Van Daily Report": {
 		"validate": "melliflous_branding.van_records.prepare_report",
 	},
+	"Daily Task Report": {
+		"validate": "melliflous_branding.team_records.prepare_daily_task",
+	},
+	"Place Pin": {
+		"validate": "melliflous_branding.team_records.prepare_place_pin",
+	},
 }
 
 doctype_js = {
@@ -143,6 +149,7 @@ doctype_js = {
 		"public/js/invoice_number.js",
 	],
 	"Van Daily Report": "public/js/van_daily_report.js",
+	"Daily Task Report": "public/js/daily_task_report.js",
 	"Purchase Invoice": "public/js/invoice_admin.js",
 	"Payment Entry": "public/js/invoice_admin.js",
 }
@@ -176,6 +183,12 @@ scheduler_events = {
 	"daily": [
 		"melliflous_branding.target_records.refresh_primary_targets",
 	],
+	# 19:00 on the site clock. Desk notification to AJ only. Staff are not emailed.
+	"cron": {
+		"0 19 * * *": [
+			"melliflous_branding.team_records.remind_missing_reports",
+		],
+	},
 }
 
 permission_query_conditions = {
@@ -194,6 +207,8 @@ permission_query_conditions = {
 	"Van Daily Report": "melliflous_branding.van_records.report_permission_query",
 	"Cash Transfer": "melliflous_branding.van_records.cash_permission_query",
 	"Van Beat": "melliflous_branding.van_records.beat_permission_query",
+	"Daily Task Report": "melliflous_branding.team_records.task_permission_query",
+	"Place Pin": "melliflous_branding.team_records.pin_permission_query",
 }
 
 has_permission = {
@@ -212,4 +227,6 @@ has_permission = {
 	"Van Daily Report": "melliflous_branding.van_records.has_van_permission",
 	"Cash Transfer": "melliflous_branding.van_records.has_van_permission",
 	"Van Beat": "melliflous_branding.van_records.has_van_permission",
+	"Daily Task Report": "melliflous_branding.team_records.has_task_permission",
+	"Place Pin": "melliflous_branding.team_records.has_pin_permission",
 }
