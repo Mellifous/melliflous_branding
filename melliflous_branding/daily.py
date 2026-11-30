@@ -315,7 +315,7 @@ def team_board(employees, tasks, van_reports, punches, todos, day) -> list:
 	for employee in employees or []:
 		if not isinstance(employee, dict):
 			continue
-		if clean(employee.get("status") or "Active") != "Active":
+		if clean(employee.get("status") or "Active") not in {"", "Active"}:
 			continue
 		kind = clean(employee.get("staff_kind"))
 		if kind == "Van":
@@ -338,7 +338,7 @@ def team_board(employees, tasks, van_reports, punches, todos, day) -> list:
 			{
 				"employee": clean(employee.get("name")),
 				"label": clean(employee.get("employee_name") or employee.get("name")),
-				"staff_kind": kind or "Not set",
+				"staff_kind": kind or "Type not set",
 				"filed": bool(report_name),
 				"report_doctype": report_doctype,
 				"report_name": report_name,

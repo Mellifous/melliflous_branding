@@ -132,6 +132,8 @@ class TeamTests(unittest.TestCase):
 			{"name": "E1", "employee_name": "Raju", "user_id": "raju@example.com", "status": "Active", "staff_kind": "Field sales"},
 			{"name": "E2", "employee_name": "Mina", "user_id": "mina@example.com", "status": "Active", "staff_kind": "Van", "sales_person": "Mina"},
 			{"name": "E3", "employee_name": "Old", "status": "Left", "staff_kind": "Office"},
+			{"name": "E4", "employee_name": "No Type", "status": "Active"},
+			{"name": "E5", "employee_name": "Blank Status", "status": ""},
 		]
 		tasks = [{"name": "T1", "employee": "E1", "date": "2026-11-30", "docstatus": 0}]
 		vans = [{"name": "V1", "date": "2026-11-30", "worked_by": "Someone else", "docstatus": 1}]
@@ -146,6 +148,8 @@ class TeamTests(unittest.TestCase):
 		rows = team_board(employees, tasks, vans, punches, todos, date(2026, 11, 30))
 		by_name = {row["employee"]: row for row in rows}
 		self.assertNotIn("E3", by_name)
+		self.assertEqual(by_name["E4"]["staff_kind"], "Type not set")
+		self.assertIn("E5", by_name)
 		self.assertTrue(by_name["E1"]["filed"])
 		self.assertEqual(by_name["E1"]["check_in"], "09:05")
 		self.assertEqual(by_name["E1"]["check_out"], "")
@@ -175,6 +179,9 @@ class TeamTests(unittest.TestCase):
 		self.assertNotIn("type='file'", check)
 		team = (PACKAGE / "melliflous_branding" / "page" / "team" / "team.js").read_text()
 		self.assertIn("employee-activity", team)
+		self.assertIn("team-page", team)
+		self.assertIn("Type not set", (PACKAGE / "daily.py").read_text())
+		self.assertNotIn('filters={"status": "Active"}', (PACKAGE / "team_records.py").read_text())
 		self.assertIn('data-punch="approve"', team)
 		self.assertIn('data-punch="reject"', team)
 		self.assertIn("Checkin Request", (PACKAGE / "hooks.py").read_text())

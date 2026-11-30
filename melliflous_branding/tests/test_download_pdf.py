@@ -32,8 +32,11 @@ class TestDownloadPdf(unittest.TestCase):
 		self.assertIn("Download PDF", script)
 		self.assertIn("add_actions_menu_item", script)
 		self.assertIn("Share", script)
+		self.assertIn("melliflous-share-pdf", script)
+		self.assertIn("add_custom_button", script)
 		self.assertIn("wa.me", script)
 		self.assertIn("navigator.share", script)
+		self.assertIn("20261201a", joined)
 		for doctype in DOCTYPES:
 			self.assertIn(doctype, script)
 		self.assertNotIn("ignore_permissions", script)

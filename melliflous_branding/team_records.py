@@ -268,14 +268,7 @@ def my_attendance() -> dict:
 def team_today() -> dict:
 	_require_team()
 	day = frappe.utils.today()
-	employees = []
-	if frappe.db.table_exists("Employee"):
-		fields = ["name", "employee_name", "user_id", "status"]
-		meta = frappe.get_meta("Employee")
-		for extra in ("custom_staff_kind", "custom_work_location", "custom_sales_person"):
-			if meta.has_field(extra):
-				fields.append(extra)
-		employees = [_plain_employee(row) for row in frappe.get_all("Employee", filters={"status": "Active"}, fields=fields, limit=0)]
+	employees = _listed_employees()
 	tasks = []
 	if frappe.db.table_exists("Daily Task Report"):
 		tasks = frappe.get_all(
@@ -595,7 +588,7 @@ def remind_missing_reports() -> None:
 		return
 	day = frappe.utils.today()
 	rows = team_board(
-		[_plain_employee(row) for row in _active_employees()],
+		_listed_employees(),
 		_reports("Daily Task Report", ["name", "employee", "date", "docstatus"]),
 		_reports("Van Daily Report", ["name", "date", "worked_by", "docstatus"]),
 		_punches("", day),
@@ -622,13 +615,29 @@ def remind_missing_reports() -> None:
 	).insert(ignore_permissions=True)
 
 
-def _active_employees():
+def _employee_fields() -> list:
 	fields = ["name", "employee_name", "user_id", "status"]
+	if not frappe.db.table_exists("Employee"):
+		return fields
 	meta = frappe.get_meta("Employee")
 	for extra in ("custom_staff_kind", "custom_work_location", "custom_sales_person"):
-		if meta.has_field(extra):
+		# A custom field in the meta without its column must not blank the team list.
+		if meta.has_field(extra) and frappe.db.has_column("Employee", extra):
 			fields.append(extra)
-	return frappe.get_all("Employee", filters={"status": "Active"}, fields=fields, limit=0)
+	return fields
+
+
+def _listed_employees() -> list:
+	"""Every employee. team_board keeps Active, and a blank status.
+
+	Staff type is optional. Custom columns are read only when the column exists,
+	so a missing column cannot fail the page. Status is not filtered in SQL:
+	a status condition on Employee can join a child table and return nobody.
+	"""
+	if not frappe.db.table_exists("Employee"):
+		return []
+	rows = frappe.get_all("Employee", fields=_employee_fields(), limit_page_length=0)
+	return [_plain_employee(row) for row in rows]
 
 
 def _reports(doctype, fields):

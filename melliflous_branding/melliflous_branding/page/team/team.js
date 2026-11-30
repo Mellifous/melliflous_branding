@@ -1,5 +1,6 @@
 frappe.pages["team"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Team"), single_column: true });
+	wrapper.classList.add("team-page");
 	ensureTeamStyle();
 	const root = document.createElement("div");
 	root.className = "team-day";
@@ -61,11 +62,11 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 				return (
 					'<article class="team-card">' +
 					'<button type="button" class="team-person" data-employee="' + esc(row.employee) + '">' +
-					"<strong>" + esc(row.label) + "</strong>" +
-					"<span>" + esc(row.staff_kind) + "</span>" +
-					'<span class="' + (row.filed ? "is-in" : "is-out") + '">' + (row.filed ? esc(__("Report in")) : esc(__("Missing"))) + "</span>" +
-					"<span>" + esc(row.check_in || "—") + " – " + esc(row.check_out || "—") + "</span>" +
-					"<span>" + esc(__("Tasks")) + " " + esc(String(row.open_tasks || 0)) +
+					'<span class="team-name">' + esc(row.label) + "</span>" +
+					'<span class="team-meta">' + esc(row.staff_kind) + "</span>" +
+					'<span class="team-flag ' + (row.filed ? "is-in" : "is-out") + '">' + (row.filed ? esc(__("Report in")) : esc(__("Missing"))) + "</span>" +
+					'<span class="team-meta">' + esc(row.check_in || "—") + " – " + esc(row.check_out || "—") + "</span>" +
+					'<span class="team-meta">' + esc(__("Tasks")) + " " + esc(String(row.open_tasks || 0)) +
 					(row.overdue_tasks ? " · " + esc(__("Overdue")) + " " + esc(String(row.overdue_tasks)) : "") +
 					"</span></button>" + detail + "</article>"
 				);
@@ -125,11 +126,27 @@ function ensureTeamStyle() {
 	if (document.getElementById("team-day-style")) return;
 	const style = document.createElement("style");
 	style.id = "team-day-style";
-	style.textContent =
-		".team-day{max-width:720px}.team-person,.team-pins button,.team-link{min-height:44px;font-size:16px}" +
-		".team-person{display:grid;grid-template-columns:1.4fr .8fr .7fr .8fr 1fr;gap:8px;width:100%;align-items:center;text-align:left;border:0;border-bottom:1px solid #e7e5e4;background:#fff;padding:8px}" +
-		".team-card .is-out{color:#b45309}.team-card .is-in{color:#15803d}.team-detail{padding:8px 8px 16px}.team-detail img{max-width:160px;border-radius:8px}" +
-		".team-pins{list-style:none;padding:0}.team-pins li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;min-height:44px}.team-waiting img{max-width:120px;border-radius:8px}";
+	style.textContent = `
+.team-page .page-head { position: relative !important; top: auto !important; height: auto !important; background: #f8f8f8 !important; border-bottom: 1px solid #e7e5e4; }
+.team-page .layout-main-section { margin-top: 0 !important; background: transparent; border: 0; box-shadow: none; }
+.team-day { padding: 12px 12px 80px; color: #1c1917; max-width: 760px; }
+.team-count { font-weight: 800; margin: 0 0 8px; }
+.team-person, .team-pins button, .team-link {
+	min-height: 44px; border-radius: 12px; border: 1px solid #d6d3d1; background: #fff; color: #1c1917;
+	font-weight: 700; font-size: 16px; cursor: pointer;
+}
+.team-person { display: flex; flex-wrap: wrap; width: 100%; align-items: center; gap: 8px; text-align: left; margin-top: 8px; padding: 8px 12px; font: inherit; }
+.team-name { font-weight: 800; }
+.team-meta { color: #57534e; font-weight: 600; font-size: 13px; }
+.team-flag { margin-left: auto; }
+.team-flag.is-out { color: #b45309; }
+.team-flag.is-in { color: #15803d; }
+.team-detail { padding: 8px 12px 16px; }
+.team-detail img, .team-waiting img { max-width: 160px; border-radius: 8px; }
+.team-pins { list-style: none; padding: 0; margin: 0; }
+.team-pins li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; }
+.team-person:active, .team-pins button:active, .team-link:active { background: #f5f5f4; }
+`;
 	document.head.appendChild(style);
 }
 
