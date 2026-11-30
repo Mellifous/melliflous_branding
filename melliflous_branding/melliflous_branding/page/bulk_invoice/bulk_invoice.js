@@ -30,6 +30,15 @@ frappe.pages["bulk-invoice"].on_page_load = function (wrapper) {
 		results: [],
 	};
 
+	function pdfButton(name) {
+		const button = el("button", "bulk-link", __("Download PDF"));
+		button.type = "button";
+		button.addEventListener("click", () => {
+			if (name && window.melliflousDownloadPdf) window.melliflousDownloadPdf("Sales Invoice", name);
+		});
+		return button;
+	}
+
 	function el(tag, className, text) {
 		const node = document.createElement(tag);
 		if (className) node.className = className;
@@ -517,7 +526,7 @@ frappe.pages["bulk-invoice"].on_page_load = function (wrapper) {
 			link.type = "button";
 			link.addEventListener("click", () => frappe.set_route("Form", "Sales Invoice", row.name));
 			const meta = el("span", "bulk-meta", [row.customer, __("Draft")].filter(Boolean).join(" · "));
-			line.append(link, meta);
+			line.append(link, meta, pdfButton(row.name));
 			results.appendChild(line);
 		});
 		failed.forEach((row) => {
@@ -567,7 +576,7 @@ frappe.pages["bulk-invoice"].on_page_load = function (wrapper) {
 			const link = el("button", "bulk-link", row.name || "");
 			link.type = "button";
 			link.addEventListener("click", () => frappe.set_route("Form", "Sales Invoice", row.name));
-			line.append(link, el("span", "bulk-meta", __("Submitted")));
+			line.append(link, el("span", "bulk-meta", __("Submitted")), pdfButton(row.name));
 			results.appendChild(line);
 		});
 		(data.failed || []).forEach((row) => {
