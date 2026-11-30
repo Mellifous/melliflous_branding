@@ -22,8 +22,11 @@ from melliflous_branding.daily import (
 	pin_block,
 	prepare_daily,
 	propose_pin,
+	request_block,
+	review_checkin,
 	sees_team,
 	team_board,
+	waiting_block,
 )
 
 
@@ -257,6 +260,7 @@ def my_attendance() -> dict:
 		"open_in": open_in,
 		"punches": punches,
 		"places": places,
+		"pending": _open_request(employee.get("name")) if employee else None,
 	}
 
 
@@ -299,7 +303,12 @@ def team_today() -> dict:
 			fields=["name", "place_name", "proposed_by", "latitude", "longitude"],
 			limit=0,
 		)
-	return {"day": str(day), "rows": team_board(employees, tasks, vans, _punches("", day), todos, day), "pending_pins": pending}
+	return {
+		"day": str(day),
+		"rows": team_board(employees, tasks, vans, _punches("", day), todos, day),
+		"pending_pins": pending,
+		"pending_punches": _pending_punches(),
+	}
 
 
 @frappe.whitelist()
@@ -342,8 +351,9 @@ def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None) -> dic
 	employee = _employee_row(_employee_of(user))
 	if not employee:
 		frappe.throw(_("Your user is not linked to an Employee."))
-	if not frappe.db.table_exists("Employee Checkin"):
-		frappe.throw(_("Attendance is not installed on this site yet."))
+	held = waiting_block(_open_request(employee["name"]))
+	if held:
+		frappe.throw(_(held))
 	day = frappe.utils.today()
 	punches = _punches(employee["name"], day)
 	open_in = bool(punches) and (punches[-1].get("log_type") or "").upper() == "IN"
@@ -362,20 +372,32 @@ def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None) -> dic
 	)
 	if not decision["ok"]:
 		frappe.throw(_(decision["message"]))
+	if decision["status"] == "Pending Approval":
+		return _hold_punch(employee, decision, photo, place, site)
+	if not frappe.db.table_exists("Employee Checkin"):
+		frappe.throw(_("Attendance is not installed on this site yet."))
+	doc = _insert_checkin(employee, decision, place, site, now_datetime())
+	url = _attach_photo(doc.doctype, doc.name, photo)
+	if url and frappe.get_meta("Employee Checkin").has_field("custom_photo"):
+		doc.db_set("custom_photo", url)
+	return {"name": doc.name, "log_type": doc.log_type, "place": decision["place"], "photo": url, "status": "Approved"}
+
+
+def _insert_checkin(employee, decision, place, site, when):
 	payload = {
 		"doctype": "Employee Checkin",
 		"employee": employee["name"],
 		"log_type": decision["log_type"],
-		"time": now_datetime(),
+		"time": when,
 		"device_id": "melliflous-checkin",
 	}
 	meta = frappe.get_meta("Employee Checkin")
 	if meta.has_field("latitude"):
-		payload["latitude"] = float(latitude)
+		payload["latitude"] = decision["latitude"]
 	if meta.has_field("longitude"):
-		payload["longitude"] = float(longitude)
+		payload["longitude"] = decision["longitude"]
 	if meta.has_field("custom_accuracy"):
-		payload["custom_accuracy"] = float(accuracy)
+		payload["custom_accuracy"] = decision["accuracy"]
 	if meta.has_field("custom_place"):
 		payload["custom_place"] = decision["place"]
 	if meta.has_field("custom_place_pin") and place:
@@ -384,10 +406,169 @@ def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None) -> dic
 		payload["custom_work_location"] = site.get("name")
 	doc = frappe.get_doc(payload)
 	doc.insert(ignore_permissions=True)
+	return doc
+
+
+def _hold_punch(employee, decision, photo, place, site) -> dict:
+	"""A weak fix is stored and does not become an Employee Checkin yet."""
+	payload = {
+		"doctype": "Checkin Request",
+		"employee": employee["name"],
+		"employee_name": employee.get("employee_name") or "",
+		"log_type": decision["log_type"],
+		"punch_time": now_datetime(),
+		"latitude": decision["latitude"],
+		"longitude": decision["longitude"],
+		"accuracy": decision["accuracy"],
+		"distance": decision["distance"],
+		"place": decision["place"],
+		"status": "Pending Approval",
+	}
+	if place and place.get("name"):
+		payload["place_pin"] = place["name"]
+	if site and site.get("name"):
+		payload["work_location"] = site["name"]
+	doc = frappe.get_doc(payload)
+	doc.insert(ignore_permissions=True)
 	url = _attach_photo(doc.doctype, doc.name, photo)
-	if url and meta.has_field("custom_photo"):
-		doc.db_set("custom_photo", url)
-	return {"name": doc.name, "log_type": doc.log_type, "place": decision["place"], "photo": url}
+	if url:
+		doc.db_set("photo", url)
+	return {
+		"name": doc.name,
+		"log_type": doc.log_type,
+		"place": decision["place"],
+		"photo": url,
+		"status": "Pending Approval",
+		"distance": decision["distance"],
+		"accuracy": decision["accuracy"],
+	}
+
+
+def _open_request(employee):
+	if not employee or not frappe.db.table_exists("Checkin Request"):
+		return None
+	rows = frappe.get_all(
+		"Checkin Request",
+		filters={"employee": employee, "status": "Pending Approval"},
+		fields=["name", "log_type", "status", "place", "accuracy", "distance", "photo"],
+		order_by="creation desc",
+		limit=1,
+	)
+	return rows[0] if rows else None
+
+
+def _pending_punches() -> list:
+	if not frappe.db.table_exists("Checkin Request"):
+		return []
+	return frappe.get_all(
+		"Checkin Request",
+		filters={"status": "Pending Approval"},
+		fields=["name", "employee", "employee_name", "log_type", "place", "accuracy", "distance", "photo", "latitude", "longitude"],
+		order_by="creation asc",
+		limit=0,
+	)
+
+
+@frappe.whitelist()
+def approve_checkin(name) -> dict:
+	return _decide_request(name, "Approved")
+
+
+@frappe.whitelist()
+def reject_checkin(name) -> dict:
+	return _decide_request(name, "Rejected")
+
+
+def _decide_request(name, decision) -> dict:
+	_require_team()
+	if not name or not frappe.db.exists("Checkin Request", name):
+		frappe.throw(_("That check-in was not found."))
+	doc = frappe.get_doc("Checkin Request", name)
+	result = review_checkin(doc.status, decision, True)
+	if not result["ok"]:
+		frappe.throw(_(result["message"]))
+	checkin_name = ""
+	if result["status"] == "Approved":
+		if not frappe.db.table_exists("Employee Checkin"):
+			frappe.throw(_("Attendance is not installed on this site yet."))
+		day = frappe.utils.getdate(doc.punch_time)
+		punches = _punches(doc.employee, day)
+		open_in = bool(punches) and (punches[-1].get("log_type") or "").upper() == "IN"
+		if doc.log_type == "OUT" and not open_in:
+			frappe.throw(_("Check in before you check out."))
+		if doc.log_type == "IN" and open_in:
+			frappe.throw(_("Check out before you check in again."))
+		made = _insert_checkin(
+			{"name": doc.employee},
+			{
+				"log_type": doc.log_type,
+				"latitude": doc.latitude,
+				"longitude": doc.longitude,
+				"accuracy": doc.accuracy,
+				"place": doc.place,
+			},
+			{"name": doc.place_pin} if doc.place_pin else None,
+			{"name": doc.work_location} if doc.work_location else None,
+			doc.punch_time,
+		)
+		checkin_name = made.name
+		url = _copy_photo(doc.doctype, doc.name, made.doctype, made.name)
+		if url and frappe.get_meta("Employee Checkin").has_field("custom_photo"):
+			made.db_set("custom_photo", url)
+	doc.status = result["status"]
+	doc.approved_by = _user()
+	doc.approved_on = now_datetime()
+	doc.checkin_name = checkin_name
+	doc.save(ignore_permissions=True)
+	return {"name": doc.name, "status": doc.status, "approved_by": doc.approved_by, "approved_on": str(doc.approved_on)}
+
+
+def prepare_checkin_request(doc) -> None:
+	previous = ""
+	if doc.name and not doc.get("__islocal") and frappe.db.exists("Checkin Request", doc.name):
+		previous = frappe.db.get_value("Checkin Request", doc.name, "status") or ""
+	block = request_block(doc.status, previous, _sees())
+	if block:
+		frappe.throw(_(block))
+	if doc.employee and not doc.employee_name:
+		doc.employee_name = frappe.db.get_value("Employee", doc.employee, "employee_name")
+
+
+def checkin_permission_query(user=None) -> str:
+	user = _user(user)
+	if _sees(user):
+		return ""
+	employee = _employee_of(user)
+	if not employee:
+		return "1=0"
+	return f"`tabCheckin Request`.employee = {frappe.db.escape(employee)}"
+
+
+def has_checkin_permission(doc, ptype="read", user=None) -> bool:
+	if _sees(user):
+		return True
+	if ptype != "read":
+		return False
+	return bool(doc.employee) and doc.employee == _employee_of(_user(user))
+
+
+def _copy_photo(source_doctype, source_name, target_doctype, target_name) -> str:
+	file_name = frappe.db.get_value("File", {"attached_to_doctype": source_doctype, "attached_to_name": source_name}, "name")
+	if not file_name:
+		return ""
+	src = frappe.get_doc("File", file_name)
+	clone = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": src.file_name,
+			"attached_to_doctype": target_doctype,
+			"attached_to_name": target_name,
+			"is_private": 1,
+			"content": src.get_content(),
+		}
+	)
+	clone.save(ignore_permissions=True)
+	return clone.file_url or ""
 
 
 def _attach_photo(doctype, name, data_url) -> str:

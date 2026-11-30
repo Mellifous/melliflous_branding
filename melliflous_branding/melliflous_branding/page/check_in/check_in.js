@@ -45,10 +45,15 @@ frappe.pages["check-in"].on_page_load = function (wrapper) {
 				'<button type="button" data-act="propose">' + esc(__("Propose a new pin")) + "</button>"
 			: "<p>" + esc(site.location_name || __("No site assigned")) + "</p>";
 		const accuracy = state.accuracy == null ? esc(__("Location not read yet")) : esc(__("Accuracy")) + " " + Math.round(state.accuracy) + " m";
-		const warn = state.accuracy != null && state.accuracy > 40 ? "<p class=\"check-warn\">" + esc(__("Move into the open and try again.")) + "</p>" : "";
+		const weak = state.accuracy != null && state.accuracy > 40;
+		const warn = weak
+			? "<p class=\"check-warn\">" + esc(__("This fix is weak. Submit it and it will wait for approval.")) + "</p>"
+			: "";
+		const pending = me.pending ? "<p class=\"check-pending\">" + esc(__("Pending approval")) + "</p>" : "";
 		const action = me.open_in ? __("Check out") : __("Check in");
 		root.innerHTML =
 			"<p><strong>" + esc(me.employee_name) + "</strong> · " + esc(me.staff_kind || __("Staff type not set")) + "</p>" +
+			pending +
 			where +
 			'<video class="check-video" playsinline autoplay muted></video>' +
 			'<canvas class="check-frame" hidden></canvas>' +
@@ -112,12 +117,16 @@ frappe.pages["check-in"].on_page_load = function (wrapper) {
 
 	function sendPunch() {
 		const me = state.me || {};
+		if (me.pending) {
+			frappe.msgprint(__("Pending approval"));
+			return;
+		}
 		if (!state.photo) {
 			frappe.msgprint(__("Take a live photo. A saved picture is not accepted."));
 			return;
 		}
-		if (state.accuracy == null || state.accuracy > 40) {
-			frappe.msgprint(__("Location is not sharp enough. Move into the open and try again."));
+		if (state.accuracy == null || state.latitude == null) {
+			frappe.msgprint(__("Turn on location and try again."));
 			return;
 		}
 		frappe.call({
@@ -130,8 +139,12 @@ frappe.pages["check-in"].on_page_load = function (wrapper) {
 				photo: state.photo,
 				place_pin: state.place || "",
 			},
-			callback() {
+			callback(response) {
+				const row = (response && response.message) || {};
 				state.photo = "";
+				if (row.status === "Pending Approval") {
+					frappe.show_alert({ message: __("Pending approval"), indicator: "orange" });
+				}
 				load();
 			},
 		});
