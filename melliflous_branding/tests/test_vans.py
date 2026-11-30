@@ -15,6 +15,7 @@ from melliflous_branding.vans import (
 	plain_row,
 	add_secondary_qty,
 	beat_status,
+	build_report_views,
 	cash_balances,
 	exceptions,
 	fleet_overview,
@@ -74,6 +75,30 @@ class TestVans(unittest.TestCase):
 		self.assertFalse(sees_division("Sasank", "sasank@skgourmetspices.com", [], "SK Gourmet Spices", "Melliflous"))
 		self.assertTrue(sees_division("Sasank", "sasank@skgourmetspices.com", ["Van Reader"], "Sunkeera", "Melliflous"))
 		self.assertEqual(van_access("accounts@example.com", "", ["Accounts User"]), "none")
+
+	def test_report_views_use_item_lines_and_skip_a_blank_day(self):
+		vans = [{"code": "V01", "status": "Live", "dedicated_sr": "Raju", "territory": "North", "daily_target": 100}]
+		reports = [
+			{"name": "R1", "date": "2026-11-02", "van": "V01", "worked": "Yes", "worked_by": "Raju", "entry_mode": "Enter items", "docstatus": 1, "cash": 40, "online": 10, "counters_visited": 10, "productive_counters": 4},
+			{"name": "R2", "date": "2026-11-03", "van": "V01", "worked": "Yes", "worked_by": "Raju", "entry_mode": "Leave blank", "docstatus": 1, "cash": 5, "online": 0, "counters_visited": 0, "productive_counters": 0},
+		]
+		lines = [
+			{"report": "R1", "entry_mode": "Enter items", "docstatus": 1, "qty": 2, "rate": 25, "amount": 50},
+			{"report": "R2", "entry_mode": "Leave blank", "docstatus": 1, "qty": 9, "rate": 11, "amount": 99},
+		]
+		views = build_report_views(vans, reports, lines, "2026-11-02", "2026-11-03")
+		van = views["van"]["rows"][0]
+		self.assertEqual(van["sales"], 50)
+		self.assertEqual(van["collections"], 55)
+		self.assertEqual(van["days_worked"], 2)
+		self.assertEqual(van["days_missed"], 0)
+		self.assertEqual(van["counters"], 10)
+		self.assertEqual(van["strike"], 40)
+		self.assertEqual(views["employee"]["rows"][0]["label"], "Raju")
+		self.assertEqual(views["territory"]["rows"][0]["label"], "North")
+		self.assertEqual(views["van"]["totals"]["sales"], 50)
+		self.assertEqual(len(van["daily"]), 2)
+		self.assertIsNone(van["daily"][1]["sales"])
 
 	def test_mismatch_second_beat_and_stock_choice(self):
 		figures = report_figures(1000, 400, 100, 450, 50)
@@ -270,6 +295,9 @@ class TestVans(unittest.TestCase):
 		self.assertEqual(covers["covers"]["options"], "Van Cover")
 		self.assertNotIn("Reported vs invoiced", (package / "melliflous_branding/page/vans_360/vans_360.js").read_text())
 		self.assertIn("v0_22.ensure_van_owner", (package / "patches.txt").read_text())
+		self.assertIn("View by", script)
+		self.assertIn("wa.me", script)
+		self.assertIn("data-export=\"share\"", script)
 		self.assertIn("v0_17.ensure_vans", (package / "patches.txt").read_text())
 		self.assertIn("place_vans_boot", (package / "boot.py").read_text())
 		self.assertEqual(vans_360_boot_app()["app_logo_url"], "/assets/melliflous_branding/images/vans_360.png")

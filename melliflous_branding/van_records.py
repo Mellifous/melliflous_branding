@@ -17,6 +17,7 @@ from melliflous_branding.vans import (
 	VanError,
 	add_secondary_qty,
 	beat_status,
+	build_report_views,
 	can_open_vans_360,
 	cash_balances,
 	clean,
@@ -335,13 +336,16 @@ def vans_dashboard(company=None, division=None, preset="MTD", start=None, end=No
 	day = today() if callable(today) else None
 	start_d, end_d = period_bounds(preset or "MTD", day, start, end)
 	vans = [plain_row(row) for row in _vans(company, division, van)]
+	_attach_territory(vans)
 	codes = [clean_code(row) for row in vans if clean_code(row)]
 	reports = _reports(codes, start_d, end_d) if codes else []
+	lines = _report_lines(reports)
 	invoices = _invoices(codes, start_d, end_d) if codes else []
 	beats = _beats(codes) if codes else []
 	transfers = _transfers(company, division, start_d, end_d)
 	payload = assemble_dashboard(vans, reports, invoices, beats, transfers, day, start_d, end_d)
 	payload["stock"] = _stock(vans)
+	payload["report"] = build_report_views(vans, reports, lines, start_d, end_d)
 	return payload
 
 
@@ -397,12 +401,67 @@ def _reports(vans, start, end):
 			"docstatus": ["in", [0, 1]],
 		},
 		fields=[
-			"name", "date", "van", "worked", "reason", "worked_by", "sales", "target", "cash", "online",
+			"name", "date", "van", "worked", "reason", "worked_by", "sales", "target", "cash", "online", "docstatus",
 			"credit", "discount", "mismatch", "counters_visited", "productive_counters", "new_outlets",
 			"cash_held_by", "beat", "modified", "entry_mode", "stock_updated",
 		],
 		limit=5000,
 	)
+
+
+def _attach_territory(vans) -> None:
+	"""Customer territory, then the distributor profile. Company vans stay blank."""
+	names = []
+	for row in vans or []:
+		party = clean(row.get("distributor"))
+		if party and party not in names:
+			names.append(party)
+	found = {}
+	if names and frappe.db.table_exists("Customer") and frappe.db.has_column("Customer", "territory"):
+		for row in frappe.get_list("Customer", filters={"name": ["in", names]}, fields=["name", "territory"], limit=0):
+			if row.territory:
+				found[row.name] = row.territory
+	missing = [name for name in names if name not in found]
+	if missing and frappe.db.table_exists("Distributor Profile") and frappe.db.has_column("Distributor Profile", "territory"):
+		for row in frappe.get_list(
+			"Distributor Profile",
+			filters={"customer": ["in", missing]},
+			fields=["customer", "territory"],
+			limit=0,
+		):
+			if row.territory and row.customer not in found:
+				found[row.customer] = row.territory
+	for row in vans or []:
+		row["territory"] = found.get(clean(row.get("distributor")), "")
+
+
+def _report_lines(reports):
+	names = [clean(row.get("name")) for row in reports or [] if clean(row.get("name"))]
+	if not names or not frappe.db.table_exists("Van Daily Report Item"):
+		return []
+	parents = {clean(row.get("name")): row for row in reports or []}
+	items = frappe.get_all(
+		"Van Daily Report Item",
+		filters={"parent": ["in", names], "parenttype": "Van Daily Report"},
+		fields=["parent", "qty", "rate", "amount"],
+		limit=0,
+	)
+	lines = []
+	for item in items:
+		parent = parents.get(item.parent)
+		if not parent:
+			continue
+		lines.append(
+			{
+				"report": item.parent,
+				"entry_mode": parent.get("entry_mode"),
+				"docstatus": parent.get("docstatus"),
+				"qty": item.qty,
+				"rate": item.rate,
+				"amount": item.amount,
+			}
+		)
+	return lines
 
 
 def _invoices(vans, start, end):

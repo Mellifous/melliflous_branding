@@ -766,6 +766,152 @@ def empty_dashboard() -> dict:
 	}
 
 
+def _line_sale(line) -> float:
+	amount = money(line.get("amount"))
+	if amount:
+		return amount
+	return money(money(line.get("qty")) * money(line.get("rate")))
+
+
+def _blank_entry(mode) -> bool:
+	return clean(mode).casefold() in {"leave blank", "amount only"}
+
+
+def build_report_views(vans, reports, lines, start, end) -> dict:
+	"""Van, employee, and territory totals. Sales are submitted item lines only.
+
+	A leave-blank day is omitted from sales. A live van with no worked report
+	still counts as a missed day.
+	"""
+	start_d, end_d = as_date(start), as_date(end)
+	empty = {"rows": [], "totals": _report_totals([]), "daily": {}}
+	if not start_d or not end_d or end_d < start_d:
+		return {"van": empty, "employee": empty, "territory": empty}
+	sales_by_report = {}
+	for line in lines or []:
+		if int(line.get("docstatus") or 0) != 1 or _blank_entry(line.get("entry_mode")):
+			continue
+		name = clean(line.get("report"))
+		if not name:
+			continue
+		sales_by_report[name] = money(sales_by_report.get(name, 0) + _line_sale(line))
+	by_van_date = {}
+	for row in reports or []:
+		day = as_date(row.get("date"))
+		code = clean(row.get("van"))
+		if not day or not code or not _in_period(day, start_d, end_d):
+			continue
+		by_van_date.setdefault(code, {}).setdefault(day.isoformat(), []).append(row)
+	groups = {"van": {}, "employee": {}, "territory": {}}
+	day = start_d
+	while day <= end_d:
+		iso = day.isoformat()
+		for van in vans or []:
+			code = clean(van.get("code") or van.get("name"))
+			if not code:
+				continue
+			rows = by_van_date.get(code, {}).get(iso, [])
+			worked = any(clean(row.get("worked")) != "No" for row in rows)
+			live = clean(van.get("status")) == "Live"
+			if not rows and not (live and not worked):
+				continue
+			employee = ""
+			for row in rows:
+				if clean(row.get("worked_by")):
+					employee = clean(row.get("worked_by"))
+					break
+			if not employee:
+				employee = clean(van.get("dedicated_sr")) or "Unassigned"
+			territory = clean(van.get("territory")) or "Unassigned"
+			has_sales = any(clean(row.get("name")) in sales_by_report for row in rows)
+			sale = money(sum(sales_by_report.get(clean(row.get("name")), 0) for row in rows)) if has_sales else None
+			collected = money(sum(money(row.get("cash")) + money(row.get("online")) for row in rows))
+			counters = sum(whole(row.get("counters_visited")) for row in rows)
+			productive = sum(whole(row.get("productive_counters")) for row in rows)
+			daily = {
+				"date": iso,
+				"van": code,
+				"employee": employee,
+				"sales": sale,
+				"collections": collected,
+				"counters": counters,
+				"productive": productive,
+				"worked": "Yes" if worked else "No",
+			}
+			_add_report_day(groups["van"], code, code, daily, worked)
+			_add_report_day(groups["employee"], employee, employee, daily, worked)
+			_add_report_day(groups["territory"], territory, territory, daily, worked)
+		day += timedelta(days=1)
+	return {name: _finish_report(bucket) for name, bucket in groups.items()}
+
+
+def _add_report_day(bucket, key, label, daily, worked) -> None:
+	slot = bucket.setdefault(
+		key,
+		{
+			"key": key,
+			"label": label,
+			"sales": 0.0,
+			"has_sales": False,
+			"collections": 0.0,
+			"days_worked": 0,
+			"days_missed": 0,
+			"counters": 0,
+			"productive": 0,
+			"daily": [],
+		},
+	)
+	if daily.get("sales") is not None:
+		slot["sales"] = money(slot["sales"] + daily["sales"])
+		slot["has_sales"] = True
+	slot["collections"] = money(slot["collections"] + daily["collections"])
+	if worked:
+		slot["days_worked"] += 1
+	else:
+		slot["days_missed"] += 1
+	slot["counters"] += daily["counters"]
+	slot["productive"] += daily["productive"]
+	slot["daily"].append(daily)
+
+
+def _finish_report(bucket) -> dict:
+	rows = []
+	for slot in bucket.values():
+		rows.append(
+			{
+				"key": slot["key"],
+				"label": slot["label"],
+				"sales": money(slot["sales"]) if slot["has_sales"] else None,
+				"collections": slot["collections"],
+				"days_worked": slot["days_worked"],
+				"days_missed": slot["days_missed"],
+				"counters": slot["counters"],
+				"strike": money(slot["productive"] / slot["counters"] * 100) if slot["counters"] else None,
+				"daily": slot["daily"],
+			}
+		)
+	rows.sort(key=lambda row: (-(row["sales"] or 0), row["label"]))
+	return {"rows": rows, "totals": _report_totals(rows)}
+
+
+def _report_totals(rows) -> dict:
+	sales_seen = any(row.get("sales") is not None for row in rows or [])
+	counters = sum(whole(row.get("counters")) for row in rows or [])
+	productive = 0.0
+	for row in rows or []:
+		if row.get("strike") is not None and row.get("counters"):
+			productive += float(row["strike"]) * float(row["counters"]) / 100
+	return {
+		"label": "Total",
+		"sales": money(sum(row.get("sales") or 0 for row in rows or [])) if sales_seen else None,
+		"collections": money(sum(money(row.get("collections")) for row in rows or [])),
+		"days_worked": sum(whole(row.get("days_worked")) for row in rows or []),
+		"days_missed": sum(whole(row.get("days_missed")) for row in rows or []),
+		"counters": counters,
+		"strike": money(productive / counters * 100) if counters else None,
+	}
+
+
 def assemble_dashboard(vans, reports, invoices, beats, transfers, today, start, end) -> dict:
 	"""Dashboard for any period, including a fleet with no daily reports yet."""
 	vans = [plain_row(row) for row in vans or []]
