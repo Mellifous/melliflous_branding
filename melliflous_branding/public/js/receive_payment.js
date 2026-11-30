@@ -207,7 +207,23 @@
 				.then((response) => {
 					const saved = (response && response.message) || {};
 					dialog.hide();
-					frappe.show_alert({ message: saved.message || __("Payment saved."), indicator: saved.docstatus === 1 ? "green" : "blue" });
+					if (saved.name && window.melliflousDownloadPdf) {
+						frappe.msgprint({
+							title: __("Payment saved"),
+							message: saved.message || __("Payment saved."),
+							primary_action: {
+								label: __("Download PDF"),
+								action() {
+									window.melliflousDownloadPdf("Payment Entry", saved.name);
+								},
+							},
+						});
+					} else {
+						frappe.show_alert({
+							message: saved.message || __("Payment saved."),
+							indicator: saved.docstatus === 1 ? "green" : "blue",
+						});
+					}
 					if (saved.submit_error) frappe.msgprint(saved.submit_error);
 					if (typeof seed.onSaved === "function") seed.onSaved(saved);
 					else if (saved.name) frappe.set_route("Form", "Payment Entry", saved.name);
