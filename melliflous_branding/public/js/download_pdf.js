@@ -88,23 +88,46 @@
 	}
 
 	function addFormButton(frm) {
-		if (!frm || !frm.doc || frm.is_new() || !frm.doc.name || !frm.page || !frm.page.add_button) return;
-		const wrap = frm.page.wrapper;
-		if (wrap && $(wrap).find(".melliflous-download-pdf").length) return;
-		const button = frm.page.add_button(__("Download PDF"), () => {
-			downloadOne(frm.doctype, frm.doc.name, frm.doc.letter_head);
-		});
-		const share = frm.page.add_button(__("Share"), () => {
-			shareDocument(frm.doctype, frm.doc.name, frm.doc.letter_head);
-		});
-		if (button) {
-			button.addClass("melliflous-download-pdf btn-primary");
+		// Saved documents only. Draft, submitted, and cancelled all have a name.
+		if (!frm || !frm.doc || frm.is_new() || !frm.doc.name) return;
+		const wrap = (frm.page && frm.page.wrapper) || frm.wrapper;
+		const hasDownload = wrap && $(wrap).find(".melliflous-download-pdf").length;
+		const hasShare = wrap && $(wrap).find(".melliflous-share-pdf").length;
+		if (!hasDownload) {
+			markButton(
+				addFormAction(frm, __("Download PDF"), () => {
+					downloadOne(frm.doctype, frm.doc.name, frm.doc.letter_head);
+				}, "primary"),
+				"melliflous-download-pdf"
+			);
+		}
+		if (!hasShare) {
+			markButton(
+				addFormAction(frm, __("Share"), () => {
+					shareDocument(frm.doctype, frm.doc.name, frm.doc.letter_head);
+				}),
+				"melliflous-share-pdf"
+			);
+		}
+	}
+
+	function addFormAction(frm, label, fn, type) {
+		if (frm.add_custom_button) return frm.add_custom_button(label, fn, null, type || "default");
+		if (frm.page && frm.page.add_inner_button) return frm.page.add_inner_button(label, fn, null, type || "default");
+		if (frm.page && frm.page.add_button) return frm.page.add_button(label, fn);
+		return null;
+	}
+
+	function markButton(button, className) {
+		if (!button) return;
+		if (button.addClass) {
+			button.addClass(className);
 			button.css({ minHeight: "44px" });
+			return;
 		}
-		if (share) {
-			share.addClass("melliflous-share-pdf");
-			share.css({ minHeight: "44px" });
-		}
+		const node = button.jquery ? button.get(0) : button;
+		if (node && node.classList) node.classList.add(className);
+		if (node && node.style) node.style.minHeight = "44px";
 	}
 
 	function addListAction(listview) {
