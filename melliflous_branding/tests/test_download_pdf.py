@@ -31,6 +31,9 @@ class TestDownloadPdf(unittest.TestCase):
 		self.assertIn("letter_head", script)
 		self.assertIn("Download PDF", script)
 		self.assertIn("add_actions_menu_item", script)
+		self.assertIn("Share", script)
+		self.assertIn("wa.me", script)
+		self.assertIn("navigator.share", script)
 		for doctype in DOCTYPES:
 			self.assertIn(doctype, script)
 		self.assertNotIn("ignore_permissions", script)

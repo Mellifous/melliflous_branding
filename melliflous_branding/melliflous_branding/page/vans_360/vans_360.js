@@ -11,6 +11,9 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		division: boot.division || "",
 		kind: "month",
 		anchor: todayISO(),
+		view: "van",
+		custom: false,
+		drill: "",
 	};
 	const root = document.createElement("div");
 	root.className = "vans-360";
@@ -29,8 +32,15 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		'<button type="button" class="vans-filter-toggle" aria-expanded="false">Filters</button>' +
 		'<div class="vans-period" role="group" aria-label="' + esc(__("Period")) + '">' +
 		'<button type="button" data-preset="Today">Today</button>' +
-		'<button type="button" data-preset="Week">Week</button>' +
-		'<button type="button" data-preset="MTD" class="is-on">Month</button>' +
+		'<button type="button" data-preset="Week">This week</button>' +
+		'<button type="button" data-preset="MTD" class="is-on">This month</button>' +
+		'<button type="button" data-preset="Last">Last month</button>' +
+		'<button type="button" data-preset="Custom">Custom</button>' +
+		"</div>" +
+		'<div class="vans-view" role="group" aria-label="' + esc(__("View by")) + '">' +
+		'<button type="button" data-view="van" class="is-on">Van</button>' +
+		'<button type="button" data-view="employee">Employee</button>' +
+		'<button type="button" data-view="territory">Territory</button>' +
 		"</div></div>" +
 		'<div class="vans-filter-panel" hidden>' +
 		'<div class="vans-company"></div><div class="vans-division"></div>' +
@@ -48,7 +58,10 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		'<button type="button" class="vans-step" data-step="1" aria-label="' + esc(__("Next")) + '">›</button>' +
 		"</div>" +
 		'<p class="vans-range-label"></p>' +
-		"</div>" +
+		'<div class="vans-custom" hidden>' +
+		'<input class="vans-from" type="date" aria-label="' + esc(__("From")) + '">' +
+		'<input class="vans-to" type="date" aria-label="' + esc(__("To")) + '">' +
+		"</div></div>" +
 		'<div class="vans-results"></div>';
 
 	const results = root.querySelector(".vans-results");
@@ -102,10 +115,36 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		}
 		const preset = event.target.closest("[data-preset]");
 		if (preset && root.contains(preset)) {
-			state.anchor = todayISO();
-			state.kind = preset.dataset.preset === "Today" ? "day" : preset.dataset.preset === "Week" ? "week" : "month";
+			state.custom = preset.dataset.preset === "Custom";
+			state.drill = "";
+			if (preset.dataset.preset === "Last") {
+				state.kind = "month";
+				state.anchor = lastMonthAnchor();
+			} else if (!state.custom) {
+				state.anchor = todayISO();
+				state.kind = preset.dataset.preset === "Today" ? "day" : preset.dataset.preset === "Week" ? "week" : "month";
+			}
 			syncPicker();
-			load();
+			if (!state.custom || (state.customStart && state.customEnd)) load();
+			return;
+		}
+		const view = event.target.closest("[data-view]");
+		if (view && root.contains(view)) {
+			state.view = view.dataset.view;
+			state.drill = "";
+			if (state.data) draw(results, state.data, state);
+			return;
+		}
+		const exported = event.target.closest("[data-export]");
+		if (exported && root.contains(exported)) {
+			exportReport(exported.dataset.export, state);
+			return;
+		}
+		const reportRow = event.target.closest("[data-report-key]");
+		if (reportRow && root.contains(reportRow)) {
+			const key = reportRow.dataset.reportKey;
+			state.drill = state.drill === key ? "" : key;
+			if (state.data) draw(results, state.data, state);
 			return;
 		}
 		const kind = event.target.closest("[data-kind]");
@@ -187,11 +226,27 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		});
 	}
 
+	const fromInput = root.querySelector(".vans-from");
+	const toInput = root.querySelector(".vans-to");
+	fromInput.addEventListener("change", () => {
+		state.customStart = fromInput.value;
+		if (state.custom && state.customStart && state.customEnd) load();
+	});
+	toInput.addEventListener("change", () => {
+		state.customEnd = toInput.value;
+		if (state.custom && state.customStart && state.customEnd) load();
+	});
+
 	function load() {
 		const id = ++requestId;
-		const bounds = boundsFor(state.kind, state.anchor);
-		state.start = bounds.start;
-		state.end = bounds.end;
+		if (state.custom && state.customStart && state.customEnd) {
+			state.start = state.customStart;
+			state.end = state.customEnd;
+		} else {
+			const bounds = boundsFor(state.kind, state.anchor);
+			state.start = bounds.start;
+			state.end = bounds.end;
+		}
 		results.innerHTML = '<p class="vans-empty">' + esc(__("Loading…")) + "</p>";
 		frappe.call({
 			method: "melliflous_branding.van_records.vans_dashboard",
@@ -204,7 +259,8 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 			},
 			callback(response) {
 				if (id !== requestId) return;
-				draw(results, (response && response.message) || {}, state);
+				state.data = (response && response.message) || {};
+				draw(results, state.data, state);
 			},
 			error() {
 				if (id !== requestId) return;
@@ -251,16 +307,24 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		});
 		root.querySelectorAll("[data-preset]").forEach((button) => {
 			const preset = button.dataset.preset;
-			const on =
-				preset === "Today"
+			const on = state.custom
+				? preset === "Custom"
+				: preset === "Today"
 					? state.kind === "day" && state.anchor === today
 					: preset === "Week"
 						? state.kind === "week" && bounds.start <= today && today <= bounds.end
-						: state.kind === "month" && state.anchor.slice(0, 7) === today.slice(0, 7);
+						: preset === "Last"
+							? state.kind === "month" && state.anchor.slice(0, 7) === lastMonthAnchor().slice(0, 7)
+							: preset === "MTD" && state.kind === "month" && state.anchor.slice(0, 7) === today.slice(0, 7);
 			button.classList.toggle("is-on", on);
 		});
-		dateInput.hidden = state.kind === "month";
-		monthInput.hidden = state.kind !== "month";
+		root.querySelectorAll("[data-view]").forEach((button) => {
+			button.classList.toggle("is-on", button.dataset.view === state.view);
+		});
+		const customBox = root.querySelector(".vans-custom");
+		if (customBox) customBox.hidden = !state.custom;
+		dateInput.hidden = state.custom || state.kind === "month";
+		monthInput.hidden = state.custom || state.kind !== "month";
 		dateInput.value = state.anchor;
 		monthInput.value = state.anchor.slice(0, 7);
 		root.querySelector(".vans-range-label").textContent = rangeLabel(state.kind, bounds.start, bounds.end);
@@ -347,6 +411,7 @@ function draw(host, data, scope) {
 		'<span class="vans-bar" role="progressbar" aria-valuenow="' + esc(String(Math.round(percent))) + '" aria-valuemin="0" aria-valuemax="100"><span style="width:' + bar + '%"></span></span>' +
 		"</button>" +
 		'<div class="vans-kpis">' + cards + "</div>" +
+		reportSection(data, span) +
 		sectionBlock("Leaderboard", "M4 18V6M10 18V10M16 18V4M22 18H2", true, data.leaderboard, [
 			{ label: "Salesperson", text: (row) => row.worked_by || "—" },
 			{ label: "Sales", text: (row) => rupee(row.sales, true) },
@@ -366,6 +431,163 @@ function draw(host, data, scope) {
 				{ label: "Collect", text: () => "Receive payment" },
 			], (row) => attr("data-receive-van", row.code || row.name || ""))
 			: "");
+}
+
+function reportSection(data, scope) {
+	const view = (scope && scope.view) || "van";
+	const pack = ((data && data.report) || {})[view] || { rows: [], totals: {} };
+	const rows = pack.rows || [];
+	const totals = pack.totals || {};
+	const title = view === "employee" ? "Employee" : view === "territory" ? "Territory" : "Van";
+	const body = rows
+		.map((row) => reportCells(row, scope && scope.drill === row.key))
+		.concat(reportCells(totals, false, true))
+		.join("");
+	const drill = scope && scope.drill ? drillTable(pack, scope.drill) : "";
+	return (
+		'<section class="vans-report">' +
+		'<div class="vans-report-bar">' +
+		"<h2>View by " + esc(title) + "</h2>" +
+		'<button type="button" class="vans-btn" data-export="xlsx">Excel</button>' +
+		'<button type="button" class="vans-btn" data-export="pdf">PDF</button>' +
+		'<button type="button" class="vans-btn vans-btn-solid" data-export="share">Share</button>' +
+		"</div>" +
+		'<div class="vans-report-table"><div class="vans-report-row is-head"><span>' +
+		esc(title) +
+		"</span><span>Sales</span><span>Collections</span><span>Days worked</span><span>Days missed</span><span>Counters</span><span>Strike</span></div>" +
+		body +
+		"</div>" +
+		drill +
+		"</section>"
+	);
+}
+
+function reportCells(row, open, total) {
+	const sales = row.sales == null ? "—" : rupee(row.sales, true);
+	const strike = row.strike == null ? "—" : pct(row.strike);
+	const attrs = total ? "" : attr("data-report-key", row.key) + ' class="vans-report-row vans-tap' + (open ? " is-open" : "") + '"';
+	const tag = total ? '<div class="vans-report-row is-total"' : "<button type=\"button\"" + attrs;
+	const close = total ? "</div>" : "</button>";
+	return (
+		tag +
+		"><span>" + esc(row.label || "—") + "</span><span>" + esc(sales) + "</span><span>" +
+		esc(rupee(row.collections, true)) + "</span><span>" + esc(String(row.days_worked || 0)) + "</span><span>" +
+		esc(String(row.days_missed || 0)) + "</span><span>" + esc(String(row.counters || 0)) + "</span><span>" +
+		esc(strike) + "</span>" + close
+	);
+}
+
+function drillTable(pack, key) {
+	const row = (pack.rows || []).find((item) => item.key === key);
+	const days = (row && row.daily) || [];
+	if (!days.length) return "";
+	const lines = days
+		.map((day) => {
+			const sales = day.sales == null ? "—" : rupee(day.sales, true);
+			const strike = day.counters ? pct((day.productive / day.counters) * 100) : "—";
+			return (
+				'<div class="vans-report-row"><span>' + esc(prettyDate(day.date)) + "</span><span>" +
+				esc(day.van) + "</span><span>" + esc(day.employee) + "</span><span>" + esc(sales) +
+				"</span><span>" + esc(rupee(day.collections, true)) + "</span><span>" + esc(String(day.counters || 0)) +
+				"</span><span>" + esc(strike) + "</span><span>" + esc(day.worked === "Yes" ? "Worked" : "Missed") + "</span></div>"
+			);
+		})
+		.join("");
+	return (
+		'<div class="vans-report-table vans-drill"><div class="vans-report-row is-head"><span>Date</span><span>Van</span><span>Employee</span><span>Sales</span><span>Collections</span><span>Counters</span><span>Strike</span><span>Day</span></div>' +
+		lines +
+		"</div>"
+	);
+}
+
+function exportReport(kind, state) {
+	const view = state.view || "van";
+	const pack = ((state.data && state.data.report) || {})[view] || { rows: [], totals: {} };
+	const title = view === "employee" ? "Employee" : view === "territory" ? "Territory" : "Van";
+	const header = [title, "Sales", "Collections", "Days worked", "Days missed", "Counters", "Strike"];
+	const body = (pack.rows || []).concat(pack.totals || []).map((row) => [
+		row.label || "",
+		row.sales == null ? "" : String(row.sales),
+		String(row.collections || 0),
+		String(row.days_worked || 0),
+		String(row.days_missed || 0),
+		String(row.counters || 0),
+		row.strike == null ? "" : String(row.strike),
+	]);
+	const summary = reportSummary(title, state, pack.totals || {});
+	if (kind === "xlsx") {
+		downloadBlob(new Blob(["\uFEFF" + [header].concat(body).map((row) => row.map(csvCell).join(",")).join("\n")], { type: "text/csv" }), "vans-" + view + ".csv");
+		return;
+	}
+	const file = new File([simplePdf(summary, [header.join(" | ")].concat(body.map((row) => row.join(" | "))))], "vans-" + view + ".pdf", { type: "application/pdf" });
+	if (kind === "share") {
+		shareFile(file, summary);
+		return;
+	}
+	downloadBlob(file, file.name);
+}
+
+function reportSummary(title, state, totals) {
+	const sales = totals.sales == null ? "no item sales" : "Sales Rs " + totals.sales;
+	return "Vans 360 " + title + "-wise, " + (state.start || "") + " to " + (state.end || "") + ". " + sales + ". Collections Rs " + (totals.collections || 0) + ".";
+}
+
+function csvCell(value) {
+	const text = String(value == null ? "" : value);
+	return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
+function downloadBlob(blob, name) {
+	const link = document.createElement("a");
+	link.href = URL.createObjectURL(blob);
+	link.download = name;
+	link.click();
+}
+
+function simplePdf(title, lines) {
+	const text = [title].concat(lines).slice(0, 42).map((line) => String(line).replace(/[^\x20-\x7E]/g, " ").slice(0, 110));
+	const stream = ["BT", "/F1 10 Tf", "36 560 Td", "14 TL", "(" + pdfEscape(text[0] || "") + ") Tj"]
+		.concat(text.slice(1).map((line) => "T* (" + pdfEscape(line) + ") Tj"))
+		.concat(["ET"])
+		.join("\n");
+	const objects = [
+		"1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj",
+		"2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj",
+		"3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>endobj",
+		"4 0 obj<< /Length " + stream.length + " >>stream\n" + stream + "\nendstream endobj",
+		"5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj",
+	];
+	let body = "%PDF-1.4\n";
+	const xref = [0];
+	objects.forEach((obj) => {
+		xref.push(body.length);
+		body += obj + "\n";
+	});
+	const start = body.length;
+	body += "xref\n0 " + xref.length + "\n0000000000 65535 f \n";
+	xref.slice(1).forEach((pos) => {
+		body += String(pos).padStart(10, "0") + " 00000 n \n";
+	});
+	body += "trailer<< /Size " + xref.length + " /Root 1 0 R >>\nstartxref\n" + start + "\n%%EOF";
+	return new Blob([body], { type: "application/pdf" });
+}
+
+function pdfEscape(value) {
+	return String(value).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+}
+
+function shareFile(file, summary) {
+	if (window.melliflousShareFile) {
+		window.melliflousShareFile(file, summary);
+		return;
+	}
+	downloadBlob(file, file.name);
+	window.open("https://wa.me/?text=" + encodeURIComponent(summary), "_blank", "noopener");
+}
+
+function lastMonthAnchor() {
+	const now = new Date();
+	return isoDate(new Date(now.getFullYear(), now.getMonth() - 1, 1));
 }
 
 function kpi(label, value, path, tone, attrs) {
@@ -646,7 +868,8 @@ const VANS_CSS = `
 .vans-text-link { color: #44403c; font-size: 13px; font-weight: 600; margin-left: auto; }
 .vans-toolbar { margin-bottom: 10px; }
 .vans-period { display: flex; flex: 1 1 220px; padding: 3px; border-radius: 999px; background: #efefef; }
-.vans-period button, .vans-kind button {
+.vans-view { display: flex; flex-wrap: wrap; gap: 6px; }
+.vans-period button, .vans-kind button, .vans-view button {
 	flex: 1;
 	min-height: 44px;
 	border: 0;
@@ -656,7 +879,16 @@ const VANS_CSS = `
 	font-weight: 700;
 	cursor: pointer;
 }
-.vans-period button.is-on, .vans-kind button.is-on { background: #fff; color: #1c1917; box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08); }
+.vans-period button.is-on, .vans-kind button.is-on, .vans-view button.is-on { background: #fff; color: #1c1917; box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08); }
+.vans-report { margin-top: 16px; }
+.vans-report-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vans-report-bar h2 { margin: 0 8px 0 0; font-size: 1.05rem; }
+.vans-report-table { margin-top: 8px; overflow-x: auto; }
+.vans-report-row { display: grid; grid-template-columns: 1.4fr repeat(6, minmax(4.5rem, 1fr)); gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 0; border: 0; border-bottom: 1px solid #e7e5e4; background: transparent; text-align: left; font: inherit; color: inherit; }
+.vans-report-row.is-head, .vans-report-row.is-total { font-weight: 700; }
+.vans-drill .vans-report-row { grid-template-columns: repeat(8, minmax(4.5rem, 1fr)); }
+.vans-custom { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.vans-custom input { min-height: 44px; font-size: 16px; }
 .vans-range { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
 .vans-kind { display: flex; flex: 1 1 220px; padding: 3px; border-radius: 999px; background: #efefef; }
 .vans-picker { display: flex; flex: 1 1 220px; align-items: center; gap: 8px; }

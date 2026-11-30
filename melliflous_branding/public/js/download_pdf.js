@@ -57,6 +57,36 @@
 	window.melliflousDownloadPdf = downloadOne;
 	window.melliflousDownloadPdfs = downloadMany;
 
+	async function shareFile(file, summary) {
+		const payload = { files: [file], title: file.name, text: summary };
+		if (navigator.canShare && navigator.canShare(payload)) {
+			try {
+				await navigator.share(payload);
+				return;
+			} catch (error) {
+				if (error && error.name === "AbortError") return;
+			}
+		}
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(file);
+		link.download = file.name;
+		link.click();
+		window.open("https://wa.me/?text=" + encodeURIComponent(summary), "_blank", "noopener");
+	}
+
+	window.melliflousShareFile = shareFile;
+
+	async function shareDocument(doctype, name, letterhead) {
+		const response = await fetch(pdfUrl(doctype, name, letterhead || ""), { credentials: "same-origin" });
+		if (!response.ok) {
+			frappe.msgprint(__("Could not prepare the PDF."));
+			return;
+		}
+		const blob = await response.blob();
+		const file = new File([blob], name + ".pdf", { type: "application/pdf" });
+		await shareFile(file, doctype + " " + name);
+	}
+
 	function addFormButton(frm) {
 		if (!frm || !frm.doc || frm.is_new() || !frm.doc.name || !frm.page || !frm.page.add_button) return;
 		const wrap = frm.page.wrapper;
@@ -64,9 +94,17 @@
 		const button = frm.page.add_button(__("Download PDF"), () => {
 			downloadOne(frm.doctype, frm.doc.name, frm.doc.letter_head);
 		});
-		if (!button) return;
-		button.addClass("melliflous-download-pdf btn-primary");
-		button.css({ minHeight: "44px" });
+		const share = frm.page.add_button(__("Share"), () => {
+			shareDocument(frm.doctype, frm.doc.name, frm.doc.letter_head);
+		});
+		if (button) {
+			button.addClass("melliflous-download-pdf btn-primary");
+			button.css({ minHeight: "44px" });
+		}
+		if (share) {
+			share.addClass("melliflous-share-pdf");
+			share.css({ minHeight: "44px" });
+		}
 	}
 
 	function addListAction(listview) {
