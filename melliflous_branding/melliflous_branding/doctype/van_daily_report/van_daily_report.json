@@ -5,7 +5,7 @@
  "description": "One report per van per day. Item lines are the secondary sale. Sales is a check total.",
  "doctype": "DocType",
  "engine": "InnoDB",
- "field_order": ["date", "van", "second_beat", "worked", "reason", "column_break_main", "company", "division", "worked_by", "coverage", "second_sr", "sales_officer", "beat", "money_section", "target", "sales", "discount", "cash", "online", "credit", "cash_held_by", "total_collected", "mismatch", "counters_section", "counters_visited", "productive_counters", "new_outlets", "entry_mode", "stock_updated", "stock_pending", "stock_entry", "items_section", "items"],
+ "field_order": ["date", "van", "second_beat", "worked", "reason", "column_break_main", "company", "division", "worked_by", "coverage", "second_sr", "sales_officer", "beat", "money_section", "target", "sales", "discount", "cash", "online", "credit", "cash_held_by", "total_collected", "mismatch", "counters_section", "counters_visited", "productive_counters", "new_outlets", "missed_counters", "entry_mode", "stock_updated", "stock_pending", "stock_entry", "items_section", "items", "footer_section", "done_today", "pending_reason", "help_needed", "photo"],
  "fields": [
   {"fieldname": "date", "fieldtype": "Date", "label": "Date", "reqd": 1, "in_list_view": 1, "search_index": 1},
   {"fieldname": "van", "fieldtype": "Link", "label": "Van", "options": "Van", "reqd": 1, "in_list_view": 1, "search_index": 1},
@@ -34,12 +34,18 @@
   {"fieldname": "counters_visited", "fieldtype": "Int", "label": "Counters visited"},
   {"fieldname": "productive_counters", "fieldtype": "Int", "label": "Productive counters"},
   {"fieldname": "new_outlets", "fieldtype": "Int", "label": "New outlets"},
+  {"fieldname": "missed_counters", "fieldtype": "Int", "label": "Missed counters"},
   {"fieldname": "entry_mode", "fieldtype": "Select", "label": "How to record items", "options": "Upload FieldAssist\nEnter items\nLeave blank", "default": "Leave blank", "reqd": 1},
   {"fieldname": "stock_updated", "fieldtype": "Check", "label": "Stock updated", "read_only": 1, "default": "0", "hidden": 1},
   {"fieldname": "stock_pending", "fieldtype": "Check", "label": "Stock pending", "read_only": 1, "default": "0", "hidden": 1},
   {"fieldname": "stock_entry", "fieldtype": "Link", "label": "Stock Entry", "options": "Stock Entry", "read_only": 1},
   {"fieldname": "items_section", "fieldtype": "Section Break", "label": "SKU lines"},
-  {"fieldname": "items", "fieldtype": "Table", "label": "Items", "options": "Van Daily Report Item"}
+  {"fieldname": "items", "fieldtype": "Table", "label": "Items", "options": "Van Daily Report Item"},
+  {"fieldname": "footer_section", "fieldtype": "Section Break", "label": "Today"},
+  {"fieldname": "done_today", "fieldtype": "Small Text", "label": "Done today"},
+  {"fieldname": "pending_reason", "fieldtype": "Small Text", "label": "Pending, and why"},
+  {"fieldname": "help_needed", "fieldtype": "Small Text", "label": "Help needed"},
+  {"fieldname": "photo", "fieldtype": "Attach Image", "label": "Photo"}
  ],
  "is_submittable": 1,
  "links": [],

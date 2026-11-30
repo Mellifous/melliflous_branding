@@ -1,0 +1,14 @@
+{
+ "doctype": "Page",
+ "icon": "users",
+ "module": "Melliflous Branding",
+ "name": "team",
+ "page_name": "team",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Team Manager"}
+ ],
+ "standard": "Yes",
+ "system_page": 1,
+ "title": "Team"
+}

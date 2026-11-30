@@ -1,0 +1,35 @@
+{
+ "actions": [],
+ "autoname": "field:location_name",
+ "creation": "2026-11-30 18:20:00.000000",
+ "description": "A site pin for office and plant staff. Check-in is refused beyond 50 m. The radius is never widened.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["location_name", "latitude", "longitude"],
+ "fields": [
+  {"fieldname": "location_name", "fieldtype": "Data", "label": "Location", "reqd": 1, "unique": 1, "in_list_view": 1},
+  {"fieldname": "latitude", "fieldtype": "Float", "label": "Latitude", "precision": "6", "in_list_view": 1},
+  {"fieldname": "longitude", "fieldtype": "Float", "label": "Longitude", "precision": "6", "in_list_view": 1}
+ ],
+ "links": [],
+ "modified": "2026-11-30 18:20:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Work Location",
+ "naming_rule": "By fieldname",
+ "permissions": [
+  {"role": "Team Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1},
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1},
+  {"role": "Employee", "read": 1},
+  {"role": "Sales User", "read": 1},
+  {"role": "Sales Manager", "read": 1},
+  {"role": "Accounts User", "read": 1},
+  {"role": "Accounts Manager", "read": 1},
+  {"role": "Van Manager", "read": 1},
+  {"role": "Van Editor", "read": 1},
+  {"role": "Van Reader", "read": 1}
+ ],
+ "sort_field": "location_name",
+ "sort_order": "ASC",
+ "title_field": "location_name",
+ "track_changes": 1
+}
