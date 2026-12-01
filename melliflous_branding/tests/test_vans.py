@@ -26,6 +26,7 @@ from melliflous_branding.vans import (
 	period_bounds,
 	place_vans_360_app,
 	vans_360_boot_app,
+	report_action_allowed,
 	report_figures,
 	owner_problem,
 	report_name,
@@ -75,6 +76,59 @@ class TestVans(unittest.TestCase):
 		self.assertFalse(sees_division("Sasank", "sasank@skgourmetspices.com", [], "SK Gourmet Spices", "Melliflous"))
 		self.assertTrue(sees_division("Sasank", "sasank@skgourmetspices.com", ["Van Reader"], "Sunkeera", "Melliflous"))
 		self.assertEqual(van_access("accounts@example.com", "", ["Accounts User"]), "none")
+		sales = van_access("Anu Kumari", "anu@skgourmetspices.com", ["Sales User"])
+		self.assertEqual(sales, "read")
+		self.assertTrue(
+			report_action_allowed(sales, "create", "MIMT", ["MIMT"], False, "", ["Anu Kumari"], ["Kaushal Kishore"])
+		)
+		self.assertFalse(
+			report_action_allowed(sales, "create", "Foods", ["MIMT"], False, "", ["Anu Kumari"], ["Kaushal Kishore"])
+		)
+		self.assertTrue(
+			report_action_allowed(
+				sales,
+				"write",
+				"MIMT",
+				["MIMT"],
+				False,
+				"anu@skgourmetspices.com",
+				["anu@skgourmetspices.com", "Anu Kumari"],
+				["Kaushal Kishore"],
+			)
+		)
+		self.assertTrue(
+			report_action_allowed(
+				sales,
+				"submit",
+				"MIMT",
+				["MIMT"],
+				False,
+				"someone-else",
+				["Anu Kumari"],
+				["Ravindar Kumar", "Anu Kumari"],
+			)
+		)
+		self.assertFalse(
+			report_action_allowed(
+				sales,
+				"write",
+				"MIMT",
+				["MIMT"],
+				False,
+				"kaushal@skgourmetspices.com",
+				["Anu Kumari"],
+				["Kaushal Kishore", "Ravindar Kumar"],
+			)
+		)
+		self.assertTrue(report_action_allowed("edit", "write", "MIMT", ["MIMT"], False, "other", ["Priti"], ["Kaushal"]))
+		self.assertTrue(report_action_allowed("delete", "create", "", [], True))
+		self.assertFalse(report_action_allowed("none", "create", "MIMT", ["MIMT"], False))
+		report = json.loads(
+			(Path(__file__).resolve().parents[1] / "melliflous_branding/doctype/van_daily_report/van_daily_report.json").read_text()
+		)
+		sales_perm = next(row for row in report["permissions"] if row["role"] == "Sales User")
+		self.assertEqual(sales_perm["create"], 1)
+		self.assertEqual(next(row for row in report["permissions"] if row["role"] == "Van Reader")["create"], 0)
 
 	def test_report_views_use_item_lines_and_skip_a_blank_day(self):
 		vans = [{"code": "V01", "status": "Live", "dedicated_sr": "Raju", "territory": "North", "daily_target": 100}]
