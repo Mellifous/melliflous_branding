@@ -1,10 +1,14 @@
 frappe.pages["team"].on_page_load = function (wrapper) {
-	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Team"), single_column: true });
+	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Attendance"), single_column: true });
 	wrapper.classList.add("team-page");
 	ensureTeamStyle();
 	const root = document.createElement("div");
 	root.className = "team-day";
 	page.main.append(root);
+	const mine = document.createElement("div");
+	const board = document.createElement("div");
+	root.append(mine, board);
+	if (window.melliflousMountAttendance) window.melliflousMountAttendance(mine);
 	const state = { rows: [], pending: [], waiting: [], open: "", company: "" };
 
 	root.addEventListener("click", (event) => {
@@ -114,7 +118,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 			.map((name) => esc(name) + " " + esc(String(state.counts[name])))
 			.join(", ");
 		const empty = state.empty || __("No active employees.");
-		root.innerHTML =
+		board.innerHTML =
 			'<label class="team-filter">' + esc(__("Company")) +
 			' <select class="team-company">' + options + "</select></label>" +
 			"<p class=\"team-count\">" + esc(state.day || "") + " · " + filed + "/" + state.rows.length + " " + esc(__("reports in")) + "</p>" +
@@ -122,7 +126,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 			'<div class="team-list">' + (people || "<p class=\"team-empty\">" + esc(empty) + "</p>") + "</div>" +
 			(waiting ? "<h2>" + esc(__("Weak GPS")) + "</h2><ul class=\"team-pins team-waiting\">" + waiting + "</ul>" : "") +
 			(pins ? "<h2>" + esc(__("Pins waiting")) + "</h2><ul class=\"team-pins\">" + pins + "</ul>" : "");
-		const companyPick = root.querySelector(".team-company");
+		const companyPick = board.querySelector(".team-company");
 		if (companyPick) companyPick.value = state.company || "";
 	}
 

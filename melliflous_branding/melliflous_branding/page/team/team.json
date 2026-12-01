@@ -6,7 +6,15 @@
  "page_name": "team",
  "roles": [
   {"role": "System Manager"},
-  {"role": "Team Manager"}
+  {"role": "Team Manager"},
+  {"role": "Employee"},
+  {"role": "Sales User"},
+  {"role": "Sales Manager"},
+  {"role": "Accounts User"},
+  {"role": "Accounts Manager"},
+  {"role": "Van Manager"},
+  {"role": "Van Editor"},
+  {"role": "Van Reader"}
  ],
  "standard": "Yes",
  "system_page": 1,
