@@ -64,7 +64,7 @@ frappe.pages["access"].on_page_load = function (wrapper) {
 		const title = document.createElement("h2");
 		title.textContent = card.label;
 		section.appendChild(title);
-		section.appendChild(tierRow(__("Owner"), "Full", true));
+		section.appendChild(tierRow(__("Owner"), "Full", true).row);
 		const manager = tierRow(__("Manager"), card.manager || "", false, levels);
 		const employee = tierRow(__("Employee"), card.employee || "", false, levels);
 		section.appendChild(manager.row);
