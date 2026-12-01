@@ -1032,6 +1032,10 @@ def dashboard(customer, company=None, growth_pct=None, history_preset=None):
 		window = history_window(history_preset, today, fiscal_start_month())
 		built["history"] = build_history(_history_facts(customer, company, window), today, window["preset"], fiscal_start_month())
 		built["can_edit_profile"] = can_edit_distributor_profile(person["user"], person["email"], person["roles"])
+		_quietly("Distributor pipeline", lambda: built.update(_profile_dispatch(customer, company, person["user"])))
+		built.setdefault("order_timeline", [])
+		built.setdefault("dispatch_sources", [])
+		built.setdefault("can_dispatch", False)
 		return built
 	except DistributorError as exc:
 		_throw(exc)
@@ -1126,6 +1130,12 @@ def create_next_target(customer, company=None, growth_pct=None):
 		"created": created,
 		"period_label": suggestion["period_label"],
 	}
+
+
+def _profile_dispatch(customer, company, user):
+	from melliflous_branding.pipeline_records import profile_dispatch
+
+	return profile_dispatch(customer, company, user)
 
 
 def _require_360() -> str:

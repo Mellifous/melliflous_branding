@@ -50,6 +50,14 @@ def after_migrate():
 	ensure_activity_link()
 	ensure_bulk_invoice_link()
 	try:
+		from melliflous_branding.pipeline_records import ensure_dispatch_fields
+
+		ensure_dispatch_fields()
+	except Exception:
+		import frappe
+
+		frappe.logger("melliflous_branding").exception("Could not add dispatch fields")
+	try:
 		from melliflous_branding.card_access_records import ensure_card_access
 
 		ensure_card_access()

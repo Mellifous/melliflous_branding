@@ -27,7 +27,7 @@ add_to_apps_screen = [
 # The query is bumped when the desk theme changes. The theme is also injected
 # from desk_theme.js, because a cached app_include_css file has shipped stale
 # rules after a deploy. No bench build is required.
-DESK_ASSET_VERSION = "20261201f"
+DESK_ASSET_VERSION = "20261201g"
 app_include_css = [
 	f"/assets/melliflous_branding/css/melliflous_branding.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/desk_theme.css?v={DESK_ASSET_VERSION}",
@@ -41,6 +41,7 @@ app_include_js = [
 	f"/assets/melliflous_branding/js/receive_payment.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/download_pdf.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/attendance_panel.js?v={DESK_ASSET_VERSION}",
+	f"/assets/melliflous_branding/js/dispatch.js?v={DESK_ASSET_VERSION}",
 	# HSN warnings. Own file so the desk theme and invoice naming stay untouched.
 	"/assets/melliflous_branding/js/hsn_guard.js?v=20261127hsn",
 ]
@@ -84,7 +85,12 @@ doc_events = {
 			"melliflous_branding.invoice_number_records.validate_invoice_number",
 			"melliflous_branding.hsn_records.validate_document",
 		],
-		"on_update": "melliflous_branding.invoice_number_records.sync_invoice_number",
+		"on_update": [
+			"melliflous_branding.invoice_number_records.sync_invoice_number",
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+		],
+		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
 		"before_rename": "melliflous_branding.invoice_admin_records.guard_rename",
 		"after_rename": "melliflous_branding.invoice_admin_records.log_rename",
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
@@ -103,25 +109,43 @@ doc_events = {
 			"melliflous_branding.customer_records.block_selling",
 			"melliflous_branding.division_records.apply_division",
 			"melliflous_branding.hsn_records.validate_document",
-		]
+		],
+		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
 	},
 	"Quotation": {
 		"validate": [
 			"melliflous_branding.customer_records.block_selling",
 			"melliflous_branding.division_records.apply_division",
 			"melliflous_branding.hsn_records.validate_document",
-		]
+		],
+		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
 	},
 	"Delivery Note": {
 		"validate": [
 			"melliflous_branding.customer_records.block_selling",
 			"melliflous_branding.division_records.apply_division",
 			"melliflous_branding.hsn_records.validate_document",
-		]
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+		],
+		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
 	},
 	"Payment Entry": {
 		"validate": "melliflous_branding.division_records.apply_division",
+		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
+	},
+	"Pick List": {
+		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
 	},
 	"Item": {
 		"validate": [

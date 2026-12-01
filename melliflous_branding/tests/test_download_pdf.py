@@ -36,7 +36,7 @@ class TestDownloadPdf(unittest.TestCase):
 		self.assertIn("add_custom_button", script)
 		self.assertIn("wa.me", script)
 		self.assertIn("navigator.share", script)
-		self.assertIn("20261201f", joined)
+		self.assertIn("20261201g", joined)
 		for doctype in DOCTYPES:
 			self.assertIn(doctype, script)
 		self.assertNotIn("ignore_permissions", script)

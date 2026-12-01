@@ -1,0 +1,429 @@
+# Copyright (c) 2026, Melliflous and contributors
+# License: MIT. See license.txt
+
+import unittest
+from datetime import date
+from pathlib import Path
+
+from melliflous_branding.card_access import match_request
+from melliflous_branding.pipeline import (
+	DISPATCH_FIELD_DEFS,
+	GOODS_READY_FIELD,
+	PAYMENT_COLOURS,
+	STAGES,
+	WATCHED_DOCTYPES,
+	apply_dispatch_cleaning,
+	build_pipeline,
+	clean_dispatch_details,
+	delivery_note_draft,
+	derive_order,
+	dispatch_caption,
+	dispatch_sources,
+	order_timeline,
+	progress_tone,
+	secondary_figures,
+	target_progress,
+)
+
+PACKAGE = Path(__file__).resolve().parents[1]
+TODAY = date(2026, 12, 1)
+MONTH = (date(2026, 12, 1), date(2026, 12, 31))
+
+
+def order(**kwargs):
+	base = {"docstatus": 1, "customer": "AJ Traders", "amount": 1000}
+	base.update(kwargs)
+	return base
+
+
+class PipelineStageTests(unittest.TestCase):
+	def test_stages_follow_the_documents(self):
+		quote = derive_order(order(kind="quotation", name="QTN-1", date="2026-11-28", docstatus=0, status="Open"), TODAY)
+		self.assertEqual(quote["stage"], "quotation")
+		self.assertEqual(quote["colour"], "slate")
+		self.assertEqual(quote["hex"], "#64748b")
+		self.assertFalse(quote["stuck"])
+
+		waiting = derive_order(order(kind="sales_order", name="SO-OLD", date="2026-11-27", status="To Deliver and Bill"), TODAY)
+		self.assertEqual(waiting["stage"], "sales_order")
+		self.assertEqual(waiting["colour"], "blue")
+		self.assertTrue(waiting["stuck"])
+		self.assertIn("not invoiced", waiting["stuck_reason"])
+
+		fresh = derive_order(order(kind="sales_order", name="SO-NEW", date="2026-11-30", status="To Bill"), TODAY)
+		self.assertEqual(fresh["stage"], "sales_order")
+		self.assertFalse(fresh["stuck"])
+
+		invoiced = derive_order(
+			order(
+				kind="sales_order",
+				name="SO-BILL",
+				date="2026-11-20",
+				status="To Deliver",
+				billed=1,
+				invoice_name="SI-1",
+				invoice_date="2026-11-28",
+				invoice_amount=1000,
+				outstanding=1000,
+				due_date="2026-12-10",
+			),
+			TODAY,
+		)
+		self.assertEqual(invoiced["stage"], "invoiced")
+		self.assertEqual(invoiced["colour"], "indigo")
+		self.assertEqual(invoiced["hex"], "#4f46e5")
+		self.assertTrue(invoiced["stuck"])
+
+		ready = derive_order(
+			order(
+				kind="sales_order",
+				name="SO-READY",
+				date="2026-11-30",
+				billed=1,
+				invoice_date="2026-11-30",
+				invoice_amount=800,
+				outstanding=800,
+				due_date="2026-12-15",
+				goods_ready=1,
+				goods_ready_on="2026-11-30",
+			),
+			TODAY,
+		)
+		self.assertEqual(ready["stage"], "goods_ready")
+		self.assertEqual(ready["colour"], "amber")
+		self.assertFalse(ready["stuck"])
+
+		left = derive_order(
+			order(
+				kind="sales_order",
+				name="SO-OUT",
+				date="2026-11-20",
+				billed=1,
+				invoice_date="2026-11-25",
+				invoice_amount=1000,
+				outstanding=1000,
+				paid=0,
+				due_date="2026-12-20",
+				dispatched=1,
+				dn_docstatus=1,
+				dn_name="DN-1",
+				dispatch_date="2026-12-01",
+				vehicle="mh01ab1234",
+			),
+			TODAY,
+		)
+		self.assertEqual(left["stage"], "dispatched")
+		self.assertEqual(left["colour"], "teal")
+		self.assertEqual(left["dispatch_text"], "Dispatched on 01-12-2026, MH01AB1234")
+		self.assertFalse(left["stuck"])
+
+		part = derive_order(
+			order(
+				kind="sales_order",
+				name="SO-PART",
+				date="2026-11-20",
+				billed=1,
+				invoice_date="2026-11-25",
+				invoice_amount=1000,
+				outstanding=400,
+				paid=600,
+				due_date="2026-12-20",
+				dispatched=1,
+				dn_docstatus=1,
+				dispatch_date="2026-11-28",
+				vehicle="BR01C9",
+			),
+			TODAY,
+		)
+		self.assertEqual(part["stage"], "payment")
+		self.assertEqual(part["payment_status"], "part_paid")
+		self.assertEqual(part["colour"], "light-green")
+		self.assertEqual(part["hex"], PAYMENT_COLOURS["part_paid"]["hex"])
+
+		late = derive_order(
+			order(
+				kind="invoice",
+				name="SI-LATE",
+				date="2026-11-01",
+				invoice_date="2026-11-01",
+				invoice_amount=500,
+				outstanding=500,
+				paid=0,
+				due_date="2026-11-20",
+				dispatched=1,
+				dn_docstatus=1,
+				dispatch_date="2026-11-02",
+			),
+			TODAY,
+		)
+		self.assertEqual(late["payment_status"], "overdue")
+		self.assertEqual(late["hex"], "#dc2626")
+		self.assertTrue(late["stuck"])
+		self.assertIn("overdue", late["stuck_reason"].casefold())
+
+		paid = derive_order(
+			order(
+				kind="sales_order",
+				name="SO-PAID",
+				date="2026-12-01",
+				billed=1,
+				invoice_date="2026-12-01",
+				outstanding=0,
+				dispatched=1,
+				dn_docstatus=1,
+				dispatch_date="2026-12-01",
+			),
+			TODAY,
+		)
+		self.assertEqual(paid["payment_status"], "paid")
+		self.assertTrue(paid["complete"])
+
+	def test_closed_and_draft_documents_are_not_a_stage(self):
+		self.assertIsNone(derive_order(order(kind="quotation", name="QTN-L", date="2026-12-01", status="Ordered"), TODAY))
+		self.assertIsNone(derive_order(order(kind="quotation", name="QTN-X", date="2026-12-01", status="Lost", docstatus=1), TODAY))
+		self.assertIsNone(derive_order(order(kind="sales_order", name="SO-D", date="2026-12-01", docstatus=0, status="Draft"), TODAY))
+		self.assertIsNone(derive_order(order(kind="sales_order", name="SO-C", date="2026-12-01", docstatus=2, status="Cancelled"), TODAY))
+		draft_note = derive_order(
+			order(
+				kind="sales_order",
+				name="SO-PACK",
+				date="2026-12-01",
+				billed=1,
+				invoice_date="2026-12-01",
+				outstanding=1000,
+				goods_ready=1,
+				dispatched=1,
+				dn_docstatus=0,
+			),
+			TODAY,
+		)
+		self.assertEqual(draft_note["stage"], "goods_ready")
+
+	def test_the_board_puts_a_distributor_on_the_latest_open_order(self):
+		board = build_pipeline(
+			[
+				{
+					"customer": "AJ Traders",
+					"customer_name": "AJ Traders",
+					"territory": "Patna",
+					"company": "Foods",
+					"primary_achieved": 4500,
+					"primary_target": 10000,
+					"secondary_achieved": 9000,
+					"secondary_target": 10000,
+					"orders": [
+						order(kind="sales_order", name="SO-1", date="2026-11-20", billed=1, invoice_date="2026-11-28", outstanding=1000, due_date="2026-12-20"),
+						order(kind="quotation", name="QTN-9", date="2026-12-01", docstatus=0, status="Draft", amount=2500),
+					],
+				}
+			],
+			TODAY,
+			*MONTH,
+		)
+		columns = {row["key"]: row for row in board["stages"]}
+		self.assertEqual([row["key"] for row in board["stages"]], [row["key"] for row in STAGES])
+		self.assertEqual(columns["quotation"]["count"], 1)
+		self.assertEqual(columns["quotation"]["total"], 2500)
+		self.assertEqual(columns["invoiced"]["count"], 0)
+		card = columns["quotation"]["cards"][0]
+		self.assertEqual(card["order_no"], "QTN-9")
+		self.assertEqual(len(card["orders"]), 2)
+		self.assertEqual(card["primary"]["tone"], "red")
+		self.assertEqual(card["primary"]["pct"], 45.0)
+		self.assertEqual(card["secondary"]["tone"], "green")
+		self.assertEqual(card["secondary"]["pct"], 90.0)
+
+		only_paid = build_pipeline(
+			[
+				{
+					"customer": "Old",
+					"customer_name": "Old",
+					"orders": [
+						order(
+							kind="sales_order",
+							name="SO-DONE",
+							date="2026-11-02",
+							billed=1,
+							invoice_date="2026-11-02",
+							outstanding=0,
+							dispatched=1,
+							dn_docstatus=1,
+							dispatch_date="2026-11-03",
+						)
+					],
+				}
+			],
+			TODAY,
+			*MONTH,
+		)
+		self.assertEqual(sum(column["count"] for column in only_paid["stages"]), 0)
+
+		filtered = build_pipeline(
+			[
+				{
+					"customer": "AJ Traders",
+					"customer_name": "AJ Traders",
+					"primary_achieved": 9500,
+					"primary_target": 10000,
+					"orders": [order(kind="sales_order", name="SO-1", date="2026-12-01", status="To Bill")],
+				}
+			],
+			TODAY,
+			*MONTH,
+			stage="Invoiced",
+		)
+		self.assertEqual(sum(column["count"] for column in filtered["stages"]), 0)
+		shown = build_pipeline(
+			[
+				{
+					"customer": "AJ Traders",
+					"customer_name": "AJ Traders",
+					"primary_achieved": 9500,
+					"primary_target": 10000,
+					"orders": [order(kind="sales_order", name="SO-1", date="2026-12-01", status="To Bill")],
+				}
+			],
+			TODAY,
+			*MONTH,
+			stage="Sales Order",
+		)
+		self.assertEqual(shown["stages"][1]["cards"][0]["primary"]["tone"], "green")
+
+	def test_targets_and_secondary_sales(self):
+		self.assertEqual(progress_tone(49.9), "red")
+		self.assertEqual(progress_tone(50), "amber")
+		self.assertEqual(progress_tone(89.9), "amber")
+		self.assertEqual(progress_tone(90), "green")
+		self.assertIsNone(target_progress(100, None)["pct"])
+		self.assertEqual(target_progress(100, None)["tone"], "neutral")
+		missing = secondary_figures([], [], [], 30)
+		self.assertIsNone(missing["target"])
+		counted = secondary_figures(
+			[{"date": "2026-12-02", "entry_mode": "Enter items", "docstatus": 1, "qty": 2, "rate": 10, "amount": 20}],
+			[{"docstatus": 1, "target": 100, "sales": 20, "entry_mode": "Enter items"}],
+			[50],
+			30,
+		)
+		self.assertEqual(counted["achieved"], 20)
+		self.assertEqual(counted["target"], 100)
+		self.assertEqual(counted["tone"], "red")
+		daily = secondary_figures([], [{"docstatus": 1, "sales": 80, "target": 0, "entry_mode": "Amount only"}], [10], 30)
+		self.assertEqual(daily["achieved"], 80)
+		self.assertEqual(daily["target"], 300)
+
+	def test_dispatch_draft_never_submits(self):
+		self.assertEqual(dispatch_caption("2026-12-01", "MH01AB1234"), "Dispatched on 01-12-2026, MH01AB1234")
+		cleaned = clean_dispatch_details(
+			{"vehicle_no": " mh01ab1234 ", "driver_phone": "+91 98765-43210", "no_of_boxes": "4", "docstatus": 1}
+		)
+		self.assertEqual(cleaned["custom_vehicle_no"], "MH01AB1234")
+		self.assertEqual(cleaned["custom_driver_phone"], "+919876543210")
+		self.assertEqual(cleaned["custom_no_of_boxes"], 4)
+		self.assertNotIn("docstatus", cleaned)
+		draft = delivery_note_draft(
+			{
+				"doctype": "Sales Order",
+				"name": "SO-1",
+				"customer": "AJ Traders",
+				"company": "Foods",
+				"items": [{"item_code": "Chilli", "qty": 2, "rate": 10, "name": "SOI-1"}],
+			},
+			{"vehicle_no": "br1", "docstatus": 1},
+			TODAY,
+		)
+		self.assertEqual(draft["docstatus"], 0)
+		self.assertEqual(draft["doctype"], "Delivery Note")
+		self.assertEqual(draft["items"][0]["against_sales_order"], "SO-1")
+		self.assertEqual(draft["items"][0]["so_detail"], "SOI-1")
+		self.assertEqual(apply_dispatch_cleaning({"doctype": "Sales Order", "custom_vehicle_no": "ab"}), {})
+		names = {row["fieldname"] for row in DISPATCH_FIELD_DEFS}
+		for field in (
+			"custom_dispatch_date",
+			"custom_dispatch_time",
+			"custom_vehicle_no",
+			"custom_transporter",
+			"custom_driver_name",
+			"custom_driver_phone",
+			"custom_lr_no",
+			"custom_eway_bill_no",
+			"custom_no_of_boxes",
+			"custom_weight",
+			"custom_loaded_vehicle_photo",
+			"custom_dispatch_remarks",
+			"custom_goods_ready",
+		):
+			self.assertIn(field, names)
+		self.assertEqual(GOODS_READY_FIELD["fieldname"], "custom_goods_ready")
+		self.assertEqual(GOODS_READY_FIELD["fieldtype"], "Check")
+
+	def test_timeline_and_dispatch_sources(self):
+		raw = order(
+			kind="sales_order",
+			name="SO-1",
+			date="2026-12-01",
+			billed=1,
+			invoice_name="SI-1",
+			invoice_date="2026-12-01",
+			outstanding=1000,
+			dispatched=1,
+			dn_docstatus=1,
+			dn_name="DN-1",
+			dispatch_date="2026-12-01",
+			vehicle="MH01",
+		)
+		events = order_timeline([raw], TODAY)
+		texts = [row["text"] for row in events]
+		self.assertIn("Dispatched on 01-12-2026, MH01", texts)
+		self.assertTrue(any(row["colour"] == "teal" for row in events))
+		self.assertEqual(dispatch_sources([raw], TODAY), [])
+		open_order = order(kind="sales_order", name="SO-2", date="2026-12-01", status="To Bill")
+		sources = dispatch_sources([open_order], TODAY)
+		self.assertEqual(sources[0]["doctype"], "Sales Order")
+		self.assertEqual(sources[0]["name"], "SO-2")
+
+	def test_the_card_the_hooks_and_the_colours_are_wired(self):
+		self.assertEqual(
+			match_request("", "melliflous_branding.pipeline_records.distributor_pipeline"),
+			("distributor", "View"),
+		)
+		self.assertEqual(
+			match_request("", "melliflous_branding.pipeline_records.make_dispatch_note"),
+			("distributor", "Create & Edit"),
+		)
+		hooks = (PACKAGE / "hooks.py").read_text()
+		records = (PACKAGE / "pipeline_records.py").read_text()
+		page = (PACKAGE / "melliflous_branding" / "page" / "distributor_360" / "distributor_360.js").read_text()
+		script = (PACKAGE / "public" / "js" / "dispatch.js").read_text()
+		for doctype in WATCHED_DOCTYPES:
+			self.assertIn(doctype, hooks)
+		self.assertIn("pipeline_records.note_pipeline_document", hooks)
+		self.assertIn("20261201g", hooks)
+		self.assertIn("js/dispatch.js", hooks)
+		self.assertNotIn(".submit(", records)
+		self.assertIn("docstatus = 0", records)
+		self.assertIn("Create & Edit", records)
+		self.assertIn("distributor_pipeline", page)
+		self.assertIn("make_dispatch_note", page)
+		self.assertIn("Order timeline", page)
+		self.assertIn("#64748b", page)
+		self.assertIn("#2563eb", page)
+		self.assertIn("#4f46e5", page)
+		self.assertIn("#d97706", page)
+		self.assertIn("#0f766e", page)
+		self.assertIn("#15803d", page)
+		self.assertIn("#dcfce7", page)
+		self.assertIn("#dc2626", page)
+		self.assertIn(".pipe-fill.tone-red", page)
+		self.assertIn(".pipe-fill.tone-amber", page)
+		self.assertIn(".pipe-fill.tone-green", page)
+		self.assertIn("All territories", page)
+		self.assertIn("All stages", page)
+		self.assertIn('@media (max-width: 720px)', page)
+		self.assertIn("melliflous_access", script)
+		self.assertIn("Create draft", script)
+		self.assertNotIn(".submit(", script)
+		self.assertIn("v0_27.ensure_dispatch", (PACKAGE / "patches.txt").read_text())
+
+
+if __name__ == "__main__":
+	unittest.main()
