@@ -79,6 +79,13 @@ CARDS = (
 		),
 	},
 	{
+		"key": "my_desk",
+		"label": "My Desk",
+		"doctypes": ("Desk Note", "Meeting Minutes"),
+		"paths": ("/desk/my-desk",),
+		"methods": ("melliflous_branding.desk_home_records.",),
+	},
+	{
 		"key": "invoice",
 		"label": "New Invoice",
 		"doctypes": ("Sales Invoice",),
@@ -239,7 +246,7 @@ def _method_level(method) -> str:
 	name = method.rsplit(".", 1)[-1].casefold()
 	if any(word in name for word in ("delete", "cancel", "approve", "reject")):
 		return "Full"
-	if any(word in name for word in ("save", "create", "punch", "submit", "insert", "make", "set_")):
+	if any(word in name for word in ("save", "create", "punch", "submit", "insert", "make", "set_", "assign", "complete", "add_")):
 		return "Create & Edit"
 	return "View"
 

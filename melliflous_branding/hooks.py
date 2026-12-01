@@ -27,7 +27,7 @@ add_to_apps_screen = [
 # The query is bumped when the desk theme changes. The theme is also injected
 # from desk_theme.js, because a cached app_include_css file has shipped stale
 # rules after a deploy. No bench build is required.
-DESK_ASSET_VERSION = "20261201e"
+DESK_ASSET_VERSION = "20261201f"
 app_include_css = [
 	f"/assets/melliflous_branding/css/melliflous_branding.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/desk_theme.css?v={DESK_ASSET_VERSION}",
@@ -212,6 +212,8 @@ permission_query_conditions = {
 	"Daily Task Report": "melliflous_branding.card_access_records.task_card_query",
 	"Place Pin": "melliflous_branding.card_access_records.pin_card_query",
 	"Checkin Request": "melliflous_branding.card_access_records.checkin_card_query",
+	"Desk Note": "melliflous_branding.desk_home_records.desk_note_query",
+	"Meeting Minutes": "melliflous_branding.desk_home_records.meeting_query",
 }
 
 has_permission = {
@@ -235,4 +237,6 @@ has_permission = {
 	"Checkin Request": "melliflous_branding.card_access_records.has_checkin_card_permission",
 	"Employee Checkin": "melliflous_branding.card_access_records.has_checkin_doctype_permission",
 	"Work Location": "melliflous_branding.card_access_records.has_work_location_permission",
+	"Desk Note": "melliflous_branding.desk_home_records.has_desk_note_permission",
+	"Meeting Minutes": "melliflous_branding.desk_home_records.has_meeting_permission",
 }

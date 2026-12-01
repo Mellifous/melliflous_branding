@@ -403,6 +403,7 @@ body .msg-box.no-result {
 .melliflous-shortcut.tone-maroon { background: linear-gradient(145deg, #be123c, #4c0519); }
 .melliflous-shortcut.tone-van { background: linear-gradient(145deg, #334155, #0f172a); }
 .melliflous-shortcut.tone-attendance { background: linear-gradient(145deg, #0f766e, #134e4a); }
+.melliflous-shortcut.tone-desk { background: linear-gradient(145deg, #1d4ed8, #1e1b4b); }
 .melliflous-shortcut-badge {
 	display: inline-block;
 	min-height: 22px;
