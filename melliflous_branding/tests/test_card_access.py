@@ -1,6 +1,7 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
 
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -16,6 +17,77 @@ from melliflous_branding.card_access import (
 )
 
 PACKAGE = Path(__file__).resolve().parents[1]
+ACCESS_RENDER = r"""
+const fs = require("fs");
+function node(tag) {
+  const el = {
+    nodeType: 1,
+    tag,
+    children: [],
+    text: "",
+    className: "",
+    dataset: {},
+    style: {},
+    appendChild(child) {
+      if (!child || (child.nodeType !== 1 && child.nodeType !== 3)) {
+        throw new Error("appendChild expected a node");
+      }
+      this.children.push(child);
+      return child;
+    },
+    append() {
+      Array.from(arguments).forEach((child) => this.appendChild(child));
+    },
+    set textContent(value) { this.text = String(value); },
+    get textContent() { return this.text; },
+    setAttribute() {},
+    addEventListener() {},
+    querySelector() { return node("select"); },
+    querySelectorAll() { return []; },
+  };
+  return el;
+}
+global.document = {
+  createElement: (tag) => node(tag),
+  createTextNode: (text) => ({ nodeType: 3, text: text }),
+  head: node("head"),
+};
+global.Option = function (text, value) {
+  return { nodeType: 1, tag: "option", text: text, value: value };
+};
+global.__ = (text) => text;
+const labels = ["New Quotation", "Payment Received", "New Sales Order", "Stock Balance", "Distributor 360", "Vans 360", "Attendance", "My Desk", "New Invoice"];
+let main;
+global.frappe = {
+  pages: { access: {} },
+  show_alert() {},
+  ui: { make_app_page() { main = node("main"); return { main: main }; } },
+  call(opts) {
+    opts.callback({
+      message: {
+        cards: labels.map((label, index) => ({ key: "c" + index, label: label, manager: "Full", employee: "Full", people: [] })),
+        users: [{ user: "raju@example.com", label: "Raju" }],
+        levels: ["View", "Create & Edit", "Full"],
+        logs: [],
+      },
+    });
+  },
+};
+eval(fs.readFileSync(process.argv[1], "utf8"));
+frappe.pages.access.on_page_load(node("wrapper"));
+const root = main.children[0];
+const sections = root.children.filter((child) => child.tag === "section");
+if (sections.length !== labels.length) {
+  console.error("rendered " + sections.length);
+  process.exit(1);
+}
+const titles = sections.map((section) => section.children[0].text);
+if (titles.join("|") !== labels.join("|")) {
+  console.error(titles.join("|"));
+  process.exit(1);
+}
+console.log(sections.length + " cards");
+"""
 HOME = (
 	"New Quotation",
 	"Payment Received",
@@ -105,6 +177,16 @@ class CardAccessTests(unittest.TestCase):
 		self.assertIn("Not permitted", page)
 		self.assertIn("access_board", page)
 		self.assertIn("save_card_access", page)
+		# tierRow returns {row, select}. appendChild needs the element or the first card throws and the list stays blank.
+		self.assertIn('tierRow(__("Owner"), "Full", true).row', page)
+		rendered = subprocess.run(
+			["node", "-e", ACCESS_RENDER, str(PACKAGE / "melliflous_branding" / "page" / "access" / "access.js")],
+			check=False,
+			capture_output=True,
+			text=True,
+		)
+		self.assertEqual(rendered.returncode, 0, rendered.stderr or rendered.stdout)
+		self.assertIn("9 cards", rendered.stdout)
 
 
 if __name__ == "__main__":
