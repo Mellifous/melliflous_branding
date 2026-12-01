@@ -40,6 +40,7 @@ from melliflous_branding.distributors import (
 	prefill_rows,
 	prepare_profile_values,
 	profile_changes,
+	profile_save_payload,
 	product_pace,
 	quote_tone,
 	received_by_item,
@@ -126,6 +127,46 @@ class TestSchedule(unittest.TestCase):
 		self.assertIsNone(saved["salesman"])
 		self.assertEqual(saved["account_manager"], "priya@example.com")
 		self.assertEqual(saved["next_visit_due"], date(2026, 11, 8))
+
+		class SavedProfile:
+			def as_dict(self):
+				return {
+					"name": "DP-1",
+					"customer": "AJ Traders",
+					"company": saved["company"],
+					"account_manager": saved["account_manager"],
+					"sales_person": saved["sales_person"],
+					"salesman": saved["salesman"],
+					"territory": saved["territory"],
+					"area": saved["area"],
+					"counters": saved["counters"],
+					"visit_frequency": saved["visit_frequency"],
+					"is_active": saved["is_active"],
+					"notes": saved["notes"],
+				}
+
+		payload = profile_save_payload(SavedProfile())
+		self.assertEqual(set(payload), {"profile"})
+		for key in (
+			"name",
+			"company",
+			"account_manager",
+			"sales_person",
+			"salesman",
+			"territory",
+			"area",
+			"counters",
+			"visit_frequency",
+			"is_active",
+			"notes",
+		):
+			self.assertIn(key, payload["profile"])
+		self.assertEqual(payload["profile"]["name"], "DP-1")
+		self.assertEqual(payload["profile"]["sales_person"], "Ravi")
+		self.assertEqual(payload["profile"]["is_active"], 0)
+		body = (PACKAGE / "distributor_records.py").read_text().split("def save_distributor_profile", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("profile_save_payload", body)
+		self.assertNotIn("_profile_view(", body)
 		grant = (PACKAGE / "distributor_records.py").read_text().split("def grant_priti_distributor_editor", 1)[1].split("\ndef ", 1)[0]
 		self.assertIn("priti@skgourmetspices.com", grant)
 		self.assertEqual(grant.count("add_roles"), 1)

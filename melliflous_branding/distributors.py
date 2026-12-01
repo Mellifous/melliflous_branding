@@ -1073,6 +1073,14 @@ def build_dashboard(bundle, today, growth_pct=GROWTH_DEFAULT, settings=None) -> 
 	}
 
 
+def profile_save_payload(doc) -> dict:
+	"""What Save returns to Distributor 360. The card reloads, and still reads these fields."""
+	data = doc.as_dict() if hasattr(doc, "as_dict") else doc
+	if not isinstance(data, dict):
+		return {"profile": None}
+	return {"profile": _profile_view(data)}
+
+
 def _profile_view(profile):
 	if not profile:
 		return None

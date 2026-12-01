@@ -46,6 +46,7 @@ from melliflous_branding.distributors import (
 	prefill_rows,
 	prepare_profile_values,
 	profile_changes,
+	profile_save_payload,
 	received_by_item,
 	recommended_monthly_target,
 	statement_period,
@@ -999,7 +1000,7 @@ def save_distributor_profile(customer, company=None, values=None):
 		for field in writable:
 			doc.set(field, cleaned.get(field))
 		doc.insert(ignore_permissions=True)
-	return {"profile": _profile_view(doc.as_dict()) if hasattr(doc, "as_dict") else {}}
+	return profile_save_payload(doc)
 
 
 @frappe.whitelist()
