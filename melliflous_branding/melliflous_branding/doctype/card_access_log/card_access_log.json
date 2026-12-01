@@ -1,0 +1,26 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-01 16:40:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["card", "actor", "happened", "detail"],
+ "fields": [
+  {"fieldname": "card", "fieldtype": "Data", "label": "Card", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "actor", "fieldtype": "Data", "label": "Changed by", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "happened", "fieldtype": "Datetime", "label": "When", "in_list_view": 1},
+  {"fieldname": "detail", "fieldtype": "Small Text", "label": "What changed"}
+ ],
+ "links": [],
+ "modified": "2026-12-01 16:40:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Card Access Log",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

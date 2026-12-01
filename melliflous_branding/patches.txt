@@ -34,3 +34,4 @@ melliflous_branding.patches.v0_22.ensure_van_owner
 melliflous_branding.patches.v0_23.ensure_team
 melliflous_branding.patches.v0_24.ensure_van_report_create
 melliflous_branding.patches.v0_25.ensure_face_fields
+melliflous_branding.patches.v0_26.ensure_card_access

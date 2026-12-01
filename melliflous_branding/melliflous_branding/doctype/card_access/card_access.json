@@ -1,0 +1,29 @@
+{
+ "actions": [],
+ "autoname": "field:card",
+ "creation": "2026-12-01 16:40:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["card", "label", "owner_level", "manager_level", "employee_level", "people"],
+ "fields": [
+  {"fieldname": "card", "fieldtype": "Data", "label": "Card", "reqd": 1, "unique": 1},
+  {"fieldname": "label", "fieldtype": "Data", "label": "Label", "read_only": 1},
+  {"fieldname": "owner_level", "fieldtype": "Select", "label": "Owner", "options": "Full", "default": "Full", "read_only": 1, "reqd": 1},
+  {"fieldname": "manager_level", "fieldtype": "Select", "label": "Manager", "options": "\nView\nCreate & Edit\nFull"},
+  {"fieldname": "employee_level", "fieldtype": "Select", "label": "Employee", "options": "\nView\nCreate & Edit\nFull"},
+  {"fieldname": "people", "fieldtype": "Table", "label": "People", "options": "Card Access Person"}
+ ],
+ "links": [],
+ "modified": "2026-12-01 16:40:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Card Access",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1}
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

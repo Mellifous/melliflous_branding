@@ -1,0 +1,19 @@
+{
+ "doctype": "Page",
+ "icon": "shield",
+ "module": "Melliflous Branding",
+ "name": "access",
+ "page_name": "access",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Team Manager"},
+  {"role": "Sales User"},
+  {"role": "Sales Manager"},
+  {"role": "Employee"},
+  {"role": "Accounts User"},
+  {"role": "Accounts Manager"}
+ ],
+ "standard": "Yes",
+ "system_page": 1,
+ "title": "Access"
+}

@@ -320,7 +320,7 @@ class TestDeskFiles(unittest.TestCase):
 		self.assertIn("Good morning", script)
 		self.assertIn("New Invoice", script)
 		self.assertIn("/desk/bulk-invoice", script)
-		self.assertIn('{ label: "Attendance", tone: "tone-attendance", href: "/desk/team", badge: true }', script)
+		self.assertIn('{ label: "Attendance", card: "attendance", tone: "tone-attendance", href: "/desk/team", badge: true }', script)
 		self.assertLess(script.index('{ label: "Vans 360"'), script.index('{ label: "Attendance"'))
 		self.assertIn("show_bulk_and_quick_invoice", script)
 		self.assertIn("min-height: 96px", (PACKAGE / "public/css/desk_theme.css").read_text())

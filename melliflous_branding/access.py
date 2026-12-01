@@ -29,7 +29,15 @@ def can_show_distributor_360() -> bool:
 		roles = frappe.get_roles(user)
 	except Exception:
 		roles = []
-	return can_open_distributor_360(user, roles)
+	if not can_open_distributor_360(user, roles):
+		return False
+	try:
+		from melliflous_branding.card_access_records import boot_access
+
+		access = boot_access(user)
+	except Exception:
+		return True
+	return bool(access.get("owner") or (access.get("cards") or {}).get("distributor"))
 
 
 def require_system_manager() -> None:
