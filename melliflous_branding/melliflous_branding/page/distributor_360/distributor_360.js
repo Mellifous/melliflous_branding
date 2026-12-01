@@ -537,6 +537,120 @@
 	padding: 8px 0;
 	border-bottom: 1px solid #eadfd8;
 }
+.melliflous-360 .pipe-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+.melliflous-360 .pipe-filters .form-control { min-height: 44px; max-width: 16rem; }
+.melliflous-360 .pipe-board {
+	display: flex;
+	gap: 12px;
+	margin-top: 12px;
+	overflow-x: auto;
+	padding-bottom: 8px;
+}
+.melliflous-360 .pipe-col {
+	flex: 0 0 15.5rem;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 15.5rem;
+	padding: 8px;
+	border-radius: 16px;
+	background: #f8fafc;
+}
+.melliflous-360 .pipe-col.stage-slate { background: #f1f5f9; }
+.melliflous-360 .pipe-col.stage-blue { background: #eff6ff; }
+.melliflous-360 .pipe-col.stage-indigo { background: #eef2ff; }
+.melliflous-360 .pipe-col.stage-amber { background: #fffbeb; }
+.melliflous-360 .pipe-col.stage-teal { background: #f0fdfa; }
+.melliflous-360 .pipe-col.stage-green { background: #f0fdf4; }
+.melliflous-360 .pipe-head {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 10px;
+	border-radius: 12px;
+	color: #fff;
+	font-weight: 800;
+}
+.melliflous-360 .pipe-head.stage-slate { background: #64748b; }
+.melliflous-360 .pipe-head.stage-blue { background: #2563eb; }
+.melliflous-360 .pipe-head.stage-indigo { background: #4f46e5; }
+.melliflous-360 .pipe-head.stage-amber { background: #d97706; }
+.melliflous-360 .pipe-head.stage-teal { background: #0f766e; }
+.melliflous-360 .pipe-head.stage-green { background: #15803d; }
+.melliflous-360 .pipe-count { font-size: 0.82rem; font-weight: 700; opacity: 0.95; }
+.melliflous-360 .pipe-card {
+	padding: 10px 12px;
+	border-radius: 14px;
+	background: #fff;
+	border: 1px solid #e7e5e4;
+	border-left-width: 4px;
+	cursor: pointer;
+}
+.melliflous-360 .pipe-card.is-part { background: #dcfce7; border-color: #86efac; }
+.melliflous-360 .pipe-card.is-overdue { border-color: #dc2626; box-shadow: inset 0 0 0 1px #dc2626; }
+.melliflous-360 .pipe-name { font-weight: 800; }
+.melliflous-360 .pipe-meta { margin-top: 4px; color: #44403c; font-size: 0.85rem; }
+.melliflous-360 .pipe-stuck {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: #dc2626;
+	color: #fff;
+	font-size: 0.72rem;
+	font-weight: 800;
+}
+.melliflous-360 .pipe-order {
+	margin-top: 8px;
+	padding: 6px 8px;
+	border-radius: 10px;
+	border-left: 4px solid #64748b;
+	background: #fafaf9;
+}
+.melliflous-360 .pipe-order.stage-slate { border-left-color: #64748b; }
+.melliflous-360 .pipe-order.stage-blue { border-left-color: #2563eb; }
+.melliflous-360 .pipe-order.stage-indigo { border-left-color: #4f46e5; }
+.melliflous-360 .pipe-order.stage-amber { border-left-color: #d97706; }
+.melliflous-360 .pipe-order.stage-teal { border-left-color: #0f766e; }
+.melliflous-360 .pipe-order.stage-green { border-left-color: #15803d; }
+.melliflous-360 .pipe-order.stage-light-green { border-left-color: #16a34a; background: #dcfce7; }
+.melliflous-360 .pipe-order.stage-overdue { border-left-color: #dc2626; }
+.melliflous-360 .pipe-target { margin-top: 8px; }
+.melliflous-360 .pipe-target-label { display: block; font-size: 0.75rem; font-weight: 700; color: #57534e; }
+.melliflous-360 .pipe-track { height: 8px; margin-top: 4px; border-radius: 999px; background: #e7e5e4; overflow: hidden; }
+.melliflous-360 .pipe-fill { display: block; height: 100%; border-radius: 999px; }
+.melliflous-360 .pipe-fill.tone-red { background: #dc2626; }
+.melliflous-360 .pipe-fill.tone-amber { background: #d97706; }
+.melliflous-360 .pipe-fill.tone-green { background: #15803d; }
+.melliflous-360 .pipe-target-pct { font-size: 0.75rem; font-weight: 700; }
+.melliflous-360 .pipe-target-empty { font-size: 0.75rem; color: #78716c; }
+.melliflous-360 .order-line {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	margin-top: 8px;
+	padding: 8px 10px;
+	border-radius: 12px;
+	background: #fff;
+	border-left: 4px solid #64748b;
+}
+.melliflous-360 .order-line.stage-slate { border-left-color: #64748b; }
+.melliflous-360 .order-line.stage-blue { border-left-color: #2563eb; }
+.melliflous-360 .order-line.stage-indigo { border-left-color: #4f46e5; }
+.melliflous-360 .order-line.stage-amber { border-left-color: #d97706; }
+.melliflous-360 .order-line.stage-teal { border-left-color: #0f766e; }
+.melliflous-360 .order-line.stage-green { border-left-color: #15803d; }
+.melliflous-360 .order-line.stage-light-green { border-left-color: #16a34a; background: #dcfce7; }
+.melliflous-360 .order-line.stage-overdue { border-left-color: #dc2626; }
+@media (max-width: 720px) {
+	.melliflous-360 .pipe-board { flex-direction: column; overflow-x: visible; }
+	.melliflous-360 .pipe-col { flex: 1 1 auto; width: 100%; min-width: 0; }
+}
 `;
 
 	function installStyles() {
@@ -713,6 +827,10 @@
 		let itemSortKey = "amount";
 		let itemSortDir = -1;
 		let viewMode = "all";
+		let bookMode = false;
+		let pipelineTerritory = "";
+		let pipelineMonth = "";
+		let pipelineStage = "";
 		let historyPreset = "12M";
 		let historyTab = "billing";
 
@@ -990,7 +1108,7 @@
 
 		function paintChrome() {
 			const all = viewMode === "all";
-			filterBar.hidden = !all;
+			filterBar.hidden = !all || !bookMode;
 			actions.hidden = all;
 			allButton.classList.toggle("is-on", all);
 			oneButton.classList.toggle("is-on", !all);
@@ -999,12 +1117,13 @@
 
 		function showAll() {
 			viewMode = "all";
+			bookMode = false;
 			rememberView("all");
 			silence = true;
 			if (distributorControl.set_value) distributorControl.set_value("");
 			window.setTimeout(() => {
 				silence = false;
-				loadAll();
+				loadPipeline();
 			}, 0);
 		}
 
@@ -1042,7 +1161,8 @@
 		function load() {
 			const customer = selectedDistributor();
 			if (!customer) {
-				loadAll();
+				if (bookMode) loadAll();
+				else loadPipeline();
 				return;
 			}
 			viewMode = "one";
@@ -1157,6 +1277,8 @@
 			const signals = data.signals || {};
 			const profile = data.profile;
 			body.appendChild(headerBand(data, profile));
+			body.appendChild(el("h2", "", __("Order timeline")));
+			body.appendChild(orderTimeline(data.order_timeline || []));
 			body.appendChild(documentsPanel(data));
 			body.appendChild(historyPanel(data.history || {}, currency));
 			body.appendChild(kpiRow(data, signals, currency));
@@ -1206,6 +1328,9 @@
 				cardActions.appendChild(pill(__("New Invoice"), "target", openInvoice));
 			}
 			cardActions.appendChild(pill(__("Receive payment"), "visit", () => openPayment(data)));
+			if (data.can_dispatch) {
+				cardActions.appendChild(pill(__("Dispatch"), "stock", () => openDispatch(data.dispatch_sources || [])));
+			}
 			band.appendChild(cardActions);
 			if (profile) {
 				band.appendChild(
@@ -2259,8 +2384,255 @@
 			return true;
 		}
 
+		function loadPipeline() {
+			viewMode = "all";
+			bookMode = false;
+			paintChrome();
+			const current = ++requestId;
+			body.replaceChildren();
+			body.appendChild(el("p", "", __("Loading…")));
+			note.hidden = true;
+			const args = { company: selectedCompany(), territory: pipelineTerritory, stage: pipelineStage };
+			if (pipelineMonth) args.month = pipelineMonth;
+			frappe
+				.call({ method: "melliflous_branding.pipeline_records.distributor_pipeline", args })
+				.then((response) => {
+					if (current !== requestId) return;
+					drawPipeline(response.message || {});
+				})
+				.catch((error) => {
+					if (current !== requestId) return;
+					body.replaceChildren();
+					show(errorText(error), true);
+					body.appendChild(el("p", "", __("The pipeline could not be loaded.")));
+				});
+		}
+
+		function drawPipeline(data) {
+			paintChrome();
+			body.replaceChildren();
+			const switchRow = el("div", "btn-row");
+			switchRow.appendChild(pill(__("Book"), "visit", () => loadAll()));
+			body.appendChild(switchRow);
+			body.appendChild(pipelineFilters(data));
+			body.appendChild(
+				el(
+					"p",
+					"hint",
+					__(
+						"Each distributor sits in the column of its latest open order. The stage is read from the quotation, sales order, invoice, pick list, delivery note, and payment. Nothing on this board is submitted for you. Primary is invoiced against the monthly target. Secondary is van sales where a target exists. Red is under 50%, amber is 50–89%, green is 90% or more."
+					)
+				)
+			);
+			const board = el("div", "pipe-board");
+			let columns = data.stages || [];
+			if (pipelineStage) columns = columns.filter((column) => column.key === pipelineStage);
+			columns.forEach((column) => board.appendChild(pipelineColumn(column, data)));
+			body.appendChild(board);
+			if (!(data.stages || []).some((column) => (column.cards || []).length)) {
+				body.appendChild(el("p", "hint", __("No distributors are in the pipeline for this month.")));
+			}
+		}
+
+		function pipelineFilters(data) {
+			const row = el("div", "pipe-filters");
+			const territory = el("select", "form-control");
+			territory.appendChild(optionNode("", __("All territories")));
+			(data.territories || []).forEach((name) => territory.appendChild(optionNode(name, name)));
+			territory.value = pipelineTerritory;
+			territory.addEventListener("change", () => {
+				pipelineTerritory = territory.value;
+				loadPipeline();
+			});
+			const month = el("input", "form-control");
+			month.type = "month";
+			month.value = String(pipelineMonth || data.month || "").slice(0, 7);
+			month.addEventListener("change", () => {
+				pipelineMonth = month.value ? `${month.value}-01` : "";
+				loadPipeline();
+			});
+			const stage = el("select", "form-control");
+			stage.appendChild(optionNode("", __("All stages")));
+			(data.stages || []).forEach((column) => stage.appendChild(optionNode(column.key, column.label)));
+			stage.value = pipelineStage;
+			stage.addEventListener("change", () => {
+				pipelineStage = stage.value;
+				loadPipeline();
+			});
+			row.appendChild(territory);
+			row.appendChild(month);
+			row.appendChild(stage);
+			return row;
+		}
+
+		function optionNode(value, label) {
+			const node = el("option", "", label);
+			node.value = value;
+			return node;
+		}
+
+		function pipelineColumn(column, data) {
+			const col = el("section", `pipe-col stage-${column.colour || "slate"}`);
+			const head = el("div", `pipe-head stage-${column.colour || "slate"}`);
+			head.appendChild(el("span", "", column.label || ""));
+			head.appendChild(
+				el("span", "pipe-count", __("{0} · {1}", [String(column.count || 0), moneyText(column.total, data.currency)]))
+			);
+			col.appendChild(head);
+			(column.cards || []).forEach((card) => col.appendChild(pipelineCard(card, data)));
+			return col;
+		}
+
+		function pipelineCard(card, data) {
+			const tone = card.payment_status === "part_paid" ? "is-part" : card.payment_status === "overdue" ? "is-overdue" : "";
+			const box = el("article", `pipe-card ${tone}`.trim());
+			box.style.borderLeftColor = card.hex || "#64748b";
+			box.addEventListener("click", () => openDistributor({ distributor: card.customer }));
+			const title = el("div", "pipe-name", card.customer_name || card.customer || "");
+			if (card.stuck) {
+				const badge = el("span", "pipe-stuck", __("Stuck"));
+				badge.title = card.stuck_reason || "";
+				title.appendChild(badge);
+			}
+			box.appendChild(title);
+			const bits = [card.order_no || "", moneyText(card.amount, data.currency), __("{0} days in stage", [String(card.days || 0)])];
+			if (card.payment_status === "part_paid") bits.push(__("Part paid"));
+			if (card.payment_status === "overdue") bits.push(__("Overdue"));
+			if (card.payment_status === "paid") bits.push(__("Paid"));
+			if (card.dispatch_text) bits.push(card.dispatch_text);
+			box.appendChild(el("div", "pipe-meta", bits.filter(Boolean).join(" · ")));
+			box.appendChild(pipeBar(__("Primary"), card.primary));
+			box.appendChild(pipeBar(__("Secondary"), card.secondary));
+			(card.orders || []).forEach((order) => {
+				const nested = el("div", `pipe-order stage-${order.colour || "slate"}`);
+				nested.addEventListener("click", (event) => {
+					event.stopPropagation();
+					if (order.doctype && order.name) frappe.set_route("Form", order.doctype, order.name);
+				});
+				const orderBits = [order.stage_label, order.name, moneyText(order.amount, data.currency), __("{0}d", [String(order.days || 0)])];
+				if (order.stuck) orderBits.push(__("Stuck"));
+				nested.appendChild(el("div", "pipe-meta", orderBits.filter(Boolean).join(" · ")));
+				box.appendChild(nested);
+			});
+			if (data.can_dispatch && ["sales_order", "invoiced", "goods_ready"].includes(card.stage)) {
+				const button = pill(__("Dispatch"), "stock", (event) => {
+					event.stopPropagation();
+					openDispatch([{ doctype: card.order_doctype, name: card.order_no, label: card.order_no }]);
+				});
+				box.appendChild(button);
+			}
+			return box;
+		}
+
+		function pipeBar(label, progress) {
+			const wrap = el("div", "pipe-target");
+			wrap.appendChild(el("span", "pipe-target-label", label));
+			if (!progress || progress.target == null) {
+				wrap.appendChild(el("span", "pipe-target-empty", __("No target")));
+				return wrap;
+			}
+			const track = el("div", "pipe-track");
+			const bar = el("span", `pipe-fill tone-${progress.tone || "neutral"}`);
+			const pct = Math.max(0, Math.min(100, Number(progress.pct) || 0));
+			bar.style.width = `${pct}%`;
+			track.appendChild(bar);
+			wrap.appendChild(track);
+			wrap.appendChild(el("span", "pipe-target-pct", `${progress.pct}%`));
+			return wrap;
+		}
+
+		function orderTimeline(rows) {
+			const list = el("div", "timeline");
+			if (!rows.length) {
+				list.appendChild(el("p", "hint", __("No order is on the pipeline yet.")));
+				return list;
+			}
+			rows.slice(0, 24).forEach((row) => {
+				const line = el("div", `order-line stage-${row.colour || "slate"}`);
+				const copy = el("div");
+				const title = el("a", "who", row.title || row.name || row.text || "");
+				if (row.doctype && row.name) {
+					title.href = docHref(row.doctype, row.name);
+					title.addEventListener("click", (event) => {
+						event.preventDefault();
+						frappe.set_route("Form", row.doctype, row.name);
+					});
+				}
+				copy.appendChild(title);
+				const bits = [row.text || "", prettyDate(row.date)];
+				if (row.amount != null) bits.push(moneyText(row.amount));
+				copy.appendChild(el("div", "meta", bits.filter(Boolean).join(" · ")));
+				line.appendChild(copy);
+				list.appendChild(line);
+			});
+			return list;
+		}
+
+		function openDispatch(sources) {
+			const rows = (sources || []).filter((row) => row && row.name && row.doctype);
+			if (!rows.length) {
+				show(__("Submit a sales order or invoice first. Dispatch does not submit it for you."), true);
+				return;
+			}
+			if (!window.frappe || !frappe.ui || !frappe.ui.Dialog) {
+				sendDispatch(rows[0], {});
+				return;
+			}
+			const choices = rows.map((row) => `${row.doctype}::${row.name}`);
+			const dialog = new frappe.ui.Dialog({
+				title: __("Dispatch"),
+				fields: [
+					{
+						fieldname: "source",
+						fieldtype: "Select",
+						label: __("Order"),
+						options: choices.join("\n"),
+						default: choices[0],
+						read_only: rows.length === 1 ? 1 : 0,
+					},
+					{ fieldname: "dispatch_date", fieldtype: "Date", label: __("Dispatch Date"), default: frappe.datetime.get_today() },
+					{ fieldname: "dispatch_time", fieldtype: "Time", label: __("Dispatch Time") },
+					{ fieldname: "vehicle_no", fieldtype: "Data", label: __("Vehicle No") },
+					{ fieldname: "transporter", fieldtype: "Data", label: __("Transporter") },
+					{ fieldname: "driver_name", fieldtype: "Data", label: __("Driver Name") },
+					{ fieldname: "driver_phone", fieldtype: "Data", label: __("Driver Phone") },
+					{ fieldname: "lr_no", fieldtype: "Data", label: __("LR No") },
+					{ fieldname: "eway_bill_no", fieldtype: "Data", label: __("e-Way Bill No") },
+					{ fieldname: "no_of_boxes", fieldtype: "Int", label: __("No. of Boxes") },
+					{ fieldname: "weight", fieldtype: "Float", label: __("Weight (kg)") },
+					{ fieldname: "dispatch_remarks", fieldtype: "Small Text", label: __("Remarks") },
+				],
+				primary_action_label: __("Create draft"),
+				primary_action(values) {
+					const picked = rows.find((row) => `${row.doctype}::${row.name}` === values.source) || rows[0];
+					dialog.hide();
+					sendDispatch(picked, values);
+				},
+			});
+			dialog.show();
+		}
+
+		function sendDispatch(source, values) {
+			frappe
+				.call({
+					method: "melliflous_branding.pipeline_records.make_dispatch_note",
+					args: {
+						source_doctype: source.doctype,
+						source_name: source.name,
+						details: JSON.stringify(values || {}),
+					},
+				})
+				.then((response) => {
+					const created = response.message || {};
+					show(__("Draft delivery note {0}. Submit it when the vehicle leaves.", [created.name || ""]));
+					if (created.name) frappe.set_route("Form", "Delivery Note", created.name);
+				})
+				.catch((error) => show(errorText(error), true));
+		}
+
 		function loadAll() {
 			viewMode = "all";
+			bookMode = true;
 			paintChrome();
 			const current = ++requestId;
 			body.replaceChildren();
@@ -2297,6 +2669,9 @@
 		function drawMis(data) {
 			paintChrome();
 			body.replaceChildren();
+			const switchRow = el("div", "btn-row");
+			switchRow.appendChild(pill(__("Pipeline"), "stock", () => showAll()));
+			body.appendChild(switchRow);
 			const summary = data.summary || {};
 			const currency = data.currency;
 			const company = selectedCompany();
@@ -2776,7 +3151,7 @@
 			delete frappe.route_options.company;
 			delete frappe.route_options.view;
 		}
-		if (!selectedDistributor()) loadAll();
+		if (!selectedDistributor()) loadPipeline();
 	}
 
 	frappe.pages["distributor-360"].on_page_load = function (wrapper) {

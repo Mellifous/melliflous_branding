@@ -58,7 +58,10 @@ CARDS = (
 			"Distributor Benefit",
 		),
 		"paths": ("/desk/distributor-360",),
-		"methods": ("melliflous_branding.distributor_records.",),
+		"methods": (
+			"melliflous_branding.distributor_records.",
+			"melliflous_branding.pipeline_records.",
+		),
 	},
 	{
 		"key": "vans",
