@@ -402,6 +402,17 @@ body .msg-box.no-result {
 }
 .melliflous-shortcut.tone-maroon { background: linear-gradient(145deg, #be123c, #4c0519); }
 .melliflous-shortcut.tone-van { background: linear-gradient(145deg, #334155, #0f172a); }
+.melliflous-shortcut.tone-attendance { background: linear-gradient(145deg, #0f766e, #134e4a); }
+.melliflous-shortcut-badge {
+	display: inline-block;
+	min-height: 22px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.22);
+	font-size: 12px;
+	font-weight: 700;
+}
+.melliflous-invoicing-hidden { display: none !important; }
 
 .melliflous-shortcut.tone-amber .melliflous-shortcut-icon {
 	background: rgba(28, 25, 23, 0.1);

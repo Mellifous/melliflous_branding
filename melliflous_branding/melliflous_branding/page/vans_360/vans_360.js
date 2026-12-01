@@ -21,7 +21,9 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 	root.innerHTML =
 		'<div class="vans-actions">' +
 		'<button type="button" class="vans-btn vans-btn-solid" data-act="report">+ Daily Report</button>' +
-		'<button type="button" class="vans-btn vans-btn-solid" data-act="invoice">New Invoice</button>' +
+		(window.melliflousInvoicingToolsOn && window.melliflousInvoicingToolsOn()
+			? '<button type="button" class="vans-btn vans-btn-solid" data-act="invoice">New Invoice</button>'
+			: "") +
 		'<button type="button" class="vans-btn vans-btn-solid" data-act="receive">Receive payment</button>' +
 		'<button type="button" class="vans-btn vans-btn-solid" data-act="cash">+ Cash Transfer</button>' +
 		'<button type="button" class="vans-btn" data-act="excel">Excel</button>' +
@@ -213,6 +215,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 	}
 
 	function openVanInvoice(van) {
+		if (!(window.melliflousInvoicingToolsOn && window.melliflousInvoicingToolsOn())) return;
 		frappe.route_options = { company: state.company || "", van: van || "", posting_date: vanDay() };
 		frappe.set_route("bulk-invoice");
 	}

@@ -328,6 +328,28 @@ def team_today(company=None) -> dict:
 
 
 @frappe.whitelist()
+def attendance_badge() -> dict:
+	"""Checked-in today and weak punches waiting. Empty when the person cannot see the team."""
+	if not _sees():
+		return {}
+	day = frappe.utils.today()
+	start, end = f"{day} 00:00:00", f"{day} 23:59:59"
+	checked = 0
+	if frappe.db.table_exists("Employee Checkin"):
+		checked = frappe.db.sql(
+			"""select count(distinct employee) from `tabEmployee Checkin`
+			where log_type = 'IN' and time between %s and %s""",
+			(start, end),
+		)[0][0]
+	pending = 0
+	if frappe.db.table_exists("Checkin Request"):
+		pending = frappe.db.sql(
+			"select count(*) from `tabCheckin Request` where status = 'Pending Approval'"
+		)[0][0]
+	return {"checked_in": int(checked or 0), "pending": int(pending or 0)}
+
+
+@frappe.whitelist()
 def approve_pin(name) -> dict:
 	_require_team()
 	if not name or not frappe.db.exists("Place Pin", name):

@@ -14,7 +14,9 @@ from melliflous_branding.desk import (
 	filter_dock,
 	filter_sidebars,
 	plan_workspace_visibility,
+	drop_invoicing_items,
 	shortcut_kept,
+	without_invoicing,
 )
 from melliflous_branding.invoices import (
 	ITEM_TAX_5,
@@ -185,6 +187,15 @@ class TestSimpleDesk(unittest.TestCase):
 
 	def test_shortcut_trim_keeps_the_named_lists(self):
 		self.assertTrue(shortcut_kept("Selling", "Bulk Invoice"))
+		self.assertEqual(without_invoicing(["Bulk Invoice", "Vans 360", "New Invoice"]), ["Vans 360", "New Invoice"])
+		hidden_links = drop_invoicing_items(
+			[
+				{"label": "Bulk Invoice", "link_to": "bulk-invoice"},
+				{"label": "Vans 360", "link_to": "vans-360"},
+				{"label": "Quick Invoice", "link_to": "quick-invoice"},
+			]
+		)
+		self.assertEqual([row["label"] for row in hidden_links], ["Vans 360"])
 		self.assertFalse(shortcut_kept("Selling", "Quick Invoice"))
 		self.assertTrue(shortcut_kept("Selling", "Distributor 360"))
 		self.assertFalse(shortcut_kept("Selling", "Sales Partner"))
@@ -309,6 +320,10 @@ class TestDeskFiles(unittest.TestCase):
 		self.assertIn("Good morning", script)
 		self.assertIn("New Invoice", script)
 		self.assertIn("/desk/bulk-invoice", script)
+		self.assertIn('{ label: "Attendance", tone: "tone-attendance", href: "/desk/team", badge: true }', script)
+		self.assertLess(script.index('{ label: "Vans 360"'), script.index('{ label: "Attendance"'))
+		self.assertIn("show_bulk_and_quick_invoice", script)
+		self.assertIn("min-height: 96px", (PACKAGE / "public/css/desk_theme.css").read_text())
 		self.assertNotIn("/desk/quick-invoice", script)
 		self.assertIn("melliflousClamped", script)
 		self.assertIn(".awesomplete > ul", css)

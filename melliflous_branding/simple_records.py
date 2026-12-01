@@ -20,11 +20,13 @@ from melliflous_branding.desk import (
 	HIDDEN_WORKSPACES,
 	HR_EXTRAS,
 	LOWER_WORKSPACES,
+	drop_invoicing_items,
 	filter_app_rows,
 	filter_desktop_icons,
 	filter_dock,
 	filter_sidebars,
 	plan_workspace_visibility,
+	without_invoicing,
 )
 
 SHOW_ALL_KEY = "melliflous_show_all"
@@ -54,6 +56,24 @@ def simple_mode_enabled() -> bool:
 	return bool(int(value)) if str(value).isdigit() else bool(value)
 
 
+def show_bulk_and_quick() -> bool:
+	"""Off unless Melliflous Settings ticks Show Bulk Invoice and Quick Invoice.
+
+	A missing table or a blank value stays hidden. Nothing is deleted.
+	"""
+	try:
+		if not frappe.db.exists("DocType", SETTINGS):
+			return False
+		if not frappe.db.table_exists(f"tab{SETTINGS}"):
+			return False
+		value = frappe.db.get_single_value(SETTINGS, "show_bulk_and_quick_invoice")
+	except Exception:
+		return False
+	if value in (None, ""):
+		return False
+	return bool(int(value)) if str(value).isdigit() else bool(value)
+
+
 def user_wants_everything(user) -> bool:
 	try:
 		return str(frappe.defaults.get_user_default(SHOW_ALL_KEY, user) or "") == "1"
@@ -80,8 +100,10 @@ def apply_simple_boot(bootinfo) -> None:
 		"hidden": list(HIDDEN_WORKSPACES),
 		"lower": list(LOWER_WORKSPACES),
 		"hr_extras": list(HR_EXTRAS),
-		"shortcuts": {key: list(names) for key, names in ESSENTIAL_SHORTCUTS.items()},
+		"shortcuts": _desk_shortcuts(show_bulk_and_quick()),
+		"show_bulk_and_quick_invoice": show_bulk_and_quick(),
 	}
+	_hide_invoicing_links(bootinfo)
 	if not active:
 		return
 	try:
@@ -112,6 +134,31 @@ def set_show_all(show_all: str | int = 0) -> dict:
 	frappe.defaults.set_user_default(SHOW_ALL_KEY, "1" if enabled else "0", user)
 	_clear_boot_cache(user)
 	return {"show_all": enabled, "simple_mode": simple_mode_enabled()}
+
+
+def _desk_shortcuts(show: bool) -> dict:
+	table = {}
+	for key, names in ESSENTIAL_SHORTCUTS.items():
+		table[key] = list(names) if show else without_invoicing(names)
+	return table
+
+
+def _hide_invoicing_links(bootinfo) -> None:
+	"""Take Bulk Invoice and Quick Invoice off the sidebar payload. The saved rows stay."""
+	if show_bulk_and_quick():
+		return
+	current = getattr(bootinfo, "module_sidebars", None)
+	if not isinstance(current, dict):
+		return
+	cleaned = {}
+	for key, sidebar in current.items():
+		if not isinstance(sidebar, dict):
+			cleaned[key] = sidebar
+			continue
+		copy = dict(sidebar)
+		copy["items"] = drop_invoicing_items(copy.get("items") or [])
+		cleaned[key] = copy
+	bootinfo.module_sidebars = cleaned
 
 
 def sync_simple_desk() -> None:

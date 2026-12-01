@@ -120,6 +120,35 @@ def name_is_lower(value) -> bool:
 	return bool(text) and text in LOWER_NAMES
 
 
+INVOICING_LABELS = frozenset({"bulk invoice", "quick invoice"})
+INVOICING_LINKS = frozenset({"bulk-invoice", "quick-invoice"})
+
+
+def without_invoicing(names) -> list:
+	"""Drop Bulk Invoice and Quick Invoice. Other shortcuts, including New Invoice, stay."""
+	kept = []
+	for name in names or []:
+		if fold(name) in INVOICING_LABELS:
+			continue
+		kept.append(name)
+	return kept
+
+
+def drop_invoicing_items(items) -> list:
+	"""Hide links to the two invoice tools. The items stay in the saved sidebar."""
+	kept = []
+	for item in items or []:
+		if not isinstance(item, dict):
+			kept.append(item)
+			continue
+		label = fold(item.get("label") or item.get("title"))
+		link = fold(item.get("link_to") or item.get("url") or "")
+		if label in INVOICING_LABELS or link in INVOICING_LINKS:
+			continue
+		kept.append(item)
+	return kept
+
+
 def shortcut_kept(workspace, label) -> bool:
 	"""True when this shortcut stays visible, or when the workspace is not trimmed."""
 	allow = None
