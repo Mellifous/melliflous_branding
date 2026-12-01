@@ -35,6 +35,7 @@ from melliflous_branding.vans import (
 	place_vans_360_app,
 	plain_row,
 	assemble_dashboard,
+	report_action_allowed,
 	report_figures,
 	report_name,
 	report_table,
@@ -266,6 +267,10 @@ def has_van_permission(doc, ptype, user) -> bool:
 
 	email = frappe.db.get_value("User", user, "email") if user else ""
 	roles = frappe.get_roles(user) if user else []
+	access = van_access(user, email, roles)
+	doctype = doc.get("doctype") if doc is not None and not isinstance(doc, str) and hasattr(doc, "get") else ""
+	if doctype == "Van Daily Report":
+		return _report_permission(doc, ptype, user, email, access)
 	if ptype == "delete" and not may_delete(user, email, roles):
 		return False
 	if ptype in {"write", "create", "submit"} and not may_edit(user, email, roles):
@@ -276,12 +281,65 @@ def has_van_permission(doc, ptype, user) -> bool:
 				return named_allowed(candidate, doc, user)
 		return False
 	if not doc:
-		return van_access(user, email, roles) != "none"
+		return access != "none"
 	if not doc_company_allowed(doc, user, "company"):
 		return False
 	division = doc.get("division") if isinstance(doc, dict) else getattr(doc, "division", "")
 	company = doc.get("company") if isinstance(doc, dict) else getattr(doc, "company", "")
 	return sees_division(user, email, roles, division, company)
+
+
+def _report_permission(doc, ptype, user, email, access) -> bool:
+	"""Create is allowed for a sales user. Company comes from the van when the form has not copied it yet."""
+	from melliflous_branding.company_records import viewer
+
+	if not doc:
+		return access != "none"
+	company = doc.get("company") if hasattr(doc, "get") else ""
+	van_name = doc.get("van") if hasattr(doc, "get") else ""
+	van = None
+	if van_name and frappe.db.exists("Van", van_name):
+		van = frappe.db.get_value("Van", van_name, ["company", "dedicated_sr", "sales_officer"], as_dict=True)
+	if not company and van:
+		company = van.company or ""
+	view = viewer(user)
+	people = []
+	for field in ("worked_by", "sales_officer"):
+		value = doc.get(field) if hasattr(doc, "get") else ""
+		if value:
+			people.append(value)
+	if van:
+		people.extend([van.dedicated_sr, van.sales_officer])
+	owner = doc.get("owner") if hasattr(doc, "get") else ""
+	return report_action_allowed(
+		access,
+		ptype,
+		company,
+		view["companies"],
+		view["all"],
+		owner,
+		_user_aliases(user, email),
+		people,
+	)
+
+
+def _user_aliases(user, email) -> list:
+	names = [user, email]
+	if user and frappe.db.exists("User", user):
+		full = frappe.db.get_value("User", user, "full_name")
+		if full:
+			names.append(full)
+	if user and frappe.db.table_exists("Employee"):
+		row = frappe.db.get_value("Employee", {"user_id": user}, ["name", "employee_name"], as_dict=True)
+		if row:
+			names.extend([row.name, row.employee_name])
+	if user and frappe.db.table_exists("Sales Person") and frappe.db.has_column("Sales Person", "employee"):
+		employee = frappe.db.get_value("Employee", {"user_id": user}, "name") if frappe.db.table_exists("Employee") else None
+		if employee:
+			sales = frappe.db.get_value("Sales Person", {"employee": employee}, ["name", "sales_person_name"], as_dict=True)
+			if sales:
+				names.extend([sales.name, sales.sales_person_name])
+	return names
 
 
 def van_permission_query(user) -> str:
@@ -310,6 +368,56 @@ def _division_query(user, doctype) -> str:
 	else:
 		base = ""
 	return merge_conditions(base, doctype_condition(user, doctype))
+
+
+FILING_ROLES = ("Sales User", "Sales Manager", "Van Editor", "Van Manager", "System Manager")
+
+
+def ensure_van_report_create() -> None:
+	"""Turn create back on for Sales User, and give that role to Anu Kumari if she lacks one.
+
+	The DocType JSON already grants Sales User create. A site permission row can
+	still be off. Her login is not stored in this app, so the match is her name.
+	"""
+	if frappe.db.table_exists("DocPerm"):
+		_permit_sales_user("DocPerm")
+	if frappe.db.table_exists("Custom DocPerm"):
+		_permit_sales_user("Custom DocPerm")
+	if not frappe.db.table_exists("User") or not frappe.db.exists("Role", "Sales User"):
+		return
+	for row in _anu_kumari_users():
+		roles = set(frappe.get_roles(row.name) or [])
+		if roles.intersection(FILING_ROLES):
+			continue
+		frappe.get_doc("User", row.name).add_roles("Sales User")
+
+
+def _permit_sales_user(doctype) -> None:
+	rows = frappe.get_all(
+		doctype,
+		filters={"parent": "Van Daily Report", "role": "Sales User", "permlevel": 0},
+		pluck="name",
+	)
+	for name in rows:
+		frappe.db.set_value(
+			doctype,
+			name,
+			{"read": 1, "write": 1, "create": 1, "submit": 1},
+			update_modified=False,
+		)
+
+
+def _anu_kumari_users() -> list:
+	rows = frappe.db.sql(
+		"select name, email, full_name from `tabUser` where enabled = 1",
+		as_dict=True,
+	)
+	found = []
+	for row in rows or []:
+		blob = f"{row.full_name or ''} {row.name or ''} {row.email or ''}".casefold()
+		if "anu" in blob and "kumari" in blob:
+			found.append(row)
+	return found
 
 
 def place_vans_boot(app_data, user) -> list:

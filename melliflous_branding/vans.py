@@ -120,6 +120,40 @@ def may_edit(user, email, roles) -> bool:
 	return van_access(user, email, roles) in {"delete", "edit"}
 
 
+def _same_person(aliases, *names) -> bool:
+	keys = {clean(value).casefold() for value in aliases or [] if clean(value)}
+	if not keys:
+		return False
+	for name in names:
+		if clean(name).casefold() in keys:
+			return True
+	return False
+
+
+def report_action_allowed(access, ptype, company, companies, sees_all, owner="", aliases=(), people=()) -> bool:
+	"""A sales user may file a van day. They may not change someone else's.
+
+	Editors and administrators are unchanged. Create is allowed for a read-level
+	sales or van role because the DocType already grants it. Write and submit
+	stay limited to a report they own, worked, or supervise as the SO.
+	"""
+	from melliflous_branding.companies import company_allowed
+
+	if access == "none":
+		return False
+	if ptype == "delete":
+		return access == "delete"
+	if company and not company_allowed(company, companies, sees_all):
+		return False
+	if access in {"edit", "delete"}:
+		return True
+	if ptype == "create":
+		return True
+	if ptype in {"write", "submit"}:
+		return _same_person(aliases, owner, *(people or ()))
+	return access == "read"
+
+
 def sees_division(user, email, roles, division, company) -> bool:
 	"""Anyone who can open vans may see the division. Company permissions do the rest."""
 	return van_access(user, email, roles) != "none"

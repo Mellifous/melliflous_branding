@@ -32,3 +32,4 @@ melliflous_branding.patches.v0_20.ensure_bulk_invoice
 melliflous_branding.patches.v0_21.ensure_company_scope
 melliflous_branding.patches.v0_22.ensure_van_owner
 melliflous_branding.patches.v0_23.ensure_team
+melliflous_branding.patches.v0_24.ensure_van_report_create
