@@ -16,6 +16,7 @@ TEAM_ROLE = "Team Manager"
 RADIUS_M = 50
 ACCURACY_M = 40
 PHOTO_LIMIT = 5_000_000
+MATCH_MAX = 0.6
 FIELD_KINDS = frozenset({"Field sales", "Van"})
 SITE_KINDS = frozenset({"Office", "Production"})
 STAFF_KINDS = ("Field sales", "Office", "Production", "Van")
@@ -126,16 +127,57 @@ def _no(message) -> dict:
 	return {"ok": False, "message": message}
 
 
-def decide_checkin(staff_kind, log_type, lat, lng, accuracy, site, place, open_in, photo) -> dict:
+def face_verdict(has_reference, score) -> dict:
+	"""Match status from the browser distance. Lower distance is a closer face.
+
+	face-api.js treats a Euclidean distance at or under 0.6 as the same person.
+	No reference photo cannot match, so the punch waits for a person to decide.
+	"""
+	if not has_reference:
+		return {"status": "No reference photo", "score": None}
+	try:
+		distance = float(score)
+	except (TypeError, ValueError):
+		return {"status": "Not matched", "score": None}
+	if distance < 0 or distance > 2:
+		return {"status": "Not matched", "score": None}
+	distance = round(distance, 3)
+	if distance <= MATCH_MAX:
+		return {"status": "Matched", "score": distance}
+	return {"status": "Not matched", "score": distance}
+
+
+def decide_checkin(
+	staff_kind,
+	log_type,
+	lat,
+	lng,
+	accuracy,
+	site,
+	place,
+	open_in,
+	photo,
+	assessment=None,
+	face_status="Matched",
+	face_score=None,
+) -> dict:
 	"""A sharp fix inside 50 m counts at once. A weak fix waits for approval.
 
 	Accuracy never widens the radius. A sharp fix outside 50 m is refused.
 	A fix worse than 40 m is saved as Pending Approval, with its photo, place,
 	and distance, and does not count until AJ or a Team Manager approves it.
+	A photo that is not the employee's picture, or an employee with no picture,
+	waits the same way. A blurry, dark, bright, or faceless photo is refused.
 	"""
 	failed = photo_error(photo)
 	if failed:
 		return _no(failed)
+	if assessment is None:
+		from melliflous_branding.photo_check import assess_photo
+
+		assessment = assess_photo(photo)
+	if not assessment.get("ok"):
+		return _no(assessment.get("error") or "Take it again.")
 	acc = _coord(accuracy)
 	if acc is None or acc < 0:
 		return _no("Turn on location and try again.")
@@ -170,12 +212,25 @@ def decide_checkin(staff_kind, log_type, lat, lng, accuracy, site, place, open_i
 	weak = acc > ACCURACY_M
 	if not weak and distance > RADIUS_M:
 		return _no(f"You are {math.ceil(distance)} m away. Check in only works within 50 m.")
+	reasons = []
+	if weak:
+		reasons.append("Weak GPS")
+	if face_status == "Not matched":
+		reasons.append("Face not matched")
+	elif face_status == "No reference photo":
+		reasons.append("No reference photo")
+	elif face_status != "Matched":
+		return _no("Take a live photo. A saved picture is not accepted.")
 	return {
 		"ok": True,
 		"distance": round(distance, 1),
 		"place": label,
 		"log_type": action,
-		"status": "Pending Approval" if weak else "Approved",
+		"status": "Pending Approval" if reasons else "Approved",
+		"hold_reason": ". ".join(reasons),
+		"face_match_status": face_status,
+		"face_match_score": face_score,
+		"photo_quality_ok": True,
 		"accuracy": acc,
 		"latitude": here_lat,
 		"longitude": here_lng,
@@ -401,6 +456,7 @@ def team_board(employees, tasks, van_reports, punches, todos, day) -> list:
 				"check_out": _clock(outs[-1].get("time")) if outs else "",
 				"place": clean(latest.get("place")),
 				"photo": clean(latest.get("photo")),
+				"needs_photo": not clean(employee.get("image")),
 				"open_tasks": open_tasks,
 				"overdue_tasks": overdue,
 				"person": clean(employee.get("user_id") or employee.get("employee_name") or employee.get("name")),

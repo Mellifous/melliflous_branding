@@ -82,23 +82,31 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 					'<span class="team-meta">' + esc(row.check_in || "—") + " – " + esc(row.check_out || "—") + "</span>" +
 					'<span class="team-meta">' + esc(__("Tasks")) + " " + esc(String(row.open_tasks || 0)) +
 					(row.overdue_tasks ? " · " + esc(__("Overdue")) + " " + esc(String(row.overdue_tasks)) : "") +
-					"</span></button>" + detail + "</article>"
+					"</span>" +
+					(row.needs_photo ? '<span class="team-warn">' + esc(__("Upload employee photo")) + "</span>" : "") +
+					"</button>" + detail + "</article>"
 				);
 			})
 			.join("");
 		const waiting = (state.waiting || [])
 			.map((row) => {
-				const photo = row.photo ? '<img alt="" src="' + esc(row.photo) + '">' : "";
+				const live = row.photo ? '<img alt="' + esc(__("Live photo")) + '" src="' + esc(row.photo) + '">' : "";
+				const reference = row.reference_photo
+					? '<img alt="' + esc(__("Employee photo")) + '" src="' + esc(row.reference_photo) + '">'
+					: '<span class="team-warn">' + esc(__("Upload employee photo")) + "</span>";
 				const map = row.latitude != null && row.longitude != null
 					? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(row.latitude + "," + row.longitude) + '" target="_blank" rel="noopener">' +
 						esc(__("Map")) + "</a>"
 					: "";
+				const score = row.face_match_score == null ? "" : " · " + esc(String(row.face_match_score));
 				return (
 					'<li><strong>' + esc(row.employee_name || row.employee) + "</strong> " +
 					esc(row.log_type || "") + " · " + esc(row.place || "") +
+					"<span>" + esc(row.hold_reason || __("Waiting for approval")) + "</span>" +
+					"<span>" + esc(row.face_match_status || "") + score + "</span>" +
 					"<span>" + esc(__("Distance")) + " " + esc(String(row.distance == null ? "—" : row.distance)) + " m</span>" +
 					"<span>" + esc(__("Accuracy")) + " " + esc(String(row.accuracy == null ? "—" : row.accuracy)) + " m</span>" +
-					photo + map +
+					'<span class="team-pair">' + live + reference + "</span>" + map +
 					'<button type="button" data-punch="approve" data-name="' + esc(row.name) + '">' + esc(__("Approve")) + "</button>" +
 					'<button type="button" data-punch="reject" data-name="' + esc(row.name) + '">' + esc(__("Reject")) + "</button></li>"
 				);
@@ -124,7 +132,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 			"<p class=\"team-count\">" + esc(state.day || "") + " · " + filed + "/" + state.rows.length + " " + esc(__("reports in")) + "</p>" +
 			(counts ? "<p class=\"team-counts\">" + esc(__("Active")) + ": " + counts + "</p>" : "") +
 			'<div class="team-list">' + (people || "<p class=\"team-empty\">" + esc(empty) + "</p>") + "</div>" +
-			(waiting ? "<h2>" + esc(__("Weak GPS")) + "</h2><ul class=\"team-pins team-waiting\">" + waiting + "</ul>" : "") +
+			(waiting ? "<h2>" + esc(__("Waiting for approval")) + "</h2><ul class=\"team-pins team-waiting\">" + waiting + "</ul>" : "") +
 			(pins ? "<h2>" + esc(__("Pins waiting")) + "</h2><ul class=\"team-pins\">" + pins + "</ul>" : "");
 		const companyPick = board.querySelector(".team-company");
 		if (companyPick) companyPick.value = state.company || "";
@@ -170,7 +178,9 @@ function ensureTeamStyle() {
 .team-flag.is-out { color: #b45309; }
 .team-flag.is-in { color: #15803d; }
 .team-detail { padding: 8px 12px 16px; }
-.team-detail img, .team-waiting img { max-width: 160px; border-radius: 8px; }
+.team-detail img, .team-waiting img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; }
+.team-pair { display: flex; gap: 8px; align-items: center; }
+.team-warn { color: #b45309; font-weight: 700; }
 .team-pins { list-style: none; padding: 0; margin: 0; }
 .team-pins li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; }
 .team-person:active, .team-pins button:active, .team-link:active { background: #f5f5f4; }
