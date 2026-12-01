@@ -50,6 +50,14 @@ def after_migrate():
 	ensure_activity_link()
 	ensure_bulk_invoice_link()
 	try:
+		from melliflous_branding.card_access_records import ensure_card_access
+
+		ensure_card_access()
+	except Exception:
+		import frappe
+
+		frappe.logger("melliflous_branding").exception("Could not seed card access")
+	try:
 		from melliflous_branding.quick_actions_workspace import remove_quick_actions_workspace
 
 		remove_quick_actions_workspace()

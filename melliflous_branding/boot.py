@@ -69,6 +69,13 @@ def boot_session(bootinfo):
 		hide_company_access_link(bootinfo, getattr(frappe.session, "user", None))
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not hide Company Access")
+	try:
+		from melliflous_branding.card_access_records import boot_access
+
+		bootinfo.melliflous_access = boot_access(getattr(frappe.session, "user", None))
+	except Exception:
+		frappe.logger("melliflous_branding").exception("Could not build card access")
+		bootinfo.melliflous_access = {"owner": True, "tier": "Owner", "cards": {}}
 
 
 def branding_boot() -> dict:

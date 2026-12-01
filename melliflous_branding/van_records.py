@@ -429,7 +429,16 @@ def place_vans_boot(app_data, user) -> list:
 			roles = frappe.get_roles(user)
 		except Exception:
 			roles = []
-	return place_vans_360_app(app_data, user, email, roles)
+	rows = place_vans_360_app(app_data, user, email, roles)
+	try:
+		from melliflous_branding.card_access_records import boot_access
+
+		access = boot_access(user)
+		if not access.get("owner") and "vans" not in (access.get("cards") or {}):
+			rows = [row for row in rows if not (isinstance(row, dict) and row.get("app_name") == "vans_360")]
+	except Exception:
+		pass
+	return rows
 
 
 @frappe.whitelist()

@@ -27,7 +27,7 @@ add_to_apps_screen = [
 # The query is bumped when the desk theme changes. The theme is also injected
 # from desk_theme.js, because a cached app_include_css file has shipped stale
 # rules after a deploy. No bench build is required.
-DESK_ASSET_VERSION = "20261201d"
+DESK_ASSET_VERSION = "20261201e"
 app_include_css = [
 	f"/assets/melliflous_branding/css/melliflous_branding.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/desk_theme.css?v={DESK_ASSET_VERSION}",
@@ -53,6 +53,7 @@ boot_session = ["melliflous_branding.boot.boot_session"]
 # iOS reads apple-touch-icon from the document HTML. Desk has no head-include
 # hook, so the tags are inserted into the /desk response here.
 after_request = ["melliflous_branding.boot.inject_pwa_head"]
+before_request = ["melliflous_branding.card_access_records.guard_request"]
 
 # Home/Team Files is created on install and again on every migrate if it is
 # missing. The same migrate gives Raven User to enabled desk users when that
@@ -194,42 +195,44 @@ scheduler_events = {
 
 permission_query_conditions = {
 	"Customer": "melliflous_branding.company_records.customer_permission_query",
-	"Sales Invoice": "melliflous_branding.company_records.sales_invoice_permission_query",
-	"Sales Order": "melliflous_branding.company_records.sales_order_permission_query",
-	"Quotation": "melliflous_branding.company_records.quotation_permission_query",
-	"Payment Entry": "melliflous_branding.company_records.payment_entry_permission_query",
+	"Sales Invoice": "melliflous_branding.card_access_records.invoice_permission_query",
+	"Sales Order": "melliflous_branding.card_access_records.sales_order_permission_query",
+	"Quotation": "melliflous_branding.card_access_records.quotation_permission_query",
+	"Payment Entry": "melliflous_branding.card_access_records.payment_permission_query",
 	"Customer Primary Target": "melliflous_branding.target_records.get_permission_query_conditions",
-	"Distributor Profile": "melliflous_branding.distributor_records.profile_permission_query",
-	"Distributor Visit": "melliflous_branding.distributor_records.visit_permission_query",
-	"Distributor Stock Statement": "melliflous_branding.distributor_records.statement_permission_query",
-	"Distributor Complaint": "melliflous_branding.distributor_records.complaint_permission_query",
-	"Distributor Benefit": "melliflous_branding.distributor_records.benefit_permission_query",
-	"Van": "melliflous_branding.van_records.van_permission_query",
-	"Van Daily Report": "melliflous_branding.van_records.report_permission_query",
-	"Cash Transfer": "melliflous_branding.van_records.cash_permission_query",
-	"Van Beat": "melliflous_branding.van_records.beat_permission_query",
-	"Daily Task Report": "melliflous_branding.team_records.task_permission_query",
-	"Place Pin": "melliflous_branding.team_records.pin_permission_query",
-	"Checkin Request": "melliflous_branding.team_records.checkin_permission_query",
+	"Distributor Profile": "melliflous_branding.card_access_records.distributor_profile_query",
+	"Distributor Visit": "melliflous_branding.card_access_records.distributor_visit_query",
+	"Distributor Stock Statement": "melliflous_branding.card_access_records.distributor_statement_query",
+	"Distributor Complaint": "melliflous_branding.card_access_records.distributor_complaint_query",
+	"Distributor Benefit": "melliflous_branding.card_access_records.distributor_benefit_query",
+	"Van": "melliflous_branding.card_access_records.van_card_query",
+	"Van Daily Report": "melliflous_branding.card_access_records.van_report_card_query",
+	"Cash Transfer": "melliflous_branding.card_access_records.cash_card_query",
+	"Van Beat": "melliflous_branding.card_access_records.beat_card_query",
+	"Daily Task Report": "melliflous_branding.card_access_records.task_card_query",
+	"Place Pin": "melliflous_branding.card_access_records.pin_card_query",
+	"Checkin Request": "melliflous_branding.card_access_records.checkin_card_query",
 }
 
 has_permission = {
 	"Customer": "melliflous_branding.company_records.has_customer_permission",
-	"Sales Invoice": "melliflous_branding.company_records.has_linked_company_permission",
-	"Sales Order": "melliflous_branding.company_records.has_linked_company_permission",
-	"Quotation": "melliflous_branding.company_records.has_linked_company_permission",
-	"Payment Entry": "melliflous_branding.company_records.has_linked_company_permission",
+	"Sales Invoice": "melliflous_branding.card_access_records.has_invoice_permission",
+	"Sales Order": "melliflous_branding.card_access_records.has_sales_order_permission",
+	"Quotation": "melliflous_branding.card_access_records.has_quotation_permission",
+	"Payment Entry": "melliflous_branding.card_access_records.has_payment_permission",
 	"Customer Primary Target": "melliflous_branding.target_records.has_target_permission",
-	"Distributor Profile": "melliflous_branding.distributor_records.has_profile_permission",
-	"Distributor Visit": "melliflous_branding.distributor_records.has_visit_permission",
-	"Distributor Stock Statement": "melliflous_branding.distributor_records.has_statement_permission",
-	"Distributor Complaint": "melliflous_branding.distributor_records.has_complaint_permission",
-	"Distributor Benefit": "melliflous_branding.distributor_records.has_benefit_permission",
-	"Van": "melliflous_branding.van_records.has_van_permission",
-	"Van Daily Report": "melliflous_branding.van_records.has_van_permission",
-	"Cash Transfer": "melliflous_branding.van_records.has_van_permission",
-	"Van Beat": "melliflous_branding.van_records.has_van_permission",
-	"Daily Task Report": "melliflous_branding.team_records.has_task_permission",
-	"Place Pin": "melliflous_branding.team_records.has_pin_permission",
-	"Checkin Request": "melliflous_branding.team_records.has_checkin_permission",
+	"Distributor Profile": "melliflous_branding.card_access_records.has_distributor_profile_permission",
+	"Distributor Visit": "melliflous_branding.card_access_records.has_distributor_visit_permission",
+	"Distributor Stock Statement": "melliflous_branding.card_access_records.has_distributor_statement_permission",
+	"Distributor Complaint": "melliflous_branding.card_access_records.has_distributor_complaint_permission",
+	"Distributor Benefit": "melliflous_branding.card_access_records.has_distributor_benefit_permission",
+	"Van": "melliflous_branding.card_access_records.has_van_card_permission",
+	"Van Daily Report": "melliflous_branding.card_access_records.has_van_card_permission",
+	"Cash Transfer": "melliflous_branding.card_access_records.has_van_card_permission",
+	"Van Beat": "melliflous_branding.card_access_records.has_van_card_permission",
+	"Daily Task Report": "melliflous_branding.card_access_records.has_task_card_permission",
+	"Place Pin": "melliflous_branding.card_access_records.has_pin_card_permission",
+	"Checkin Request": "melliflous_branding.card_access_records.has_checkin_card_permission",
+	"Employee Checkin": "melliflous_branding.card_access_records.has_checkin_doctype_permission",
+	"Work Location": "melliflous_branding.card_access_records.has_work_location_permission",
 }
