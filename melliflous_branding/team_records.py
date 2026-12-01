@@ -19,6 +19,7 @@ from melliflous_branding.daily import (
 	TEAM_ROLE,
 	clean,
 	decide_checkin,
+	face_verdict,
 	missing_notice,
 	pin_block,
 	prepare_daily,
@@ -66,7 +67,7 @@ def _employee_row(name) -> dict:
 		return {}
 	fields = ["name", "employee_name", "user_id", "status"]
 	meta = frappe.get_meta("Employee")
-	for extra in ("custom_staff_kind", "custom_work_location", "custom_sales_person"):
+	for extra in ("custom_staff_kind", "custom_work_location", "custom_sales_person", "image"):
 		if meta.has_field(extra):
 			fields.append(extra)
 	row = frappe.db.get_value("Employee", name, fields, as_dict=True) or {}
@@ -83,6 +84,7 @@ def _plain_employee(row) -> dict:
 		"staff_kind": row.get("custom_staff_kind") or "",
 		"work_location": row.get("custom_work_location") or "",
 		"sales_person": row.get("custom_sales_person") or "",
+		"image": row.get("image") or "",
 	}
 
 
@@ -265,6 +267,7 @@ def my_attendance() -> dict:
 		"punches": punches,
 		"places": places,
 		"pending": _open_request(employee.get("name")) if employee else None,
+		"reference_photo": employee.get("image") or "",
 	}
 
 
@@ -384,7 +387,7 @@ def propose_place(place_name, latitude, longitude, accuracy, customer=None) -> d
 
 
 @frappe.whitelist()
-def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None) -> dict:
+def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None, face_match_score=None) -> dict:
 	user = _user()
 	employee = _employee_row(_employee_of(user))
 	if not employee:
@@ -397,6 +400,10 @@ def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None) -> dic
 	open_in = bool(punches) and (punches[-1].get("log_type") or "").upper() == "IN"
 	site = _site(employee.get("work_location"))
 	place = _place(place_pin)
+	from melliflous_branding.photo_check import assess_photo
+
+	assessment = assess_photo(photo)
+	verdict = face_verdict(bool(employee.get("image")), face_match_score)
 	decision = decide_checkin(
 		employee.get("staff_kind"),
 		log_type,
@@ -407,6 +414,9 @@ def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None) -> dic
 		place,
 		open_in,
 		photo,
+		assessment=assessment,
+		face_status=verdict["status"],
+		face_score=verdict["score"],
 	)
 	if not decision["ok"]:
 		frappe.throw(_(decision["message"]))
@@ -418,7 +428,15 @@ def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None) -> dic
 	url = _attach_photo(doc.doctype, doc.name, photo)
 	if url and frappe.get_meta("Employee Checkin").has_field("custom_photo"):
 		doc.db_set("custom_photo", url)
-	return {"name": doc.name, "log_type": doc.log_type, "place": decision["place"], "photo": url, "status": "Approved"}
+	return {
+		"name": doc.name,
+		"log_type": doc.log_type,
+		"place": decision["place"],
+		"photo": url,
+		"status": "Approved",
+		"face_match_status": decision.get("face_match_status") or "",
+		"face_match_score": decision.get("face_match_score"),
+	}
 
 
 def _insert_checkin(employee, decision, place, site, when):
@@ -442,9 +460,25 @@ def _insert_checkin(employee, decision, place, site, when):
 		payload["custom_place_pin"] = place.get("name")
 	if meta.has_field("custom_work_location") and site:
 		payload["custom_work_location"] = site.get("name")
+	if meta.has_field("photo_quality_ok"):
+		payload["photo_quality_ok"] = 1 if decision.get("photo_quality_ok") else 0
+	if meta.has_field("face_match_score") and decision.get("face_match_score") is not None:
+		payload["face_match_score"] = decision.get("face_match_score")
+	if meta.has_field("face_match_status"):
+		payload["face_match_status"] = decision.get("face_match_status") or ""
 	doc = frappe.get_doc(payload)
 	doc.insert(ignore_permissions=True)
 	return doc
+
+
+def _copy_face_fields(checkin, request) -> None:
+	meta = frappe.get_meta("Employee Checkin")
+	if meta.has_field("photo_quality_ok"):
+		checkin.db_set("photo_quality_ok", 1)
+	if meta.has_field("face_match_score") and request.face_match_score is not None:
+		checkin.db_set("face_match_score", request.face_match_score)
+	if meta.has_field("face_match_status"):
+		checkin.db_set("face_match_status", request.face_match_status or "")
 
 
 def _hold_punch(employee, decision, photo, place, site) -> dict:
@@ -461,7 +495,12 @@ def _hold_punch(employee, decision, photo, place, site) -> dict:
 		"distance": decision["distance"],
 		"place": decision["place"],
 		"status": "Pending Approval",
+		"face_match_status": decision.get("face_match_status") or "",
+		"hold_reason": decision.get("hold_reason") or "",
+		"reference_photo": employee.get("image") or "",
 	}
+	if decision.get("face_match_score") is not None:
+		payload["face_match_score"] = decision.get("face_match_score")
 	if place and place.get("name"):
 		payload["place_pin"] = place["name"]
 	if site and site.get("name"):
@@ -479,6 +518,8 @@ def _hold_punch(employee, decision, photo, place, site) -> dict:
 		"status": "Pending Approval",
 		"distance": decision["distance"],
 		"accuracy": decision["accuracy"],
+		"hold_reason": decision.get("hold_reason") or "",
+		"face_match_status": decision.get("face_match_status") or "",
 	}
 
 
@@ -501,7 +542,7 @@ def _pending_punches() -> list:
 	return frappe.get_all(
 		"Checkin Request",
 		filters={"status": "Pending Approval"},
-		fields=["name", "employee", "employee_name", "log_type", "place", "accuracy", "distance", "photo", "latitude", "longitude"],
+		fields=["name", "employee", "employee_name", "log_type", "place", "accuracy", "distance", "photo", "latitude", "longitude", "face_match_score", "face_match_status", "hold_reason", "reference_photo"],
 		order_by="creation asc",
 		limit=0,
 	)
@@ -553,6 +594,7 @@ def _decide_request(name, decision) -> dict:
 		url = _copy_photo(doc.doctype, doc.name, made.doctype, made.name)
 		if url and frappe.get_meta("Employee Checkin").has_field("custom_photo"):
 			made.db_set("custom_photo", url)
+		_copy_face_fields(made, doc)
 	doc.status = result["status"]
 	doc.approved_by = _user()
 	doc.approved_on = now_datetime()
@@ -678,6 +720,7 @@ def _read_employees() -> tuple[list, str]:
 		"custom_staff_kind",
 		"custom_work_location",
 		"custom_sales_person",
+		"image",
 	]
 	fields = [field for field in wanted if field in columns]
 	if "name" not in fields:
@@ -796,6 +839,16 @@ def _custom_fields() -> None:
 			{"fieldname": "custom_work_location", "label": "Work location", "fieldtype": "Link", "options": "Work Location", "insert_after": "custom_place", "read_only": 1},
 			{"fieldname": "custom_place_pin", "label": "Place pin", "fieldtype": "Link", "options": "Place Pin", "insert_after": "custom_work_location", "read_only": 1},
 			{"fieldname": "custom_photo", "label": "Photo", "fieldtype": "Attach Image", "insert_after": "custom_place_pin", "read_only": 1},
+			{"fieldname": "photo_quality_ok", "label": "Photo quality ok", "fieldtype": "Check", "insert_after": "custom_photo", "read_only": 1},
+			{"fieldname": "face_match_score", "label": "Face match distance", "fieldtype": "Float", "precision": "3", "insert_after": "photo_quality_ok", "read_only": 1},
+			{
+				"fieldname": "face_match_status",
+				"label": "Face match",
+				"fieldtype": "Select",
+				"options": "\nMatched\nNot matched\nNo reference photo",
+				"insert_after": "face_match_score",
+				"read_only": 1,
+			},
 		]
 	if fields:
 		create_custom_fields(fields, update=True)

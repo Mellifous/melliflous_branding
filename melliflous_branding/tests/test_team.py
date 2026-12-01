@@ -13,6 +13,7 @@ from melliflous_branding.daily import (
 	SEED_SITES,
 	TEAM_ROLE,
 	decide_checkin,
+	face_verdict,
 	request_block,
 	review_checkin,
 	waiting_block,
@@ -32,6 +33,7 @@ from melliflous_branding.daily import (
 PACKAGE = Path(__file__).resolve().parents[1]
 OFFICE = {"name": "Office", "location_name": "Office", "latitude": 26.1, "longitude": 85.4}
 PHOTO = "data:image/jpeg;base64," + ("a" * 40)
+PASSING = {"ok": True, "faces": 1, "sharpness": 800, "brightness": 120, "hot": 0}
 
 
 def near_office():
@@ -53,23 +55,23 @@ class TeamTests(unittest.TestCase):
 		self.assertAlmostEqual(haversine_m(26.1, 85.4, 26.1, 85.4), 0, places=3)
 		lat, lng = near_office()
 		self.assertLess(haversine_m(lat, lng, 26.1, 85.4), 50)
-		accepted = decide_checkin("Office", "IN", lat, lng, 12, OFFICE, None, False, PHOTO)
+		accepted = decide_checkin("Office", "IN", lat, lng, 12, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertTrue(accepted["ok"])
 		self.assertEqual(accepted["status"], "Approved")
-		far = decide_checkin("Office", "IN", 26.11, 85.4, 10, OFFICE, None, False, PHOTO)
+		far = decide_checkin("Office", "IN", 26.11, 85.4, 10, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertFalse(far["ok"])
 		self.assertIn("50 m", far["message"])
-		blurry = decide_checkin("Office", "IN", lat, lng, 40.1, OFFICE, None, False, PHOTO)
+		blurry = decide_checkin("Office", "IN", lat, lng, 40.1, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertTrue(blurry["ok"])
 		self.assertEqual(blurry["status"], "Pending Approval")
 		self.assertLess(blurry["distance"], 50)
-		far_and_weak = decide_checkin("Office", "IN", 26.11, 85.4, 80, OFFICE, None, False, PHOTO)
+		far_and_weak = decide_checkin("Office", "IN", 26.11, 85.4, 80, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertTrue(far_and_weak["ok"])
 		self.assertEqual(far_and_weak["status"], "Pending Approval")
 		self.assertGreater(far_and_weak["distance"], 50)
-		sharp = decide_checkin("Office", "IN", lat, lng, 40, OFFICE, None, False, PHOTO)
+		sharp = decide_checkin("Office", "IN", lat, lng, 40, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertEqual(sharp["status"], "Approved")
-		empty = decide_checkin("Office", "IN", lat, lng, 5, {"location_name": "Office"}, None, False, PHOTO)
+		empty = decide_checkin("Office", "IN", lat, lng, 5, {"location_name": "Office"}, None, False, PHOTO, assessment=PASSING)
 		self.assertIn("no pin", empty["message"])
 		self.assertIn("waiting", waiting_block({"name": "REQ-1"}))
 		self.assertEqual(waiting_block(None), "")
@@ -85,11 +87,11 @@ class TeamTests(unittest.TestCase):
 	def test_field_staff_need_an_approved_pin_and_cannot_approve_their_own(self):
 		place = {"name": "PIN-1", "place_name": "Market", "status": "Approved", "latitude": 26.1, "longitude": 85.4}
 		pending = dict(place, status="Pending")
-		refused = decide_checkin("Field sales", "IN", 26.1, 85.4, 8, None, pending, False, PHOTO)
+		refused = decide_checkin("Field sales", "IN", 26.1, 85.4, 8, None, pending, False, PHOTO, assessment=PASSING)
 		self.assertIn("approve", refused["message"])
-		ok = decide_checkin("Van", "IN", 26.1, 85.4, 8, None, place, False, PHOTO)
+		ok = decide_checkin("Van", "IN", 26.1, 85.4, 8, None, place, False, PHOTO, assessment=PASSING)
 		self.assertTrue(ok["ok"])
-		missing = decide_checkin("Field sales", "IN", 26.1, 85.4, 8, None, None, False, PHOTO)
+		missing = decide_checkin("Field sales", "IN", 26.1, 85.4, 8, None, None, False, PHOTO, assessment=PASSING)
 		self.assertIn("Choose", missing["message"])
 		proposal = propose_pin("Market", 26.1, 85.4, 10, False, "Approved")
 		self.assertFalse(proposal["ok"])
@@ -100,11 +102,11 @@ class TeamTests(unittest.TestCase):
 		self.assertIn("approved pin", pin_block("Pending", "Approved", False).lower())
 
 	def test_checkout_is_required_and_a_saved_picture_is_refused(self):
-		out = decide_checkin("Office", "OUT", *near_office(), 10, OFFICE, None, False, PHOTO)
+		out = decide_checkin("Office", "OUT", *near_office(), 10, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertIn("Check in before", out["message"])
-		again = decide_checkin("Office", "IN", *near_office(), 10, OFFICE, None, True, PHOTO)
+		again = decide_checkin("Office", "IN", *near_office(), 10, OFFICE, None, True, PHOTO, assessment=PASSING)
 		self.assertIn("Check out", again["message"])
-		done = decide_checkin("Office", "OUT", *near_office(), 10, OFFICE, None, True, PHOTO)
+		done = decide_checkin("Office", "OUT", *near_office(), 10, OFFICE, None, True, PHOTO, assessment=PASSING)
 		self.assertTrue(done["ok"])
 		self.assertIn("live photo", photo_error("hello"))
 		self.assertEqual(photo_error(PHOTO), "")
@@ -157,6 +159,7 @@ class TeamTests(unittest.TestCase):
 		self.assertEqual(by_name["E1"]["check_out"], "")
 		self.assertEqual(by_name["E1"]["open_tasks"], 2)
 		self.assertEqual(by_name["E1"]["overdue_tasks"], 1)
+		self.assertTrue(by_name["E1"]["needs_photo"])
 		self.assertFalse(by_name["E2"]["filed"])
 		self.assertEqual(by_name["E2"]["report_doctype"], "")
 		notice = missing_notice(rows, "2026-11-30")
@@ -206,6 +209,11 @@ class TeamTests(unittest.TestCase):
 		self.assertIn('facingMode: "user"', check)
 		self.assertIn("no location pin yet", check)
 		self.assertIn("Pending approval", check)
+		self.assertIn("check-oval", check)
+		self.assertIn("/assets/melliflous_branding/face/face-api.min.js?v=", check)
+		self.assertIn('FACE_ASSET = "20261201d"', check)
+		self.assertNotIn("jsdelivr", check)
+		self.assertNotIn("cdn.jsdelivr", check)
 		self.assertNotIn("not sharp enough", check)
 		self.assertNotIn('type="file"', check)
 		self.assertNotIn("type='file'", check)
@@ -219,6 +227,9 @@ class TeamTests(unittest.TestCase):
 		self.assertIn("tabEmployee", (PACKAGE / "team_records.py").read_text())
 		self.assertIn("Type not set", (PACKAGE / "daily.py").read_text())
 		self.assertNotIn('filters={"status": "Active"}', (PACKAGE / "team_records.py").read_text())
+		self.assertIn("Upload employee photo", team)
+		self.assertIn("team-pair", team)
+		self.assertIn("Waiting for approval", team)
 		self.assertIn('data-punch="approve"', team)
 		self.assertIn('data-punch="reject"', team)
 		self.assertIn("Checkin Request", (PACKAGE / "hooks.py").read_text())
@@ -238,9 +249,78 @@ class TeamTests(unittest.TestCase):
 		patches = (PACKAGE / "patches.txt").read_text()
 		self.assertIn("v0_23.ensure_team_role", patches)
 		self.assertIn("v0_23.ensure_team", patches)
+		self.assertIn("v0_25.ensure_face_fields", patches)
 		grant = (PACKAGE / "team_records.py").read_text()
 		self.assertNotIn("priti@", grant)
 		self.assertNotIn("priti@", (PACKAGE / "daily.py").read_text())
+
+	def test_a_clear_matching_photo_counts_and_a_bad_one_does_not(self):
+		from io import BytesIO
+		import base64
+		from PIL import Image, ImageEnhance, ImageFilter
+
+		from melliflous_branding.photo_check import (
+			BLUR_MIN,
+			DARK_MIN,
+			HOT_LEVEL,
+			HOT_SHARE,
+			MATCH_MAX,
+			MSG_BLUR,
+			MSG_BRIGHT,
+			MSG_DARK,
+			MSG_MANY,
+			MSG_NONE,
+			_group,
+			assess_photo,
+		)
+
+		panel = (PACKAGE / "public" / "js" / "attendance_panel.js").read_text()
+		self.assertIn(f"const BLUR_MIN = {BLUR_MIN}", panel)
+		self.assertIn(f"const DARK_MIN = {DARK_MIN}", panel)
+		self.assertIn(f"const HOT_LEVEL = {HOT_LEVEL}", panel)
+		self.assertIn(f"const HOT_SHARE = {HOT_SHARE}", panel)
+		self.assertIn(f"const MATCH_MAX = {MATCH_MAX}", panel)
+		for message in (MSG_BLUR, MSG_DARK, MSG_BRIGHT, MSG_NONE, MSG_MANY):
+			self.assertIn(message, panel)
+		self.assertEqual(face_verdict(False, 0.1)["status"], "No reference photo")
+		self.assertEqual(face_verdict(True, 0.4)["status"], "Matched")
+		self.assertEqual(face_verdict(True, 0.61)["status"], "Not matched")
+		self.assertEqual(face_verdict(True, None)["status"], "Not matched")
+		self.assertEqual(len(_group([(0, 0, 40, 40), (2, 2, 40, 40), (4, 4, 40, 40)])), 1)
+		self.assertEqual(len(_group([(0, 0, 40, 40)])), 0)
+		self.assertEqual(len(_group([(0, 0, 40, 40)] * 3 + [(220, 0, 40, 40)] * 3)), 2)
+		lat, lng = near_office()
+		matched = decide_checkin("Office", "IN", lat, lng, 12, OFFICE, None, False, PHOTO, assessment=PASSING, face_status="Matched", face_score=0.4)
+		self.assertEqual(matched["status"], "Approved")
+		self.assertTrue(matched["photo_quality_ok"])
+		miss = decide_checkin("Office", "IN", lat, lng, 12, OFFICE, None, False, PHOTO, assessment=PASSING, face_status="Not matched", face_score=0.9)
+		self.assertEqual(miss["status"], "Pending Approval")
+		self.assertIn("Face not matched", miss["hold_reason"])
+		both = decide_checkin("Office", "IN", lat, lng, 80, OFFICE, None, False, PHOTO, assessment=PASSING, face_status="No reference photo")
+		self.assertIn("Weak GPS", both["hold_reason"])
+		self.assertIn("No reference photo", both["hold_reason"])
+		self.assertEqual(both["status"], "Pending Approval")
+
+		def encoded(image):
+			buf = BytesIO()
+			image.convert("RGB").save(buf, format="JPEG", quality=90)
+			return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+		flat = Image.new("RGB", (180, 220), (140, 140, 140))
+		self.assertEqual(assess_photo(encoded(flat))["error"], MSG_BLUR)
+		dark = ImageEnhance.Brightness(Image.new("RGB", (180, 220), (80, 80, 80))).enhance(0.1)
+		self.assertEqual(assess_photo(encoded(dark))["error"], MSG_DARK)
+		blown = Image.new("RGB", (180, 220), (255, 255, 255))
+		self.assertEqual(assess_photo(encoded(blown))["error"], MSG_BRIGHT)
+		stripes = Image.new("L", (180, 220), 30)
+		for x in range(0, 180, 6):
+			for y in range(220):
+				stripes.putpixel((x, y), 210)
+		none = assess_photo(encoded(stripes))
+		self.assertEqual(none["error"], MSG_NONE)
+		self.assertEqual(none["faces"], 0)
+		soft = stripes.filter(ImageFilter.GaussianBlur(2))
+		self.assertIn(assess_photo(encoded(soft))["error"], {MSG_BLUR, MSG_NONE})
 
 
 if __name__ == "__main__":
