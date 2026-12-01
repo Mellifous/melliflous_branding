@@ -34,7 +34,8 @@ class CardAccessTests(unittest.TestCase):
 		for label in HOME:
 			self.assertIn(label, labels)
 		self.assertIn("New Invoice", labels)
-		self.assertEqual(len(CARDS), 8)
+		self.assertIn("My Desk", labels)
+		self.assertEqual(len(CARDS), 9)
 		for card in CARDS:
 			self.assertEqual(rules[card["key"]], {"Owner": "Full", "Manager": "Full", "Employee": "Full"})
 

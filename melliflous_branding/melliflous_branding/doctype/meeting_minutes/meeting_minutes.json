@@ -1,0 +1,35 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-01 17:00:00.000000",
+ "description": "A short record of a meeting. Each action becomes a task for that person.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["title", "meeting_date", "owner_user", "attendees", "decisions", "actions"],
+ "fields": [
+  {"fieldname": "title", "fieldtype": "Data", "label": "Meeting", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "meeting_date", "fieldtype": "Date", "label": "Day", "reqd": 1, "in_list_view": 1, "search_index": 1},
+  {"fieldname": "owner_user", "fieldtype": "Link", "label": "Owner", "options": "User", "reqd": 1, "in_list_view": 1, "search_index": 1},
+  {"fieldname": "attendees", "fieldtype": "Small Text", "label": "Attendees"},
+  {"fieldname": "decisions", "fieldtype": "Small Text", "label": "Decisions"},
+  {"fieldname": "actions", "fieldtype": "Table", "label": "Actions", "options": "Meeting Action"}
+ ],
+ "links": [],
+ "modified": "2026-12-01 17:00:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Meeting Minutes",
+ "naming_rule": "Random",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1},
+  {"role": "Team Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1},
+  {"role": "Employee", "read": 1, "write": 1, "create": 1, "report": 1},
+  {"role": "Sales User", "read": 1, "write": 1, "create": 1, "report": 1},
+  {"role": "Sales Manager", "read": 1, "write": 1, "create": 1, "report": 1},
+  {"role": "Accounts User", "read": 1, "write": 1, "create": 1, "report": 1},
+  {"role": "Accounts Manager", "read": 1, "write": 1, "create": 1, "report": 1}
+ ],
+ "sort_field": "meeting_date",
+ "sort_order": "DESC",
+ "title_field": "title",
+ "track_changes": 1
+}
