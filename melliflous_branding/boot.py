@@ -86,8 +86,15 @@ def branding_boot() -> dict:
 		scope = divisions_for_boot(chosen)
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not load divisions")
+	try:
+		from melliflous_branding.simple_records import show_bulk_and_quick
+
+		show_tools = show_bulk_and_quick()
+	except Exception:
+		show_tools = False
 	return {
 		"companies": companies,
+		"show_bulk_and_quick_invoice": show_tools,
 		"company": chosen,
 		"divisions": scope["divisions"],
 		"division": scope["division"],

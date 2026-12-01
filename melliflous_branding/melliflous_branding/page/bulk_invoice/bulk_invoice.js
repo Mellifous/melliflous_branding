@@ -6,6 +6,14 @@ frappe.pages["bulk-invoice"].on_page_load = function (wrapper) {
 		title: __("Bulk Invoice"),
 		single_column: true,
 	});
+	if (!(window.melliflousInvoicingToolsOn && window.melliflousInvoicingToolsOn())) {
+		const note = document.createElement("p");
+		note.textContent = __(
+			"Bulk Invoice is hidden. Tick Show Bulk Invoice and Quick Invoice on Melliflous Settings, then refresh the desk."
+		);
+		(page.body || page.main || wrapper).append(note);
+		return;
+	}
 	ensureBulkStyle();
 	const root = document.createElement("div");
 	root.className = "melliflous-bulk";

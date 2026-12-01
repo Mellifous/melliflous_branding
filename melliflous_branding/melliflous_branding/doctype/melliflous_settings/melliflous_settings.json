@@ -7,6 +7,7 @@
  "field_order": [
   "simple_mode",
   "simple_help",
+  "show_bulk_and_quick_invoice",
   "invoice_section",
   "invoice_admin_users",
   "allow_auto_einvoice",
@@ -28,6 +29,13 @@
    "fieldname": "simple_help",
    "fieldtype": "HTML",
    "options": "<p>System Manager and Administrator can also press <b>Full desk</b> on the navbar. That shows every module for them only, and leaves this switch on for the rest of the team. A hidden page can still be opened from its address.</p>"
+  },
+  {
+   "default": "0",
+   "description": "Leave this off to hide Bulk Invoice and Quick Invoice from the home cards, the sidebar, and the Selling shortcuts. The pages, the drafts, and the code stay. Tick this, then refresh the desk, to show them again.",
+   "fieldname": "show_bulk_and_quick_invoice",
+   "fieldtype": "Check",
+   "label": "Show Bulk Invoice and Quick Invoice"
   },
   {
    "fieldname": "invoice_section",

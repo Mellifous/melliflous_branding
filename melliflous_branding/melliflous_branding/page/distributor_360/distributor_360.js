@@ -892,7 +892,9 @@
 		}
 
 		const actions = el("div", "btn-row");
-		actions.appendChild(pill(__("New Invoice"), "target", openInvoice));
+		if (window.melliflousInvoicingToolsOn && window.melliflousInvoicingToolsOn()) {
+			actions.appendChild(pill(__("New Invoice"), "target", openInvoice));
+		}
 		actions.appendChild(pill(__("Receive payment"), "visit", () => openPayment()));
 		actions.appendChild(pill(__("New Visit"), "visit", () => openNew("Distributor Visit", { visit_date: frappe.datetime.get_today() })));
 		actions.appendChild(pill(__("New Quotation"), "quote", openQuotation));
@@ -1200,7 +1202,9 @@
 			}
 			band.appendChild(people);
 			const cardActions = el("div", "btn-row");
-			cardActions.appendChild(pill(__("New Invoice"), "target", openInvoice));
+			if (window.melliflousInvoicingToolsOn && window.melliflousInvoicingToolsOn()) {
+				cardActions.appendChild(pill(__("New Invoice"), "target", openInvoice));
+			}
 			cardActions.appendChild(pill(__("Receive payment"), "visit", () => openPayment(data)));
 			band.appendChild(cardActions);
 			if (profile) {
