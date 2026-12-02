@@ -32,6 +32,8 @@ PREVIEW_SIDE = 160
 SCAN_SIDE = 360
 MIN_FACE = 48
 MIN_NEIGHBORS = 3
+MIN_LONG_SIDE = 480
+MSG_SMALL = "This photo is too small. Move closer and take it again."
 MSG_BLUR = "This photo is blurry. Hold the phone still and take it again."
 MSG_DARK = "This photo is too dark. Face the light and take it again."
 MSG_BRIGHT = "This photo is too bright. Move out of the glare and take it again."
@@ -47,6 +49,8 @@ def assess_photo(data_url) -> dict:
 	image, failed = _decode(data_url)
 	if failed:
 		return _bad(failed)
+	if max(image.size) < MIN_LONG_SIDE:
+		return _bad(MSG_SMALL)
 	sharpness, brightness, hot = _clarity(image)
 	if brightness < DARK_MIN:
 		return _bad(MSG_DARK, sharpness, brightness, hot)

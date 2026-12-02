@@ -37,3 +37,4 @@ melliflous_branding.patches.v0_25.ensure_face_fields
 melliflous_branding.patches.v0_26.ensure_card_access
 melliflous_branding.patches.v0_27.ensure_my_desk
 melliflous_branding.patches.v0_27.ensure_dispatch
+melliflous_branding.patches.v0_28.ensure_attendance_notes

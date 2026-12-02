@@ -20,6 +20,8 @@ from melliflous_branding.daily import (
 	clean,
 	decide_checkin,
 	face_verdict,
+	manual_mark,
+	punches_for_team,
 	missing_notice,
 	pin_block,
 	prepare_daily,
@@ -326,7 +328,8 @@ def team_today(company=None) -> dict:
 		"empty_reason": team_empty_reason(chosen, visible, counts, other, read_error),
 		"rows": team_board(visible, tasks, vans, _punches("", day), todos, day),
 		"pending_pins": pending,
-		"pending_punches": _pending_punches(),
+		"pending_punches": punches_for_team(_pending_punches(), [row["employee"] for row in visible], view["all"]),
+		"can_mark": bool(view["all"]),
 	}
 
 
@@ -387,7 +390,7 @@ def propose_place(place_name, latitude, longitude, accuracy, customer=None) -> d
 
 
 @frappe.whitelist()
-def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None, face_match_score=None) -> dict:
+def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None, face_match_score=None, capture_seconds=None) -> dict:
 	user = _user()
 	employee = _employee_row(_employee_of(user))
 	if not employee:
@@ -418,6 +421,7 @@ def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None, face_m
 		face_status=verdict["status"],
 		face_score=verdict["score"],
 	)
+	decision["capture_seconds"] = _seconds(capture_seconds)
 	if not decision["ok"]:
 		frappe.throw(_(decision["message"]))
 	if decision["status"] == "Pending Approval":
@@ -466,6 +470,12 @@ def _insert_checkin(employee, decision, place, site, when):
 		payload["face_match_score"] = decision.get("face_match_score")
 	if meta.has_field("face_match_status"):
 		payload["face_match_status"] = decision.get("face_match_status") or ""
+	if meta.has_field("capture_seconds") and decision.get("capture_seconds") is not None:
+		payload["capture_seconds"] = decision.get("capture_seconds")
+	if meta.has_field("manual_note") and decision.get("manual_note"):
+		payload["manual_note"] = decision.get("manual_note")
+	if meta.has_field("marked_by") and decision.get("marked_by"):
+		payload["marked_by"] = decision.get("marked_by")
 	doc = frappe.get_doc(payload)
 	doc.insert(ignore_permissions=True)
 	return doc
@@ -479,6 +489,8 @@ def _copy_face_fields(checkin, request) -> None:
 		checkin.db_set("face_match_score", request.face_match_score)
 	if meta.has_field("face_match_status"):
 		checkin.db_set("face_match_status", request.face_match_status or "")
+	if meta.has_field("capture_seconds") and request.get("capture_seconds") is not None:
+		checkin.db_set("capture_seconds", request.capture_seconds)
 
 
 def _hold_punch(employee, decision, photo, place, site) -> dict:
@@ -501,6 +513,8 @@ def _hold_punch(employee, decision, photo, place, site) -> dict:
 	}
 	if decision.get("face_match_score") is not None:
 		payload["face_match_score"] = decision.get("face_match_score")
+	if decision.get("capture_seconds") is not None:
+		payload["capture_seconds"] = decision.get("capture_seconds")
 	if place and place.get("name"):
 		payload["place_pin"] = place["name"]
 	if site and site.get("name"):
@@ -553,16 +567,73 @@ def approve_checkin(name) -> dict:
 	return _decide_request(name, "Approved")
 
 
+def _seconds(value):
+	try:
+		seconds = float(value)
+	except (TypeError, ValueError):
+		return None
+	if seconds < 0 or seconds > 30:
+		return None
+	return round(seconds, 1)
+
+
+def _may_review(employee) -> bool:
+	from melliflous_branding.company_records import viewer
+
+	view = viewer()
+	if view["all"]:
+		return True
+	employees, _error = _read_employees()
+	visible, _counts, _other = team_employees(employees, "", view["companies"], False)
+	return clean(employee) in {clean(row.get("name")) for row in visible}
+
+
 @frappe.whitelist()
-def reject_checkin(name) -> dict:
-	return _decide_request(name, "Rejected")
+def mark_attendance(employee, day, log_type, note) -> dict:
+	"""An owner writes a punch by hand. The note says why."""
+	from melliflous_branding.company_records import viewer
+
+	view = viewer()
+	result = manual_mark(employee, day, log_type, note, view["all"])
+	if not result["ok"]:
+		frappe.throw(_(result["message"]))
+	if not frappe.db.exists("Employee", result["employee"]):
+		frappe.throw(_("That employee was not found."))
+	if not frappe.db.table_exists("Employee Checkin"):
+		frappe.throw(_("Attendance is not installed on this site yet."))
+	clock = "09:00:00" if result["log_type"] == "IN" else "18:00:00"
+	made = _insert_checkin(
+		{"name": result["employee"]},
+		{
+			"log_type": result["log_type"],
+			"latitude": 0,
+			"longitude": 0,
+			"accuracy": 0,
+			"place": "Marked manually",
+			"manual_note": result["note"],
+			"marked_by": _user(),
+		},
+		None,
+		None,
+		f"{result['day']} {clock}",
+	)
+	return {"name": made.name, "marked_by": _user(), "note": result["note"]}
 
 
-def _decide_request(name, decision) -> dict:
+@frappe.whitelist()
+def reject_checkin(name, reason=None) -> dict:
+	if not clean(reason):
+		frappe.throw(_("Write why you are rejecting this."))
+	return _decide_request(name, "Rejected", reason)
+
+
+def _decide_request(name, decision, reason="") -> dict:
 	_require_team()
 	if not name or not frappe.db.exists("Checkin Request", name):
 		frappe.throw(_("That check-in was not found."))
 	doc = frappe.get_doc("Checkin Request", name)
+	if not _may_review(doc.employee):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
 	result = review_checkin(doc.status, decision, True)
 	if not result["ok"]:
 		frappe.throw(_(result["message"]))
@@ -596,6 +667,8 @@ def _decide_request(name, decision) -> dict:
 			made.db_set("custom_photo", url)
 		_copy_face_fields(made, doc)
 	doc.status = result["status"]
+	if result["status"] == "Rejected":
+		doc.reject_reason = clean(reason)
 	doc.approved_by = _user()
 	doc.approved_on = now_datetime()
 	doc.checkin_name = checkin_name
@@ -849,6 +922,9 @@ def _custom_fields() -> None:
 				"insert_after": "face_match_score",
 				"read_only": 1,
 			},
+			{"fieldname": "capture_seconds", "label": "Capture (s)", "fieldtype": "Float", "precision": "1", "insert_after": "face_match_status", "read_only": 1},
+			{"fieldname": "manual_note", "label": "Manual note", "fieldtype": "Small Text", "insert_after": "capture_seconds", "read_only": 1},
+			{"fieldname": "marked_by", "label": "Marked by", "fieldtype": "Link", "options": "User", "insert_after": "manual_note", "read_only": 1},
 		]
 	if fields:
 		create_custom_fields(fields, update=True)
