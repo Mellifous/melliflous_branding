@@ -6,6 +6,9 @@
 	const HOT_LEVEL = 245;
 	const HOT_SHARE = 0.3;
 	const MATCH_MAX = 0.6;
+	const COUNTDOWN_MS = 3000;
+	const STEADY_MS = 1800;
+	const SAMPLE_MS = 300;
 	const FACE_ASSET = "20261201d";
 	const MSG_BLUR = "This photo is blurry. Hold the phone still and take it again.";
 	const MSG_DARK = "This photo is too dark. Face the light and take it again.";
@@ -167,7 +170,7 @@
 						(status ? " · " + esc(status) : "") + "</p>"
 					: "") +
 				(blocked ? "<p class=\"check-warn\">" + esc(blocked) + "</p>" : "") +
-				(state.notice ? "<p class=\"check-warn\">" + esc(state.notice) + "</p>" : "") +
+				"<p class=\"check-notice check-warn\"" + (state.notice ? "" : " hidden") + ">" + esc(state.notice || "") + "</p>" +
 				where +
 				'<div class="check-stage">' +
 				'<video class="check-video" playsinline autoplay muted hidden></video>' +
@@ -221,58 +224,159 @@
 				.catch(() => frappe.msgprint(__("Allow the camera and location, then try again.")));
 		}
 
-		async function takePhoto() {
-			const video = root.querySelector(".check-video");
-			const canvas = root.querySelector(".check-frame");
-			if (!video || !canvas || !video.videoWidth) {
-				state.notice = __("Hold still until the camera picture appears, then take the photo.");
+		function setNotice(text) {
+			state.notice = text || "";
+			const node = root.querySelector(".check-notice");
+			if (!node) {
 				draw();
 				return;
 			}
+			node.hidden = !state.notice;
+			node.textContent = state.notice;
+		}
+
+		function grab(video, canvas) {
 			canvas.width = video.videoWidth;
 			canvas.height = video.videoHeight;
 			canvas.getContext("2d").drawImage(video, 0, 0);
-			const clarity = measure(canvas);
-			if (clarity) {
-				state.notice = clarity;
-				draw();
+			const copy = document.createElement("canvas");
+			copy.width = canvas.width;
+			copy.height = canvas.height;
+			copy.getContext("2d").drawImage(canvas, 0, 0);
+			return copy;
+		}
+
+		function faceInOval(box, width, height) {
+			const cx = (box.x + box.width / 2) / width;
+			const cy = (box.y + box.height / 2) / height;
+			const across = (cx - 0.5) / 0.32;
+			const down = (cy - 0.5) / 0.42;
+			return across * across + down * down <= 1;
+		}
+
+		function shifted(previous, box, width) {
+			if (!previous) return false;
+			const dx = previous.x + previous.width / 2 - (box.x + box.width / 2);
+			const dy = previous.y + previous.height / 2 - (box.y + box.height / 2);
+			return Math.hypot(dx, dy) > width * 0.04;
+		}
+
+		function edgeScore(source) {
+			const preview = document.createElement("canvas");
+			const longest = Math.max(source.width, source.height);
+			const scale = longest > 160 ? 160 / longest : 1;
+			preview.width = Math.max(3, Math.round(source.width * scale));
+			preview.height = Math.max(3, Math.round(source.height * scale));
+			const ctx = preview.getContext("2d");
+			ctx.drawImage(source, 0, 0, preview.width, preview.height);
+			const data = ctx.getImageData(0, 0, preview.width, preview.height).data;
+			const w = preview.width;
+			const h = preview.height;
+			let acc = 0;
+			let acc2 = 0;
+			let seen = 0;
+			for (let y = 1; y < h - 1; y++) {
+				for (let x = 1; x < w - 1; x++) {
+					const index = (y * w + x) * 4;
+					const value = data[index] * 4 - data[index - w * 4] - data[index - 4] - data[index + 4] - data[index + w * 4];
+					acc += value;
+					acc2 += value * value;
+					seen += 1;
+				}
+			}
+			if (!seen) return 0;
+			const mean = acc / seen;
+			return acc2 / seen - mean * mean;
+		}
+
+		async function takePhoto() {
+			if (state.capturing) return;
+			const video = root.querySelector(".check-video");
+			const canvas = root.querySelector(".check-frame");
+			if (!video || !canvas || !video.videoWidth) {
+				setNotice(__("Hold still until the camera picture appears, then take the photo."));
 				return;
 			}
-			const face = await readFace(canvas);
+			const api = await ensureModels();
+			if (!api) {
+				setNotice(__("Hold still. The face check did not start. Refresh and try again."));
+				return;
+			}
+			state.capturing = true;
+			const started = performance.now();
+			const options = new api.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+			let steady = 0;
+			let previous = null;
+			let tick = started;
+			const kept = [];
+			const finish = started + COUNTDOWN_MS;
+			while (performance.now() < finish) {
+				const left = Math.max(1, Math.ceil((finish - performance.now()) / 1000));
+				setNotice(left + "  " + __("Hold still..."));
+				const frame = grab(video, canvas);
+				const found = await api.detectAllFaces(frame, options);
+				const box = found.length === 1 ? found[0].box : null;
+				const now = performance.now();
+				const step = now - tick;
+				tick = now;
+				if (!box || !faceInOval(box, frame.width, frame.height) || shifted(previous, box, frame.width)) {
+					steady = 0;
+					setNotice(__("Hold still... Put your face in the oval."));
+				} else {
+					steady += step;
+					if (!measure(frame) && Math.max(frame.width, frame.height) >= 480) {
+						kept.push({ frame: frame, sharpness: edgeScore(frame) });
+					}
+				}
+				previous = box;
+				await new Promise((resolve) => window.setTimeout(resolve, SAMPLE_MS));
+			}
+			state.capturing = false;
+			const duration = Math.round((performance.now() - started) / 100) / 10;
+			if (steady < STEADY_MS || !kept.length) {
+				setNotice(__("Hold still... The face moved. Take the photo again."));
+				return;
+			}
+			kept.sort((a, b) => b.sharpness - a.sharpness);
+			const best = kept[0].frame;
+			const face = await readFace(best);
 			if (face.error) {
-				state.notice = face.error;
-				draw();
+				setNotice(face.error);
 				return;
 			}
-			let position;
+			let position = null;
 			try {
 				position = await state.fix;
 			} catch (error) {
-				frappe.msgprint(__("Turn on location and try again."));
-				return;
+				position = null;
 			}
-			const photo = canvas.toDataURL("image/jpeg", 0.92);
+			const coords = position && position.coords;
+			const gpsMissing = !coords || !coords.latitude || !coords.longitude || !coords.accuracy;
 			frappe.call({
 				method: "melliflous_branding.team_records.punch",
 				args: {
 					log_type: state.me && state.me.open_in ? "OUT" : "IN",
-					latitude: position.coords.latitude,
-					longitude: position.coords.longitude,
-					accuracy: position.coords.accuracy,
-					photo: photo,
+					latitude: gpsMissing ? 0 : coords.latitude,
+					longitude: gpsMissing ? 0 : coords.longitude,
+					accuracy: gpsMissing ? 0 : coords.accuracy,
+					photo: best.toDataURL("image/jpeg", 0.92),
 					place_pin: state.place || "",
 					face_match_score: face.score == null ? "" : face.score,
+					capture_seconds: duration,
 				},
 				callback(response) {
 					const row = (response && response.message) || {};
 					stopStream();
 					state.notice = "";
 					if (row.status === "Pending Approval") {
-						const message = row.face_match_status === "No reference photo"
-							? __("There is no employee photo yet. This check-in is waiting for approval.")
-							: row.face_match_status === "Not matched"
-								? __("This photo does not match the employee photo. It is waiting for approval.")
-								: __("Pending approval");
+						const reason = row.hold_reason || "";
+						const message = reason.indexOf("GPS failed") !== -1
+							? __("GPS failed. This check-in is waiting for approval.")
+							: row.face_match_status === "No reference photo"
+								? __("There is no employee photo yet. This check-in is waiting for approval.")
+								: row.face_match_status === "Not matched"
+									? __("This photo does not match the employee photo. It is waiting for approval.")
+									: __("Pending approval");
 						frappe.show_alert({ message: message, indicator: "orange" });
 					}
 					load();

@@ -35,11 +35,37 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 		}
 		const punch = event.target.closest("[data-punch]");
 		if (punch) {
+			const args = { name: punch.dataset.name };
+			if (punch.dataset.punch === "reject") {
+				const reason = window.prompt(__("Why are you rejecting this?"));
+				if (!reason) return;
+				args.reason = reason;
+			}
 			const method = punch.dataset.punch === "reject" ? "reject_checkin" : "approve_checkin";
 			frappe.call({
 				method: "melliflous_branding.team_records." + method,
-				args: { name: punch.dataset.name },
+				args: args,
 				callback: () => load(),
+			});
+			return;
+		}
+		if (event.target.closest("[data-mark]")) {
+			const employee = board.querySelector(".mark-employee");
+			const day = board.querySelector(".mark-day");
+			const kind = board.querySelector(".mark-type");
+			const note = board.querySelector(".mark-note");
+			frappe.call({
+				method: "melliflous_branding.team_records.mark_attendance",
+				args: {
+					employee: employee ? employee.value : "",
+					day: day ? day.value : "",
+					log_type: kind ? kind.value : "IN",
+					note: note ? note.value : "",
+				},
+				callback() {
+					if (note) note.value = "";
+					load();
+				},
 			});
 		}
 	});
@@ -63,6 +89,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 				state.companies = data.companies || [];
 				state.counts = data.counts || {};
 				state.empty = data.empty_reason || "";
+				state.can_mark = !!data.can_mark;
 				draw();
 			},
 		});
@@ -126,6 +153,18 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 			.map((name) => esc(name) + " " + esc(String(state.counts[name])))
 			.join(", ");
 		const empty = state.empty || __("No active employees.");
+		const markPeople = (state.rows || [])
+			.map((row) => '<option value="' + esc(row.employee) + '">' + esc(row.label) + "</option>")
+			.join("");
+		const manual = state.can_mark
+			? "<h2>" + esc(__("Mark attendance")) + "</h2>" +
+				'<div class="team-mark">' +
+				'<select class="mark-employee">' + markPeople + "</select>" +
+				'<input class="mark-day" type="date" value="' + esc(state.day || "") + '">' +
+				'<select class="mark-type"><option value="IN">' + esc(__("Check in")) + '</option><option value="OUT">' + esc(__("Check out")) + "</option></select>" +
+				'<input class="mark-note" placeholder="' + esc(__("Why you are marking this")) + '">' +
+				'<button type="button" data-mark="1">' + esc(__("Mark attendance")) + "</button></div>"
+			: "";
 		board.innerHTML =
 			'<label class="team-filter">' + esc(__("Company")) +
 			' <select class="team-company">' + options + "</select></label>" +
@@ -133,6 +172,7 @@ frappe.pages["team"].on_page_load = function (wrapper) {
 			(counts ? "<p class=\"team-counts\">" + esc(__("Active")) + ": " + counts + "</p>" : "") +
 			'<div class="team-list">' + (people || "<p class=\"team-empty\">" + esc(empty) + "</p>") + "</div>" +
 			(waiting ? "<h2>" + esc(__("Waiting for approval")) + "</h2><ul class=\"team-pins team-waiting\">" + waiting + "</ul>" : "") +
+			manual +
 			(pins ? "<h2>" + esc(__("Pins waiting")) + "</h2><ul class=\"team-pins\">" + pins + "</ul>" : "");
 		const companyPick = board.querySelector(".team-company");
 		if (companyPick) companyPick.value = state.company || "";
@@ -166,7 +206,8 @@ function ensureTeamStyle() {
 .team-day { padding: 12px 12px 80px; color: #1c1917; max-width: 760px; }
 .team-count { font-weight: 800; margin: 8px 0; }
 .team-filter, .team-counts, .team-empty { color: #57534e; }
-.team-company { min-height: 44px; font-size: 16px; margin-left: 8px; }
+.team-company, .team-mark select, .team-mark input, .team-mark button { min-height: 44px; font-size: 16px; }
+.team-mark { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .team-person, .team-pins button, .team-link {
 	min-height: 44px; border-radius: 12px; border: 1px solid #d6d3d1; background: #fff; color: #1c1917;
 	font-weight: 700; font-size: 16px; cursor: pointer;

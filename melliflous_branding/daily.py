@@ -147,6 +147,19 @@ def face_verdict(has_reference, score) -> dict:
 	return {"status": "Not matched", "score": distance}
 
 
+def gps_problem(lat, lng, accuracy) -> bool:
+	"""No fix, a denied or timed-out read, or a 0,0 coordinate."""
+	acc = _coord(accuracy)
+	here_lat, here_lng = _coord(lat), _coord(lng)
+	if acc is None or acc <= 0:
+		return True
+	if here_lat is None or here_lng is None:
+		return True
+	if not (-90 <= here_lat <= 90) or not (-180 <= here_lng <= 180):
+		return True
+	return here_lat == 0 and here_lng == 0
+
+
 def decide_checkin(
 	staff_kind,
 	log_type,
@@ -164,8 +177,8 @@ def decide_checkin(
 	"""A sharp fix inside 50 m counts at once. A weak fix waits for approval.
 
 	Accuracy never widens the radius. A sharp fix outside 50 m is refused.
-	A fix worse than 40 m is saved as Pending Approval, with its photo, place,
-	and distance, and does not count until AJ or a Team Manager approves it.
+	A fix worse than 40 m, or no fix at all, is saved as Pending Approval, with
+	its photo, and does not count until an owner or a team manager approves it.
 	A photo that is not the employee's picture, or an employee with no picture,
 	waits the same way. A blurry, dark, bright, or faceless photo is refused.
 	"""
@@ -178,12 +191,16 @@ def decide_checkin(
 		assessment = assess_photo(photo)
 	if not assessment.get("ok"):
 		return _no(assessment.get("error") or "Take it again.")
+	failed_fix = gps_problem(lat, lng, accuracy)
 	acc = _coord(accuracy)
-	if acc is None or acc < 0:
-		return _no("Turn on location and try again.")
 	here_lat, here_lng = _coord(lat), _coord(lng)
-	if here_lat is None or here_lng is None or not (-90 <= here_lat <= 90) or not (-180 <= here_lng <= 180):
-		return _no("Turn on location and try again.")
+	if failed_fix:
+		if acc is None or acc < 0:
+			acc = 0
+		if here_lat is None or not (-90 <= here_lat <= 90):
+			here_lat = 0
+		if here_lng is None or not (-180 <= here_lng <= 180):
+			here_lng = 0
 	kind = clean(staff_kind)
 	if kind in SITE_KINDS:
 		if not isinstance(site, dict) or _coord(site.get("latitude")) is None or _coord(site.get("longitude")) is None:
@@ -208,12 +225,18 @@ def decide_checkin(
 		return _no("Check in before you check out.")
 	if action == "IN" and open_in:
 		return _no("Check out before you check in again.")
-	distance = haversine_m(here_lat, here_lng, target_lat, target_lng)
-	weak = acc > ACCURACY_M
-	if not weak and distance > RADIUS_M:
-		return _no(f"You are {math.ceil(distance)} m away. Check in only works within 50 m.")
+	if failed_fix:
+		distance = 0
+		weak = False
+	else:
+		distance = haversine_m(here_lat, here_lng, target_lat, target_lng)
+		weak = acc > ACCURACY_M
+		if not weak and distance > RADIUS_M:
+			return _no(f"You are {math.ceil(distance)} m away. Check in only works within 50 m.")
 	reasons = []
-	if weak:
+	if failed_fix:
+		reasons.append("GPS failed")
+	elif weak:
 		reasons.append("Weak GPS")
 	if face_status == "Not matched":
 		reasons.append("Face not matched")
@@ -242,6 +265,30 @@ def waiting_block(pending) -> str:
 	if pending:
 		return "A check-in is already waiting for approval."
 	return ""
+
+
+def punches_for_team(punches, employee_ids, sees_all) -> list:
+	"""Owners see every waiting punch. A manager sees only their own team."""
+	if sees_all:
+		return [row for row in punches or [] if isinstance(row, dict)]
+	allowed = {clean(name) for name in employee_ids or [] if clean(name)}
+	return [row for row in punches or [] if isinstance(row, dict) and clean(row.get("employee")) in allowed]
+
+
+def manual_mark(employee, day, log_type, note, is_owner) -> dict:
+	"""An owner can write a punch by hand. The note is required."""
+	if not is_owner:
+		return _no("Only AJ or a System Manager can mark attendance.")
+	if not clean(employee):
+		return _no("Pick the employee.")
+	if not as_date(day):
+		return _no("Pick the date.")
+	action = clean(log_type).upper()
+	if action not in {"IN", "OUT"}:
+		return _no("Choose check in or check out.")
+	if not clean(note):
+		return _no("Write why you are marking this attendance.")
+	return {"ok": True, "employee": clean(employee), "day": str(as_date(day)), "log_type": action, "note": clean(note)}
 
 
 def review_checkin(current, decision, sees_all) -> dict:

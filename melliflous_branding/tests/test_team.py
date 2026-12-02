@@ -14,6 +14,9 @@ from melliflous_branding.daily import (
 	TEAM_ROLE,
 	decide_checkin,
 	face_verdict,
+	gps_problem,
+	manual_mark,
+	punches_for_team,
 	request_block,
 	review_checkin,
 	waiting_block,
@@ -270,6 +273,8 @@ class TeamTests(unittest.TestCase):
 			MSG_DARK,
 			MSG_MANY,
 			MSG_NONE,
+			MSG_SMALL,
+			MIN_LONG_SIDE,
 			_group,
 			assess_photo,
 		)
@@ -280,6 +285,10 @@ class TeamTests(unittest.TestCase):
 		self.assertIn(f"const HOT_LEVEL = {HOT_LEVEL}", panel)
 		self.assertIn(f"const HOT_SHARE = {HOT_SHARE}", panel)
 		self.assertIn(f"const MATCH_MAX = {MATCH_MAX}", panel)
+		self.assertIn("const COUNTDOWN_MS = 3000", panel)
+		self.assertIn("const STEADY_MS = 1800", panel)
+		self.assertIn("Hold still...", panel)
+		self.assertIn("capture_seconds", panel)
 		for message in (MSG_BLUR, MSG_DARK, MSG_BRIGHT, MSG_NONE, MSG_MANY):
 			self.assertIn(message, panel)
 		self.assertEqual(face_verdict(False, 0.1)["status"], "No reference photo")
@@ -300,22 +309,44 @@ class TeamTests(unittest.TestCase):
 		self.assertIn("Weak GPS", both["hold_reason"])
 		self.assertIn("No reference photo", both["hold_reason"])
 		self.assertEqual(both["status"], "Pending Approval")
+		failed = decide_checkin("Office", "IN", None, None, None, OFFICE, None, False, PHOTO, assessment=PASSING)
+		self.assertTrue(failed["ok"])
+		self.assertEqual(failed["status"], "Pending Approval")
+		self.assertIn("GPS failed", failed["hold_reason"])
+		zero = decide_checkin("Office", "IN", 0, 0, 5, OFFICE, None, False, PHOTO, assessment=PASSING)
+		self.assertIn("GPS failed", zero["hold_reason"])
+		self.assertTrue(gps_problem(None, 85.4, 10))
+		self.assertFalse(gps_problem(lat, lng, 12))
+		self.assertFalse(manual_mark("E1", "2026-12-02", "IN", "", False)["ok"])
+		self.assertFalse(manual_mark("E1", "2026-12-02", "IN", "", True)["ok"])
+		marked = manual_mark("E1", "2026-12-02", "IN", "Phone had no signal", True)
+		self.assertTrue(marked["ok"])
+		self.assertEqual(marked["note"], "Phone had no signal")
+		waiting = [
+			{"employee": "E1", "name": "A"},
+			{"employee": "E9", "name": "B"},
+		]
+		self.assertEqual([row["name"] for row in punches_for_team(waiting, ["E1"], False)], ["A"])
+		self.assertEqual(len(punches_for_team(waiting, [], True)), 2)
 
 		def encoded(image):
 			buf = BytesIO()
 			image.convert("RGB").save(buf, format="JPEG", quality=90)
 			return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
-		flat = Image.new("RGB", (180, 220), (140, 140, 140))
+		self.assertEqual(assess_photo(encoded(Image.new("RGB", (100, 80), (140, 140, 140))))["error"], MSG_SMALL)
+		self.assertGreaterEqual(MIN_LONG_SIDE, 480)
+		flat = Image.new("RGB", (200, 160), (140, 140, 140)).resize((520, 640))
 		self.assertEqual(assess_photo(encoded(flat))["error"], MSG_BLUR)
-		dark = ImageEnhance.Brightness(Image.new("RGB", (180, 220), (80, 80, 80))).enhance(0.1)
+		dark = ImageEnhance.Brightness(Image.new("RGB", (200, 160), (80, 80, 80))).enhance(0.1).resize((520, 640))
 		self.assertEqual(assess_photo(encoded(dark))["error"], MSG_DARK)
-		blown = Image.new("RGB", (180, 220), (255, 255, 255))
+		blown = Image.new("RGB", (200, 160), (255, 255, 255)).resize((520, 640))
 		self.assertEqual(assess_photo(encoded(blown))["error"], MSG_BRIGHT)
-		stripes = Image.new("L", (180, 220), 30)
-		for x in range(0, 180, 6):
-			for y in range(220):
+		stripes = Image.new("L", (52, 64), 30)
+		for x in range(0, 52, 4):
+			for y in range(64):
 				stripes.putpixel((x, y), 210)
+		stripes = stripes.resize((520, 640), Image.NEAREST)
 		none = assess_photo(encoded(stripes))
 		self.assertEqual(none["error"], MSG_NONE)
 		self.assertEqual(none["faces"], 0)
