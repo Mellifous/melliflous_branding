@@ -267,6 +267,18 @@ def waiting_block(pending) -> str:
 	return ""
 
 
+def visible_employee_ids(rows) -> list:
+	"""Ids for the people on the team list. Those rows are keyed by name."""
+	found = []
+	for row in rows or []:
+		if not isinstance(row, dict):
+			continue
+		name = clean(row.get("name") or row.get("employee"))
+		if name and name not in found:
+			found.append(name)
+	return found
+
+
 def punches_for_team(punches, employee_ids, sees_all) -> list:
 	"""Owners see every waiting punch. A manager sees only their own team."""
 	if sees_all:

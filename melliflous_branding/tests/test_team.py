@@ -17,6 +17,7 @@ from melliflous_branding.daily import (
 	gps_problem,
 	manual_mark,
 	punches_for_team,
+	visible_employee_ids,
 	request_block,
 	review_checkin,
 	waiting_block,
@@ -196,6 +197,23 @@ class TeamTests(unittest.TestCase):
 		self.assertEqual(none, [])
 		self.assertEqual(none_counts, {})
 		self.assertEqual(team_empty_reason("", none, none_counts, 0), "No Active Employee records.")
+
+	def test_pending_punches_use_the_employee_name(self):
+		rows = [
+			{"name": "E1", "employee_name": "Raju", "status": "Active"},
+			{"employee": "E2", "employee_name": "Mina"},
+			{"employee_name": "No id"},
+			"E3",
+		]
+		self.assertEqual(visible_employee_ids(rows), ["E1", "E2"])
+		waiting = [
+			{"employee": "E1", "name": "P1"},
+			{"employee": "E9", "name": "P9"},
+		]
+		self.assertEqual([row["name"] for row in punches_for_team(waiting, visible_employee_ids(rows), False)], ["P1"])
+		records = (PACKAGE / "team_records.py").read_text()
+		self.assertIn("visible_employee_ids(visible)", records)
+		self.assertNotIn('[row["employee"] for row in visible]', records)
 
 	def test_pages_and_the_seven_pm_note_are_wired_once(self):
 		hooks = (PACKAGE / "hooks.py").read_text()

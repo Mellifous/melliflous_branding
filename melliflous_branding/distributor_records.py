@@ -2123,7 +2123,7 @@ def _follow_up_facts(profiles):
 			if "outstanding_amount" in columns and "due_date" in columns:
 				for chunk in _chunks(customers, 300):
 					for row in frappe.db.sql(
-						"""
+						f"""
 						select customer, company, coalesce(sum(outstanding_amount), 0) as overdue
 						from `tabSales Invoice`
 						where docstatus = 1 and outstanding_amount > 0 and due_date < %s

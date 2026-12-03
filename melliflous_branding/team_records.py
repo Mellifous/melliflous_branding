@@ -22,6 +22,7 @@ from melliflous_branding.daily import (
 	face_verdict,
 	manual_mark,
 	punches_for_team,
+	visible_employee_ids,
 	missing_notice,
 	pin_block,
 	prepare_daily,
@@ -328,7 +329,7 @@ def team_today(company=None) -> dict:
 		"empty_reason": team_empty_reason(chosen, visible, counts, other, read_error),
 		"rows": team_board(visible, tasks, vans, _punches("", day), todos, day),
 		"pending_pins": pending,
-		"pending_punches": punches_for_team(_pending_punches(), [row["employee"] for row in visible], view["all"]),
+		"pending_punches": punches_for_team(_pending_punches(), visible_employee_ids(visible), view["all"]),
 		"can_mark": bool(view["all"]),
 	}
 
