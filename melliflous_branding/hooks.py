@@ -56,6 +56,12 @@ boot_session = ["melliflous_branding.boot.boot_session"]
 after_request = ["melliflous_branding.boot.inject_pwa_head"]
 before_request = ["melliflous_branding.card_access_records.guard_request"]
 
+# Desk opens a page with get_doc("Page"), which needs System Manager.
+# Sales Manager and Sales User are on the page roles, so load it that way.
+override_whitelisted_methods = {
+	"frappe.desk.desk_page.getpage": "melliflous_branding.page_access.getpage",
+}
+
 # Home/Team Files is created on install and again on every migrate if it is
 # missing. The same migrate gives Raven User to enabled desk users when that
 # role exists.
