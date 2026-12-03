@@ -2,6 +2,7 @@
 # License: MIT. See license.txt
 
 import json
+import re
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
@@ -503,6 +504,28 @@ class TestFollowUp(unittest.TestCase):
 		row = {"last_order_date": TODAY, "achievement_pct": 80, "open_complaints": 0, "overdue_amount": 0}
 		row.update(overrides)
 		return row
+
+	def test_missing_van_permission_does_not_fail_the_profile(self):
+		body = (PACKAGE / "distributor_records.py").read_text().split("def _van_secondary_lines", 1)[1].split("\ndef ", 1)[0]
+		self.assertEqual(body.count("except frappe.PermissionError"), 2)
+		self.assertIn('frappe.get_list("Van"', body)
+		self.assertIn('frappe.get_list(\n\t\t\t"Van Daily Report"', body)
+
+	def test_overdue_sql_inserts_the_company_wall(self):
+		"""A plain string would send {_wall()} to MariaDB and the report would fail."""
+		body = (PACKAGE / "distributor_records.py").read_text()
+		facts = body.split("def _follow_up_facts", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("coalesce(sum(outstanding_amount), 0) as overdue", facts)
+		self.assertIsNone(
+			re.search(r'(?<!f)(?:"""|\'\'\')(?:(?!"""|\'\'\').)*\{_wall\(\)\}', body, re.S)
+		)
+		self.assertIsNone(
+			re.search(
+				r'(?<!f)(?:"""|\'\'\')(?:(?!"""|\'\'\').)*\{_wall\(\)\}',
+				(PACKAGE / "pipeline_records.py").read_text(),
+				re.S,
+			)
+		)
 
 	def test_each_reason_and_the_boundaries(self):
 		rows = follow_up_rows(
