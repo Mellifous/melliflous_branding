@@ -91,7 +91,13 @@ def _quietly(title, fn):
 
 def _viewer(user=None) -> dict:
 	user = user or frappe.session.user
-	return {"user": user, "roles": frappe.get_roles(user), "sales_persons": sales_persons_for_user(user)}
+	viewer = {"user": user, "roles": frappe.get_roles(user), "sales_persons": sales_persons_for_user(user)}
+	from melliflous_branding.bundle_records import assigned_distributors
+
+	names = assigned_distributors(user)
+	if names is not None:
+		viewer["distributor_names"] = set(names)
+	return viewer
 
 
 def _throw(exc):
@@ -106,14 +112,36 @@ def require_signed_in() -> str:
 
 
 def _limited_user(user=None):
-	"""A Sales User who is not a manager. None means the DocType permission is enough."""
+	"""A Sales User who is not a manager. None means the DocType permission is enough.
+
+	Create & Edit or Full on Distributor 360 sees every distributor in the
+	person's companies, not only the ones assigned to them.
+	"""
+	from melliflous_branding.bundles import sees_every_distributor
+
 	user = user or frappe.session.user
 	if not user or user == "Administrator":
 		return None
 	roles = set(frappe.get_roles(user))
-	if roles.intersection({"System Manager", "Sales Manager"}) or "Sales User" not in roles:
+	if sees_every_distributor(roles, _distributor_card_level(user)):
 		return None
 	return user
+
+
+def _distributor_card_level(user) -> str:
+	"""The person's own Distributor 360 row. The tier default does not count.
+
+	Seeded Employee Full would otherwise show every distributor to every Sales User.
+	"""
+	try:
+		from melliflous_branding.card_access import _person_level
+		from melliflous_branding.card_access_records import _identity, _stored
+
+		email, _roles = _identity(user)
+		_rules, people = _stored()
+		return _person_level("distributor", user, people, email) or ""
+	except Exception:
+		return ""
 
 
 def _profile_match_sql(user, persons, table="`tabDistributor Profile`") -> str:
@@ -128,12 +156,14 @@ def _profile_match_sql(user, persons, table="`tabDistributor Profile`") -> str:
 def profile_permission_query(user=None):
 	from melliflous_branding.company_records import doctype_condition, merge_conditions
 
+	from melliflous_branding.bundle_records import assigned_distributors, distributor_limit_sql
+
 	user = user or frappe.session.user
 	limited = _limited_user(user)
 	assigned = ""
 	if limited:
 		assigned = _profile_match_sql(limited, sales_persons_for_user(limited))
-	return merge_conditions(assigned, doctype_condition(user, "Distributor Profile"))
+	return merge_conditions(assigned, distributor_limit_sql(assigned_distributors(user)), doctype_condition(user, "Distributor Profile"))
 
 
 def _activity_permission_query(user, table, identity_columns, sales_person_column=False):

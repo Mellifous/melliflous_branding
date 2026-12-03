@@ -102,7 +102,7 @@ def access_board() -> dict:
 			order_by="creation desc",
 			limit=20,
 		)
-	return {
+	board = {
 		"cards": [
 			{
 				"key": card["key"],
@@ -118,6 +118,10 @@ def access_board() -> dict:
 		"users": _desk_users(),
 		"logs": logs,
 	}
+	from melliflous_branding.bundle_records import bundle_payload
+
+	board.update(bundle_payload())
+	return board
 
 
 @frappe.whitelist()
@@ -228,7 +232,7 @@ def _write_card(key, manager, employee, people) -> None:
 	doc.employee_level = employee
 	doc.people = []
 	for user, level in people.items():
-		doc.append("people", {"user": user, "level": level})
+		doc.append("people", {"user": user, "level": level or "No access"})
 	doc.save(ignore_permissions=True)
 
 
@@ -289,8 +293,12 @@ def _clean_people(raw) -> dict:
 		if not isinstance(row, dict):
 			continue
 		user = (row.get("user") or "").strip()
-		level = normalize_level(row.get("level"))
-		if not user or not level or _locked_user(user):
+		if "level" not in row:
+			continue
+		raw_level = row.get("level")
+		explicit_none = str(raw_level or "").strip().casefold() in {"", "no access", "none"}
+		level = "" if explicit_none else normalize_level(raw_level)
+		if not user or (not level and not explicit_none) or _locked_user(user):
 			continue
 		if frappe.db.exists("User", user):
 			cleaned[user] = level
