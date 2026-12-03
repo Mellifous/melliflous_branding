@@ -505,6 +505,12 @@ class TestFollowUp(unittest.TestCase):
 		row.update(overrides)
 		return row
 
+	def test_missing_van_permission_does_not_fail_the_profile(self):
+		body = (PACKAGE / "distributor_records.py").read_text().split("def _van_secondary_lines", 1)[1].split("\ndef ", 1)[0]
+		self.assertEqual(body.count("except frappe.PermissionError"), 2)
+		self.assertIn('frappe.get_list("Van"', body)
+		self.assertIn('frappe.get_list(\n\t\t\t"Van Daily Report"', body)
+
 	def test_overdue_sql_inserts_the_company_wall(self):
 		"""A plain string would send {_wall()} to MariaDB and the report would fail."""
 		body = (PACKAGE / "distributor_records.py").read_text()

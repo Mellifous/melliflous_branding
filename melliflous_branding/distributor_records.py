@@ -797,7 +797,10 @@ def _van_secondary_lines(customer, company, start, end):
 	van_filters = {"distributor": customer, "van_type": "Distributor Van"}
 	if company and frappe.db.has_column("Van", "company"):
 		van_filters["company"] = company
-	vans = frappe.get_list("Van", filters=van_filters, pluck="name", limit=0)
+	try:
+		vans = frappe.get_list("Van", filters=van_filters, pluck="name", limit=0)
+	except frappe.PermissionError:
+		return []
 	if not vans:
 		return []
 	report_filters = {
@@ -807,12 +810,15 @@ def _van_secondary_lines(customer, company, start, end):
 	}
 	if company and frappe.db.has_column("Van Daily Report", "company"):
 		report_filters["company"] = company
-	reports = frappe.get_list(
-		"Van Daily Report",
-		filters=report_filters,
-		fields=["name", "date", "entry_mode", "company"],
-		limit=0,
-	)
+	try:
+		reports = frappe.get_list(
+			"Van Daily Report",
+			filters=report_filters,
+			fields=["name", "date", "entry_mode", "company"],
+			limit=0,
+		)
+	except frappe.PermissionError:
+		return []
 	if not reports:
 		return []
 	by_name = {row.name: row for row in reports}

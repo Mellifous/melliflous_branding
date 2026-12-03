@@ -526,6 +526,18 @@ def _reports(vans, start, end):
 	)
 
 
+def _list_or_empty(doctype, **kwargs):
+	"""Linked lists on the van page. A Van Reader may not be allowed to read them.
+
+	get_list raises when the role has no permission on that DocType. The page
+	still opens, and that section stays empty.
+	"""
+	try:
+		return frappe.get_list(doctype, **kwargs)
+	except frappe.PermissionError:
+		return []
+
+
 def _attach_territory(vans) -> None:
 	"""Customer territory, then the distributor profile. Company vans stay blank."""
 	names = []
@@ -535,12 +547,12 @@ def _attach_territory(vans) -> None:
 			names.append(party)
 	found = {}
 	if names and frappe.db.table_exists("Customer") and frappe.db.has_column("Customer", "territory"):
-		for row in frappe.get_list("Customer", filters={"name": ["in", names]}, fields=["name", "territory"], limit=0):
+		for row in _list_or_empty("Customer", filters={"name": ["in", names]}, fields=["name", "territory"], limit=0):
 			if row.territory:
 				found[row.name] = row.territory
 	missing = [name for name in names if name not in found]
 	if missing and frappe.db.table_exists("Distributor Profile") and frappe.db.has_column("Distributor Profile", "territory"):
-		for row in frappe.get_list(
+		for row in _list_or_empty(
 			"Distributor Profile",
 			filters={"customer": ["in", missing]},
 			fields=["customer", "territory"],
@@ -584,7 +596,7 @@ def _report_lines(reports):
 def _invoices(vans, start, end):
 	if not vans or not frappe.db.has_column("Sales Invoice", "custom_van"):
 		return []
-	return frappe.get_list(
+	return _list_or_empty(
 		"Sales Invoice",
 		filters={"custom_van": ["in", list(vans)], "posting_date": ["between", [_iso(start), _iso(end)]], "docstatus": 1},
 		fields=["name", "custom_van as van", "posting_date", "grand_total", "docstatus"],

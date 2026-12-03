@@ -310,6 +310,13 @@ class TestVans(unittest.TestCase):
 		records = (package / "van_records.py").read_text()
 		self.assertNotIn('hasattr(row, "as_dict")', records)
 		self.assertIn("plain_row", records)
+		self.assertIn("def _list_or_empty", records)
+		self.assertIn('except frappe.PermissionError', records)
+		invoices = records.split("def _invoices", 1)[1].split("\ndef ", 1)[0]
+		territory = records.split("def _attach_territory", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn('_list_or_empty(\n\t\t"Sales Invoice"', invoices)
+		self.assertIn('_list_or_empty("Customer"', territory)
+		self.assertIn('_list_or_empty(\n\t\t\t"Distributor Profile"', territory)
 		self.assertIn("/desk/melliflous-branding/van", (package / "melliflous_branding/page/vans_360/vans_360.js").read_text())
 		self.assertIn("/desk/melliflous-branding/van", (package / "melliflous_branding/page/van/van.js").read_text())
 
