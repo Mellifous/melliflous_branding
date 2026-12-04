@@ -194,26 +194,53 @@ def card_permission_query(user, card) -> str:
 
 
 def _upsert_perm(doctype, rights) -> None:
+	_copy_missing_standard_perms(doctype)
 	name = frappe.db.get_value("Custom DocPerm", {"parent": doctype, "role": SYNC_ROLE, "permlevel": 0}, "name")
 	if rights is None:
 		if name:
 			frappe.delete_doc("Custom DocPerm", name, ignore_permissions=True, force=True)
-		return
-	payload = {bit: int(rights.get(bit) or 0) for bit in PERM_BITS}
-	if name:
+	elif name:
+		payload = {bit: int(rights.get(bit) or 0) for bit in PERM_BITS}
 		frappe.db.set_value("Custom DocPerm", name, payload, update_modified=False)
+	else:
+		payload = {bit: int(rights.get(bit) or 0) for bit in PERM_BITS}
+		frappe.get_doc(
+			{
+				"doctype": "Custom DocPerm",
+				"parent": doctype,
+				"parenttype": "DocType",
+				"parentfield": "permissions",
+				"role": SYNC_ROLE,
+				"permlevel": 0,
+				**payload,
+			}
+		).insert(ignore_permissions=True)
+	frappe.clear_cache(doctype=doctype)
+
+
+def _copy_missing_standard_perms(doctype) -> None:
+	"""Keep Sales User, the van roles, and the other DocType rows.
+
+	One Custom DocPerm for Team Manager would otherwise be the only permission
+	left, and the desk would not list Van Daily Report for anyone else.
+	"""
+	from melliflous_branding.card_access import missing_standard_perms
+	from melliflous_branding.price_lists import copied_standard_perm
+
+	if not frappe.db.table_exists("DocPerm") or not frappe.db.table_exists("Custom DocPerm"):
 		return
-	frappe.get_doc(
-		{
-			"doctype": "Custom DocPerm",
-			"parent": doctype,
-			"parenttype": "DocType",
-			"parentfield": "permissions",
-			"role": SYNC_ROLE,
-			"permlevel": 0,
-			**payload,
-		}
-	).insert(ignore_permissions=True)
+	standard = frappe.get_all("DocPerm", filters={"parent": doctype}, fields=["*"]) or []
+	custom = frappe.get_all(
+		"Custom DocPerm",
+		filters={"parent": doctype},
+		fields=["role", "permlevel", "if_owner"],
+	) or []
+	columns = set(frappe.db.get_table_columns("Custom DocPerm") or [])
+	for row in missing_standard_perms(standard, custom):
+		payload = copied_standard_perm(row, doctype)
+		if columns:
+			payload = {key: value for key, value in payload.items() if key == "doctype" or key in columns}
+		frappe.get_doc(payload).insert(ignore_permissions=True)
 
 
 def _write_card(key, manager, employee, people) -> None:
