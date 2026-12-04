@@ -120,6 +120,40 @@ def clean(value) -> str:
 	return " ".join(str(value or "").split())
 
 
+def perm_key(row) -> tuple:
+	"""Role, level, and if-owner. Those three identify one permission row."""
+	data = row if isinstance(row, dict) else {}
+	role = clean(data.get("role") if isinstance(row, dict) else getattr(row, "role", ""))
+	level = data.get("permlevel") if isinstance(row, dict) else getattr(row, "permlevel", 0)
+	owner = data.get("if_owner") if isinstance(row, dict) else getattr(row, "if_owner", 0)
+	try:
+		level = int(level or 0)
+	except (TypeError, ValueError):
+		level = 0
+	try:
+		owner = int(owner or 0)
+	except (TypeError, ValueError):
+		owner = 0
+	return role, level, owner
+
+
+def missing_standard_perms(standard_rows, custom_rows) -> list:
+	"""DocPerm rows still missing from Custom DocPerm.
+
+	Frappe drops every DocPerm on a DocType as soon as one Custom DocPerm
+	exists. The DocType's own roles have to be copied before Team Manager is added.
+	"""
+	have = {perm_key(row) for row in custom_rows or []}
+	missing = []
+	for row in standard_rows or []:
+		key = perm_key(row)
+		if not key[0] or key in have:
+			continue
+		have.add(key)
+		missing.append(row)
+	return missing
+
+
 def seed_rules() -> dict:
 	"""Every tier can do everything. Migrate must not take a card away."""
 	return {card["key"]: {tier: "Full" for tier in TIERS} for card in CARDS}

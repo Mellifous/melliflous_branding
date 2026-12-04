@@ -11,6 +11,7 @@ from melliflous_branding.card_access import (
 	SYNC_ROLE,
 	can_access,
 	match_request,
+	missing_standard_perms,
 	role_rights,
 	seed_rules,
 	tier_of,
@@ -157,6 +158,27 @@ class CardAccessTests(unittest.TestCase):
 		self.assertEqual(edit["create"], 1)
 		self.assertEqual(edit["delete"], 0)
 		self.assertIsNone(role_rights(""))
+
+	def test_a_team_manager_row_does_not_drop_the_doctype_roles(self):
+		standard = [
+			{"role": "Sales User", "permlevel": 0, "if_owner": 0, "read": 1, "create": 1, "write": 1, "submit": 1},
+			{"role": "Sales Manager", "permlevel": 0, "read": 1, "create": 1, "write": 1, "submit": 1},
+			{"role": "Van Editor", "permlevel": 0, "read": 1, "create": 1, "write": 1, "submit": 1},
+			{"role": "Van Reader", "permlevel": 0, "read": 1, "create": 0, "write": 0},
+			{"role": "Van Manager", "permlevel": 0, "read": 1, "create": 1, "delete": 1},
+			{"role": "System Manager", "permlevel": 0, "read": 1, "create": 1},
+		]
+		custom = [{"role": "Team Manager", "permlevel": 0, "if_owner": 0, "read": 1, "create": 1}]
+		missing = missing_standard_perms(standard, custom)
+		self.assertEqual(
+			{row["role"] for row in missing},
+			{"Sales User", "Sales Manager", "Van Editor", "Van Reader", "Van Manager", "System Manager"},
+		)
+		self.assertEqual(missing_standard_perms(standard, custom + standard), [])
+		records = (PACKAGE / "card_access_records.py").read_text()
+		upsert = records.split("def _upsert_perm", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("_copy_missing_standard_perms(doctype)", upsert)
+		self.assertNotIn("add_roles", records.split("def _copy_missing_standard_perms", 1)[1].split("\ndef ", 1)[0])
 
 	def test_the_screen_the_hook_and_the_manager_role_are_wired(self):
 		hooks = (PACKAGE / "hooks.py").read_text()
