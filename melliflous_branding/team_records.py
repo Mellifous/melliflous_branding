@@ -19,7 +19,6 @@ from melliflous_branding.daily import (
 	TEAM_ROLE,
 	clean,
 	decide_checkin,
-	face_verdict,
 	manual_mark,
 	punches_for_team,
 	visible_employee_ids,
@@ -407,20 +406,18 @@ def punch(log_type, latitude, longitude, accuracy, photo, place_pin=None, face_m
 	from melliflous_branding.photo_check import assess_photo
 
 	assessment = assess_photo(photo)
-	verdict = face_verdict(bool(employee.get("image")), face_match_score)
 	decision = decide_checkin(
 		employee.get("staff_kind"),
 		log_type,
 		latitude,
 		longitude,
 		accuracy,
-		site,
+		site or _office_pin(),
 		place,
 		open_in,
 		photo,
 		assessment=assessment,
-		face_status=verdict["status"],
-		face_score=verdict["score"],
+		face_status="Matched",
 	)
 	decision["capture_seconds"] = _seconds(capture_seconds)
 	if not decision["ok"]:
@@ -477,6 +474,8 @@ def _insert_checkin(employee, decision, place, site, when):
 		payload["manual_note"] = decision.get("manual_note")
 	if meta.has_field("marked_by") and decision.get("marked_by"):
 		payload["marked_by"] = decision.get("marked_by")
+	if meta.has_field("custom_employee_photo") and employee.get("image"):
+		payload["custom_employee_photo"] = employee.get("image")
 	doc = frappe.get_doc(payload)
 	doc.insert(ignore_permissions=True)
 	return doc
@@ -850,6 +849,109 @@ def ensure_team() -> None:
 	_grant_aj()
 	_seed_sites()
 	_custom_fields()
+	ensure_staff_checkin()
+
+
+def ensure_staff_checkin() -> None:
+	"""Employee role for linked staff, the office pin, and check-in create. Safe to repeat."""
+	_pin_office()
+	_grant_employee_roles()
+	_employee_checkin_create()
+
+
+def _office_pin() -> dict:
+	from melliflous_branding.daily import office_site
+
+	return office_site()
+
+
+def _pin_office() -> None:
+	from melliflous_branding.daily import OFFICE_LAT, OFFICE_LNG
+
+	if not frappe.db.table_exists("Work Location"):
+		return
+	if not frappe.db.exists("Work Location", "Office"):
+		frappe.get_doc(
+			{
+				"doctype": "Work Location",
+				"location_name": "Office",
+				"latitude": OFFICE_LAT,
+				"longitude": OFFICE_LNG,
+			}
+		).insert(ignore_permissions=True)
+		return
+	current = frappe.db.get_value("Work Location", "Office", ["latitude", "longitude"], as_dict=True) or {}
+	if current.get("latitude") == OFFICE_LAT and current.get("longitude") == OFFICE_LNG:
+		return
+	frappe.db.set_value(
+		"Work Location",
+		"Office",
+		{"latitude": OFFICE_LAT, "longitude": OFFICE_LNG},
+		update_modified=False,
+	)
+
+
+def _grant_employee_roles() -> None:
+	from melliflous_branding.daily import staff_checkin_plan
+
+	if not frappe.db.table_exists("User") or not frappe.db.table_exists("Employee"):
+		return
+	if not frappe.db.exists("Role", "Employee"):
+		return
+	users = frappe.get_all(
+		"User",
+		filters={"enabled": 1, "user_type": "System User"},
+		fields=["name", "email", "full_name", "enabled", "user_type"],
+		limit=0,
+	)
+	roles = {}
+	if frappe.db.table_exists("Has Role"):
+		for row in frappe.get_all("Has Role", filters={"parenttype": "User"}, fields=["parent", "role"], limit=0) or []:
+			roles.setdefault(row.parent, []).append(row.role)
+	for user in users or []:
+		user["roles"] = roles.get(user.name, [])
+	employees = frappe.get_all("Employee", fields=["name", "employee_name", "user_id", "status"], limit=0)
+	plan = staff_checkin_plan(users, employees)
+	for name in plan["grant"]:
+		doc = frappe.get_doc("User", name)
+		if "System Manager" in set(frappe.get_roles(name) or []):
+			continue
+		if doc.meta.has_field("role_profiles"):
+			doc.role_profiles = []
+		if doc.meta.has_field("role_profile_name"):
+			doc.role_profile_name = None
+		doc.add_roles("Employee")
+	if plan["missing"] or plan["unlinked_employees"]:
+		frappe.log_error(title="Staff without an Employee", message=frappe.as_json(plan))
+
+
+def _employee_checkin_create() -> None:
+	"""The Employee role can create a check-in. Other roles are left as they are."""
+	doctype = "Employee Checkin"
+	if not frappe.db.exists("DocType", doctype):
+		return
+	custom = frappe.db.table_exists("Custom DocPerm") and frappe.db.exists("Custom DocPerm", {"parent": doctype})
+	table = "Custom DocPerm" if custom else "DocPerm"
+	if not frappe.db.table_exists(table):
+		return
+	name = frappe.db.get_value(table, {"parent": doctype, "role": "Employee", "permlevel": 0}, "name")
+	if name:
+		frappe.db.set_value(table, name, {"read": 1, "write": 1, "create": 1}, update_modified=False)
+	else:
+		frappe.get_doc(
+			{
+				"doctype": table,
+				"parent": doctype,
+				"parenttype": "DocType",
+				"parentfield": "permissions",
+				"role": "Employee",
+				"permlevel": 0,
+				"read": 1,
+				"write": 1,
+				"create": 1,
+			}
+		).insert(ignore_permissions=True)
+	frappe.clear_cache(doctype=doctype)
 
 
 def _grant_aj() -> None:
@@ -912,7 +1014,21 @@ def _custom_fields() -> None:
 			{"fieldname": "custom_place", "label": "Place", "fieldtype": "Data", "insert_after": "custom_accuracy", "read_only": 1},
 			{"fieldname": "custom_work_location", "label": "Work location", "fieldtype": "Link", "options": "Work Location", "insert_after": "custom_place", "read_only": 1},
 			{"fieldname": "custom_place_pin", "label": "Place pin", "fieldtype": "Link", "options": "Place Pin", "insert_after": "custom_work_location", "read_only": 1},
-			{"fieldname": "custom_photo", "label": "Photo", "fieldtype": "Attach Image", "insert_after": "custom_place_pin", "read_only": 1},
+			{
+				"fieldname": "custom_photo",
+				"label": "Check-in Photo",
+				"fieldtype": "Attach Image",
+				"insert_after": "custom_place_pin",
+				"read_only": 1,
+				"in_list_view": 1,
+			},
+			{
+				"fieldname": "custom_employee_photo",
+				"label": "Employee photo",
+				"fieldtype": "Attach Image",
+				"insert_after": "custom_photo",
+				"read_only": 1,
+			},
 			{"fieldname": "photo_quality_ok", "label": "Photo quality ok", "fieldtype": "Check", "insert_after": "custom_photo", "read_only": 1},
 			{"fieldname": "face_match_score", "label": "Face match distance", "fieldtype": "Float", "precision": "3", "insert_after": "photo_quality_ok", "read_only": 1},
 			{

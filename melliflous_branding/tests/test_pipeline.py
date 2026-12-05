@@ -397,7 +397,7 @@ class PipelineStageTests(unittest.TestCase):
 		for doctype in WATCHED_DOCTYPES:
 			self.assertIn(doctype, hooks)
 		self.assertIn("pipeline_records.note_pipeline_document", hooks)
-		self.assertIn("20261201i", hooks)
+		self.assertIn("20261205a", hooks)
 		self.assertIn("js/dispatch.js", hooks)
 		self.assertNotIn(".submit(", records)
 		self.assertIn("docstatus = 0", records)
