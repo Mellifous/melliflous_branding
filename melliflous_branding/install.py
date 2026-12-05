@@ -66,6 +66,14 @@ def after_migrate():
 
 		frappe.logger("melliflous_branding").exception("Could not seed card access")
 	try:
+		from melliflous_branding.team_records import ensure_team
+
+		ensure_team()
+	except Exception:
+		import frappe
+
+		frappe.logger("melliflous_branding").exception("Could not set up staff check-in")
+	try:
 		from melliflous_branding.quick_actions_workspace import remove_quick_actions_workspace
 
 		remove_quick_actions_workspace()

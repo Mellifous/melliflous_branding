@@ -10,7 +10,10 @@ from melliflous_branding.daily import (
 	ACCURACY_M,
 	OWNER_EMAIL,
 	RADIUS_M,
+	OFFICE_LAT,
+	OFFICE_LNG,
 	SEED_SITES,
+	staff_checkin_plan,
 	TEAM_ROLE,
 	decide_checkin,
 	face_verdict,
@@ -35,16 +38,37 @@ from melliflous_branding.daily import (
 )
 
 PACKAGE = Path(__file__).resolve().parents[1]
-OFFICE = {"name": "Office", "location_name": "Office", "latitude": 26.1, "longitude": 85.4}
+OFFICE = {"name": "Office", "location_name": "Office", "latitude": OFFICE_LAT, "longitude": OFFICE_LNG}
 PHOTO = "data:image/jpeg;base64," + ("a" * 40)
 PASSING = {"ok": True, "faces": 1, "sharpness": 800, "brightness": 120, "hot": 0}
 
 
 def near_office():
-	return 26.1001, 85.4
+	return OFFICE_LAT + 0.0001, OFFICE_LNG
 
 
 class TeamTests(unittest.TestCase):
+	def test_linked_staff_get_the_employee_role_and_system_managers_do_not(self):
+		users = [
+			{"name": "anukumari@skgourmetspices.com", "email": "anukumari@skgourmetspices.com", "full_name": "Anu Kumari", "enabled": 1, "user_type": "System User", "roles": ["Sales User"]},
+			{"name": "priti@skgourmetspices.com", "email": "priti@skgourmetspices.com", "full_name": "Priti", "enabled": 1, "user_type": "System User", "roles": ["Sales User", "Employee"]},
+			{"name": "akash@skgourmetspices.com", "email": "akash@skgourmetspices.com", "full_name": "AJ", "enabled": 1, "user_type": "System User", "roles": ["System Manager"]},
+			{"name": "new@example.com", "email": "new@example.com", "full_name": "New", "enabled": 1, "user_type": "System User", "roles": ["Sales User"]},
+			{"name": "Administrator", "email": "admin@example.com", "enabled": 1, "user_type": "System User", "roles": ["Administrator"]},
+		]
+		employees = [
+			{"name": "HR-ANU", "employee_name": "Anu Kumari", "user_id": "anukumari@skgourmetspices.com", "status": "Active"},
+			{"name": "HR-PRI", "employee_name": "Priti", "user_id": "priti@skgourmetspices.com", "status": "Active"},
+			{"name": "HR-AJ", "employee_name": "AJ", "user_id": "akash@skgourmetspices.com", "status": "Active"},
+			{"name": "HR-BLANK", "employee_name": "No Login", "user_id": "", "status": "Active"},
+		]
+		plan = staff_checkin_plan(users, employees)
+		self.assertEqual(plan["grant"], ["anukumari@skgourmetspices.com"])
+		self.assertEqual([row["user"] for row in plan["missing"]], ["new@example.com"])
+		self.assertEqual(plan["unlinked_employees"][0]["employee"], "HR-BLANK")
+		self.assertNotIn("System Manager", plan["grant"])
+		self.assertNotIn("HR Manager", str(plan))
+
 	def test_access_is_the_team_manager_role_and_aj(self):
 		self.assertTrue(sees_team("Administrator", "", []))
 		self.assertTrue(sees_team("Priti", "priti@skgourmetspices.com", ["System Manager"]))
@@ -56,9 +80,9 @@ class TeamTests(unittest.TestCase):
 	def test_a_weak_fix_waits_and_a_sharp_fix_outside_50m_is_refused(self):
 		self.assertEqual(RADIUS_M, 50)
 		self.assertEqual(ACCURACY_M, 40)
-		self.assertAlmostEqual(haversine_m(26.1, 85.4, 26.1, 85.4), 0, places=3)
+		self.assertAlmostEqual(haversine_m(OFFICE_LAT, OFFICE_LNG, OFFICE_LAT, OFFICE_LNG), 0, places=3)
 		lat, lng = near_office()
-		self.assertLess(haversine_m(lat, lng, 26.1, 85.4), 50)
+		self.assertLess(haversine_m(lat, lng, OFFICE_LAT, OFFICE_LNG), 50)
 		accepted = decide_checkin("Office", "IN", lat, lng, 12, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertTrue(accepted["ok"])
 		self.assertEqual(accepted["status"], "Approved")
@@ -76,7 +100,11 @@ class TeamTests(unittest.TestCase):
 		sharp = decide_checkin("Office", "IN", lat, lng, 40, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertEqual(sharp["status"], "Approved")
 		empty = decide_checkin("Office", "IN", lat, lng, 5, {"location_name": "Office"}, None, False, PHOTO, assessment=PASSING)
-		self.assertIn("no pin", empty["message"])
+		self.assertTrue(empty["ok"])
+		self.assertEqual(empty["place"], "Office")
+		unset = decide_checkin("", "IN", lat, lng, 5, None, None, False, PHOTO, assessment=PASSING)
+		self.assertTrue(unset["ok"])
+		self.assertEqual(unset["place"], "Office")
 		self.assertIn("waiting", waiting_block({"name": "REQ-1"}))
 		self.assertEqual(waiting_block(None), "")
 		self.assertFalse(review_checkin("Pending Approval", "Approved", False)["ok"])
@@ -92,11 +120,13 @@ class TeamTests(unittest.TestCase):
 		place = {"name": "PIN-1", "place_name": "Market", "status": "Approved", "latitude": 26.1, "longitude": 85.4}
 		pending = dict(place, status="Pending")
 		refused = decide_checkin("Field sales", "IN", 26.1, 85.4, 8, None, pending, False, PHOTO, assessment=PASSING)
-		self.assertIn("approve", refused["message"])
+		self.assertFalse(refused["ok"])
+		self.assertIn("50 m", refused["message"])
 		ok = decide_checkin("Van", "IN", 26.1, 85.4, 8, None, place, False, PHOTO, assessment=PASSING)
 		self.assertTrue(ok["ok"])
-		missing = decide_checkin("Field sales", "IN", 26.1, 85.4, 8, None, None, False, PHOTO, assessment=PASSING)
-		self.assertIn("Choose", missing["message"])
+		missing = decide_checkin("Field sales", "IN", OFFICE_LAT, OFFICE_LNG, 8, None, None, False, PHOTO, assessment=PASSING)
+		self.assertTrue(missing["ok"])
+		self.assertEqual(missing["place"], "Office")
 		proposal = propose_pin("Market", 26.1, 85.4, 10, False, "Approved")
 		self.assertFalse(proposal["ok"])
 		saved = propose_pin("Market", 26.1, 85.4, 10, False, "Pending")
@@ -228,11 +258,10 @@ class TeamTests(unittest.TestCase):
 		self.assertIn("getUserMedia", check)
 		self.assertGreater(check.index("getUserMedia"), check.index("function beginPunch"))
 		self.assertIn('facingMode: "user"', check)
-		self.assertIn("no location pin yet", check)
+		self.assertIn("Take selfie", check)
+		self.assertIn("not linked to an Employee", check)
 		self.assertIn("Pending approval", check)
-		self.assertIn("check-oval", check)
-		self.assertIn("/assets/melliflous_branding/face/face-api.min.js?v=", check)
-		self.assertIn('FACE_ASSET = "20261201d"', check)
+		self.assertNotIn("face-api", check)
 		self.assertNotIn("jsdelivr", check)
 		self.assertNotIn("cdn.jsdelivr", check)
 		self.assertNotIn("not sharp enough", check)
@@ -302,12 +331,10 @@ class TeamTests(unittest.TestCase):
 		self.assertIn(f"const DARK_MIN = {DARK_MIN}", panel)
 		self.assertIn(f"const HOT_LEVEL = {HOT_LEVEL}", panel)
 		self.assertIn(f"const HOT_SHARE = {HOT_SHARE}", panel)
-		self.assertIn(f"const MATCH_MAX = {MATCH_MAX}", panel)
-		self.assertIn("const COUNTDOWN_MS = 3000", panel)
-		self.assertIn("const STEADY_MS = 1800", panel)
-		self.assertIn("Hold still...", panel)
-		self.assertIn("capture_seconds", panel)
-		for message in (MSG_BLUR, MSG_DARK, MSG_BRIGHT, MSG_NONE, MSG_MANY):
+		self.assertIn("Take selfie", panel)
+		self.assertIn('facingMode: "user"', panel)
+		self.assertNotIn("face-api", panel)
+		for message in (MSG_BLUR, MSG_DARK, MSG_BRIGHT):
 			self.assertIn(message, panel)
 		self.assertEqual(face_verdict(False, 0.1)["status"], "No reference photo")
 		self.assertEqual(face_verdict(True, 0.4)["status"], "Matched")
@@ -321,11 +348,11 @@ class TeamTests(unittest.TestCase):
 		self.assertEqual(matched["status"], "Approved")
 		self.assertTrue(matched["photo_quality_ok"])
 		miss = decide_checkin("Office", "IN", lat, lng, 12, OFFICE, None, False, PHOTO, assessment=PASSING, face_status="Not matched", face_score=0.9)
-		self.assertEqual(miss["status"], "Pending Approval")
-		self.assertIn("Face not matched", miss["hold_reason"])
+		self.assertEqual(miss["status"], "Approved")
+		self.assertNotIn("Face", miss["hold_reason"])
 		both = decide_checkin("Office", "IN", lat, lng, 80, OFFICE, None, False, PHOTO, assessment=PASSING, face_status="No reference photo")
 		self.assertIn("Weak GPS", both["hold_reason"])
-		self.assertIn("No reference photo", both["hold_reason"])
+		self.assertNotIn("reference photo", both["hold_reason"])
 		self.assertEqual(both["status"], "Pending Approval")
 		failed = decide_checkin("Office", "IN", None, None, None, OFFICE, None, False, PHOTO, assessment=PASSING)
 		self.assertTrue(failed["ok"])

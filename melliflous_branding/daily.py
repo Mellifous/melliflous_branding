@@ -15,6 +15,8 @@ OWNER_EMAIL = "akash@skgourmetspices.com"
 TEAM_ROLE = "Team Manager"
 RADIUS_M = 50
 ACCURACY_M = 40
+OFFICE_LAT = 26.649149
+OFFICE_LNG = 84.924559
 PHOTO_LIMIT = 5_000_000
 MATCH_MAX = 0.6
 FIELD_KINDS = frozenset({"Field sales", "Van"})
@@ -147,6 +149,73 @@ def face_verdict(has_reference, score) -> dict:
 	return {"status": "Not matched", "score": distance}
 
 
+def office_site() -> dict:
+	"""The office fence. Used when a person has no site pin of their own."""
+	return {"name": "Office", "location_name": "Office", "latitude": OFFICE_LAT, "longitude": OFFICE_LNG}
+
+
+def checkin_target(staff_kind, site, place) -> tuple:
+	"""Where this punch is measured from. An approved shop pin wins. Otherwise the office."""
+	kind = clean(staff_kind)
+	if kind in FIELD_KINDS and isinstance(place, dict) and clean(place.get("status")) == "Approved":
+		lat, lng = _coord(place.get("latitude")), _coord(place.get("longitude"))
+		if lat is not None and lng is not None:
+			return lat, lng, clean(place.get("place_name") or place.get("name")) or "Shop"
+	if isinstance(site, dict):
+		lat, lng = _coord(site.get("latitude")), _coord(site.get("longitude"))
+		if lat is not None and lng is not None:
+			return lat, lng, clean(site.get("location_name") or site.get("name")) or "Office"
+	return OFFICE_LAT, OFFICE_LNG, "Office"
+
+
+def staff_checkin_plan(users, employees) -> dict:
+	"""Who gets the Employee role, and which desk users have no Employee record.
+
+	Only an enabled System User with Employee.user_id set is granted Employee.
+	Administrator, Guest, and anyone who already has System Manager are skipped.
+	HR Manager is never granted. Employees are not created here.
+	"""
+	linked = set()
+	unlinked_employees = []
+	for row in employees or []:
+		if not isinstance(row, dict):
+			continue
+		status = clean(row.get("status") or "Active")
+		user_id = clean(row.get("user_id"))
+		if user_id:
+			linked.add(user_id.casefold())
+		elif status in {"", "Active"}:
+			unlinked_employees.append(
+				{
+					"employee": clean(row.get("name")),
+					"employee_name": clean(row.get("employee_name")),
+				}
+			)
+	grant = []
+	missing = []
+	for user in users or []:
+		if not isinstance(user, dict) or not user.get("enabled"):
+			continue
+		name = clean(user.get("name"))
+		if not name or name.casefold() in {"administrator", "guest"}:
+			continue
+		if clean(user.get("user_type") or "System User") != "System User":
+			continue
+		roles = {clean(role) for role in user.get("roles") or []}
+		if "System Manager" in roles:
+			continue
+		email = clean(user.get("email"))
+		keys = {name.casefold()}
+		if email:
+			keys.add(email.casefold())
+		if keys & linked:
+			if "Employee" not in roles:
+				grant.append(name)
+			continue
+		missing.append({"user": name, "full_name": clean(user.get("full_name")), "email": email})
+	return {"grant": grant, "missing": missing, "unlinked_employees": unlinked_employees}
+
+
 def gps_problem(lat, lng, accuracy) -> bool:
 	"""No fix, a denied or timed-out read, or a 0,0 coordinate."""
 	acc = _coord(accuracy)
@@ -201,23 +270,7 @@ def decide_checkin(
 			here_lat = 0
 		if here_lng is None or not (-180 <= here_lng <= 180):
 			here_lng = 0
-	kind = clean(staff_kind)
-	if kind in SITE_KINDS:
-		if not isinstance(site, dict) or _coord(site.get("latitude")) is None or _coord(site.get("longitude")) is None:
-			return _no("This site has no pin yet. Ask AJ to set it.")
-		target_lat, target_lng = _coord(site.get("latitude")), _coord(site.get("longitude"))
-		label = clean(site.get("location_name") or site.get("name"))
-	elif kind in FIELD_KINDS:
-		if not isinstance(place, dict):
-			return _no("Choose the shop or market you are at.")
-		if clean(place.get("status")) != "Approved":
-			return _no("That pin is still waiting for AJ to approve it.")
-		if _coord(place.get("latitude")) is None or _coord(place.get("longitude")) is None:
-			return _no("That place has no pin.")
-		target_lat, target_lng = _coord(place.get("latitude")), _coord(place.get("longitude"))
-		label = clean(place.get("place_name") or place.get("name"))
-	else:
-		return _no("Ask AJ to set your staff type.")
+	target_lat, target_lng, label = checkin_target(staff_kind, site, place)
 	action = clean(log_type).upper()
 	if action not in {"IN", "OUT"}:
 		return _no("Choose check in or check out.")
@@ -238,12 +291,6 @@ def decide_checkin(
 		reasons.append("GPS failed")
 	elif weak:
 		reasons.append("Weak GPS")
-	if face_status == "Not matched":
-		reasons.append("Face not matched")
-	elif face_status == "No reference photo":
-		reasons.append("No reference photo")
-	elif face_status != "Matched":
-		return _no("Take a live photo. A saved picture is not accepted.")
 	return {
 		"ok": True,
 		"distance": round(distance, 1),
