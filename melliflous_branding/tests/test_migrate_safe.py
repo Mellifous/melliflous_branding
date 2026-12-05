@@ -70,6 +70,12 @@ class MigrateSafeTests(unittest.TestCase):
 		photo = records.split('"fieldname": "custom_photo"', 1)[1].split("},", 1)[0]
 		self.assertNotIn("in_list_view", photo)
 		self.assertIn("Attach Image", photo)
+		self.assertIn('"read_only": 0', photo)
+		self.assertIn("custom_checkin_section", photo)
+		form = (PACKAGE / "public" / "js" / "employee_checkin.js").read_text()
+		self.assertIn("custom_photo", form)
+		self.assertIn('"read_only", 0', form)
+		self.assertIn('"Employee Checkin": "public/js/employee_checkin.js"', (PACKAGE / "hooks.py").read_text())
 		pin = records.split("def _pin_office", 1)[1].split("\ndef ", 1)[0]
 		self.assertIn('has_column("Work Location", "latitude")', pin)
 		self.assertIn('has_column("Work Location", "longitude")', pin)

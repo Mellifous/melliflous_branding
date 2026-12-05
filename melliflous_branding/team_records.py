@@ -1044,25 +1044,32 @@ def _custom_fields() -> None:
 				"depends_on": "eval:doc.custom_staff_kind=='Van' || doc.custom_staff_kind=='Field sales'",
 			},
 		]
-	if frappe.db.table_exists("Employee Checkin"):
+	# The DocType row is the check. A cached table list can miss a table that exists.
+	if frappe.db.exists("DocType", "Employee Checkin"):
 		fields["Employee Checkin"] = [
 			{"fieldname": "custom_accuracy", "label": "Accuracy (m)", "fieldtype": "Float", "insert_after": "longitude", "read_only": 1},
 			{"fieldname": "custom_place", "label": "Place", "fieldtype": "Data", "insert_after": "custom_accuracy", "read_only": 1},
 			{"fieldname": "custom_work_location", "label": "Work location", "fieldtype": "Link", "options": "Work Location", "insert_after": "custom_place", "read_only": 1},
 			{"fieldname": "custom_place_pin", "label": "Place pin", "fieldtype": "Link", "options": "Place Pin", "insert_after": "custom_work_location", "read_only": 1},
 			{
+				"fieldname": "custom_checkin_section",
+				"label": "Check-in Photo",
+				"fieldtype": "Section Break",
+				"insert_after": "skip_auto_attendance",
+			},
+			{
 				"fieldname": "custom_photo",
 				"label": "Check-in Photo",
 				"fieldtype": "Attach Image",
-				"insert_after": "custom_place_pin",
-				"read_only": 1,
+				"insert_after": "custom_checkin_section",
+				"read_only": 0,
 			},
 			{
 				"fieldname": "custom_employee_photo",
 				"label": "Employee photo",
 				"fieldtype": "Attach Image",
 				"insert_after": "custom_photo",
-				"read_only": 1,
+				"read_only": 0,
 			},
 			{"fieldname": "photo_quality_ok", "label": "Photo quality ok", "fieldtype": "Check", "insert_after": "custom_photo", "read_only": 1},
 			{"fieldname": "face_match_score", "label": "Face match distance", "fieldtype": "Float", "precision": "3", "insert_after": "photo_quality_ok", "read_only": 1},
@@ -1080,3 +1087,7 @@ def _custom_fields() -> None:
 		]
 	if fields:
 		create_custom_fields(fields, update=True, ignore_validate=True)
+	if frappe.db.exists("DocType", "Employee Checkin"):
+		if not frappe.db.exists("Custom Field", {"dt": "Employee Checkin", "fieldname": "custom_photo"}):
+			frappe.throw(_("Check-in Photo was not added to Employee Checkin."))
+		frappe.clear_cache(doctype="Employee Checkin")

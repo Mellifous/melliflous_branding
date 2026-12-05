@@ -186,6 +186,7 @@ doctype_js = {
 	"Daily Task Report": "public/js/daily_task_report.js",
 	"Purchase Invoice": "public/js/invoice_admin.js",
 	"Payment Entry": "public/js/invoice_admin.js",
+	"Employee Checkin": "public/js/employee_checkin.js",
 }
 doctype_list_js = {
 	"Customer": "public/js/customer_list.js",
