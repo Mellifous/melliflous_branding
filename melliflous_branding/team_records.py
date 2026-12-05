@@ -845,18 +845,20 @@ def ensure_team_role() -> None:
 
 
 def ensure_team() -> None:
-	ensure_team_role()
-	_grant_aj()
-	_seed_sites()
-	_custom_fields()
-	ensure_staff_checkin()
+	from melliflous_branding.migrate_safe import run_migrate_step
+
+	run_migrate_step("Team role", ensure_team_role)
+	run_migrate_step("AJ team role", _grant_aj)
+	run_migrate_step("Work locations", _seed_sites)
+	run_migrate_step("Attendance fields", _custom_fields)
+	run_migrate_step("Office pin", _pin_office)
+	run_migrate_step("Employee role", _grant_employee_roles)
+	run_migrate_step("Employee Checkin permission", _employee_checkin_create)
 
 
 def ensure_staff_checkin() -> None:
 	"""Employee role for linked staff, the office pin, and check-in create. Safe to repeat."""
-	_pin_office()
-	_grant_employee_roles()
-	_employee_checkin_create()
+	ensure_team()
 
 
 def _office_pin() -> dict:
@@ -866,9 +868,12 @@ def _office_pin() -> dict:
 
 
 def _pin_office() -> None:
+	"""Set the Office row on our Work Location doctype. It has latitude and longitude."""
 	from melliflous_branding.daily import OFFICE_LAT, OFFICE_LNG
 
 	if not frappe.db.table_exists("Work Location"):
+		return
+	if not frappe.db.has_column("Work Location", "latitude") or not frappe.db.has_column("Work Location", "longitude"):
 		return
 	if not frappe.db.exists("Work Location", "Office"):
 		frappe.get_doc(
@@ -911,18 +916,49 @@ def _grant_employee_roles() -> None:
 	for user in users or []:
 		user["roles"] = roles.get(user.name, [])
 	employees = frappe.get_all("Employee", fields=["name", "employee_name", "user_id", "status"], limit=0)
+	from melliflous_branding.migrate_safe import note_migrate_failure
+
 	plan = staff_checkin_plan(users, employees)
 	for name in plan["grant"]:
-		doc = frappe.get_doc("User", name)
-		if "System Manager" in set(frappe.get_roles(name) or []):
-			continue
-		if doc.meta.has_field("role_profiles"):
-			doc.role_profiles = []
-		if doc.meta.has_field("role_profile_name"):
-			doc.role_profile_name = None
-		doc.add_roles("Employee")
+		try:
+			_give_employee_role(name)
+		except Exception:
+			note_migrate_failure(f"Employee role {name}")
 	if plan["missing"] or plan["unlinked_employees"]:
-		frappe.log_error(title="Staff without an Employee", message=frappe.as_json(plan))
+		from melliflous_branding.migrate_safe import note_migrate_failure
+
+		# Recorded for AJ. A failure here must not abort migrate.
+		try:
+			frappe.log_error(title="Staff without an Employee", message=frappe.as_json(plan))
+		except Exception:
+			note_migrate_failure("Staff without an Employee")
+
+
+def _give_employee_role(name: str) -> None:
+	"""Add Employee without saving the User.
+
+	On v16 the roles come from the role_profiles child table. User.save()
+	rebuilds the role list from those profiles and drops Employee. It also
+	raises when a profile row points at a missing Role Profile. Clearing the
+	profile rows directly leaves the other Has Role rows in place.
+	"""
+	if "System Manager" in set(frappe.get_roles(name) or []):
+		return
+	if frappe.db.has_column("User", "role_profile_name"):
+		frappe.db.set_value("User", name, "role_profile_name", None, update_modified=False)
+	if frappe.db.table_exists("User Role Profile"):
+		frappe.db.delete("User Role Profile", {"parent": name, "parenttype": "User"})
+	if frappe.db.exists("Has Role", {"parent": name, "parenttype": "User", "role": "Employee"}):
+		return
+	frappe.get_doc(
+		{
+			"doctype": "Has Role",
+			"parent": name,
+			"parenttype": "User",
+			"parentfield": "roles",
+			"role": "Employee",
+		}
+	).insert(ignore_permissions=True)
 
 
 def _employee_checkin_create() -> None:
@@ -1020,7 +1056,6 @@ def _custom_fields() -> None:
 				"fieldtype": "Attach Image",
 				"insert_after": "custom_place_pin",
 				"read_only": 1,
-				"in_list_view": 1,
 			},
 			{
 				"fieldname": "custom_employee_photo",
@@ -1044,4 +1079,4 @@ def _custom_fields() -> None:
 			{"fieldname": "marked_by", "label": "Marked by", "fieldtype": "Link", "options": "User", "insert_after": "manual_note", "read_only": 1},
 		]
 	if fields:
-		create_custom_fields(fields, update=True)
+		create_custom_fields(fields, update=True, ignore_validate=True)
