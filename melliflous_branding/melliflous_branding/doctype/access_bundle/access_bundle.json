@@ -1,0 +1,27 @@
+{
+ "actions": [],
+ "autoname": "field:user",
+ "creation": "2026-12-03 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["user", "bundle", "sales_level", "distributor_scope", "distributors"],
+ "fields": [
+  {"fieldname": "user", "fieldtype": "Link", "label": "Person", "options": "User", "reqd": 1, "unique": 1, "in_list_view": 1},
+  {"fieldname": "bundle", "fieldtype": "Select", "label": "Bundle", "options": "Field staff\nOffice/Backend\nAccountant\nSales Manager", "reqd": 1, "in_list_view": 1, "default": "Field staff"},
+  {"fieldname": "sales_level", "fieldtype": "Select", "label": "Distributor and van level", "options": "Create & Edit\nFull", "default": "Create & Edit"},
+  {"fieldname": "distributor_scope", "fieldtype": "Select", "label": "Distributors", "options": "All in companies\nSpecific", "default": "All in companies"},
+  {"fieldname": "distributors", "fieldtype": "Table", "label": "Specific distributors", "options": "Access Bundle Distributor"}
+ ],
+ "links": [],
+ "modified": "2026-12-03 09:00:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Access Bundle",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1}
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "track_changes": 1
+}

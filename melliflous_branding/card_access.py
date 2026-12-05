@@ -208,7 +208,7 @@ def held_level(card, user, email, roles, rules, people) -> str:
 		return ""
 	if is_owner(user, email, roles):
 		return "Full"
-	personal = _person_level(key, user, people)
+	personal = _person_level(key, user, people, email)
 	if personal is not None:
 		return personal
 	tier = tier_of(user, email, roles)
@@ -288,15 +288,17 @@ def _method_level(method) -> str:
 	return "View"
 
 
-def _person_level(card, user, people):
+def _person_level(card, user, people, email=""):
+	"""A grant stored under the user name or the email. None means there is no row."""
 	grants = (people or {}).get(card) or {}
-	name = clean(user)
-	if not name:
+	wanted = set()
+	for value in (user, email):
+		text = clean(value).casefold()
+		if text:
+			wanted.add(text)
+	if not wanted:
 		return None
-	if name in grants:
-		return normalize_level(grants[name])
-	folded = name.casefold()
 	for key, level in grants.items():
-		if clean(key).casefold() == folded:
+		if clean(key).casefold() in wanted:
 			return normalize_level(level)
 	return None

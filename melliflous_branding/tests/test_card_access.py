@@ -137,6 +137,9 @@ class CardAccessTests(unittest.TestCase):
 		self.assertFalse(can_access("vans", "Full", "raju@example.com", "", ["Employee"], rules, people))
 		self.assertFalse(can_access("vans", "View", "other@example.com", "", ["Employee"], rules, {}))
 		self.assertTrue(can_access("attendance", "Full", "raju@example.com", "", ["Employee"]))
+		by_email = {"distributor": {"priti@skgourmetspices.com": ""}}
+		self.assertFalse(can_access("distributor", "View", "Priti", "priti@skgourmetspices.com", ["Sales User"], rules, by_email))
+		self.assertTrue(can_access("distributor", "View", "Priti", "other@example.com", ["Sales User"], rules, by_email))
 
 	def test_pages_and_methods_use_the_same_card(self):
 		self.assertEqual(match_request("/desk/team")[0], "attendance")

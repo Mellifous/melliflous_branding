@@ -527,7 +527,16 @@ def is_manager(viewer) -> bool:
 
 
 def can_see_profile(viewer, profile) -> bool:
-	"""Sales User reads a profile they manage, sell, or cover as a Sales Person."""
+	"""Sales User reads a profile they manage, sell, or cover as a Sales Person.
+
+	distributor_names, when set, is the only list this person may open.
+	"""
+	viewer = viewer or {}
+	names = viewer.get("distributor_names")
+	if names is not None:
+		identity = _field(profile, "name") or _field(profile, "customer")
+		if identity not in set(names):
+			return False
 	if is_manager(viewer):
 		return True
 	viewer = viewer or {}
