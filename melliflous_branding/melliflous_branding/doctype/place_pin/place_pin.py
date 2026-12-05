@@ -3,9 +3,9 @@
 
 from frappe.model.document import Document
 
-from melliflous_branding.team_records import prepare_place_pin
-
 
 class PlacePin(Document):
 	def validate(self):
+		from melliflous_branding.team_records import prepare_place_pin
+
 		prepare_place_pin(self)

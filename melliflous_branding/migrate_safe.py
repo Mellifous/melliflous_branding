@@ -28,6 +28,8 @@ def note_migrate_failure(label: str) -> None:
 	try:
 		import frappe
 
+		frappe.logger().error("%s\n%s", title, text)
+		frappe.logger("melliflous_branding").error("%s\n%s", title, text)
 		if not getattr(frappe, "db", None):
 			raise RuntimeError("no database")
 		# Title stays one line. v16 log_error swaps title and message when the

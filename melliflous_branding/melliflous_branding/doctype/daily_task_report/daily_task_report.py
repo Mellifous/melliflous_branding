@@ -3,9 +3,9 @@
 
 from frappe.model.document import Document
 
-from melliflous_branding.team_records import prepare_daily_task
-
 
 class DailyTaskReport(Document):
 	def validate(self):
+		from melliflous_branding.team_records import prepare_daily_task
+
 		prepare_daily_task(self)
