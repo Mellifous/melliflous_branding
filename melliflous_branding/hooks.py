@@ -65,8 +65,10 @@ override_whitelisted_methods = {
 # Home/Team Files is created on install and again on every migrate if it is
 # missing. The same migrate gives Raven User to enabled desk users when that
 # role exists.
-after_install = "melliflous_branding.install.after_install"
-after_migrate = ["melliflous_branding.install.after_migrate"]
+# Loaded from a module that does not import the rest of the app. The setup
+# itself is queued, so a slow or broken step cannot fail this migrate.
+after_install = "melliflous_branding.migrate_hook.after_install"
+after_migrate = ["melliflous_branding.migrate_hook.after_migrate"]
 
 # A file saved into Team Files is forced private before Frappe writes it.
 # Selling documents refuse a Blocked or Blacklisted customer. Unblock first.

@@ -182,8 +182,8 @@ class TestWhoCanSeeAFile(unittest.TestCase):
 
 class TestShippedDesk(unittest.TestCase):
 	def test_hooks_create_the_folder_and_keep_files_private(self):
-		self.assertEqual(hooks.after_install, "melliflous_branding.install.after_install")
-		self.assertIn("melliflous_branding.install.after_migrate", hooks.after_migrate)
+		self.assertEqual(hooks.after_install, "melliflous_branding.migrate_hook.after_install")
+		self.assertIn("melliflous_branding.migrate_hook.after_migrate", hooks.after_migrate)
 		self.assertEqual(
 			hooks.doc_events["File"]["before_validate"],
 			"melliflous_branding.team_files.keep_team_file_private",

@@ -8,11 +8,21 @@ from melliflous_branding.migrate_safe import run_migrate_step
 
 
 def after_install():
-	run_migrate_step("Team folders", _team_folders)
+	"""Kept for older callers. Install goes through the guarded hook."""
+	from melliflous_branding.migrate_hook import after_install as start
+
+	start()
 
 
 def after_migrate():
-	"""Each step is isolated. One failure is logged and migrate continues."""
+	"""Kept for older callers. Migrate only queues the setup."""
+	from melliflous_branding.migrate_hook import after_migrate as start
+
+	start()
+
+
+def run_post_migrate():
+	"""The queued setup. Each step is isolated. One failure does not stop the next."""
 	steps = (
 		("Team folders", _team_folders),
 		("Raven roles", _raven_roles),

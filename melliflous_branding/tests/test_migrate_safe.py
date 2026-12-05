@@ -1,6 +1,7 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
 
+import ast
 import unittest
 from pathlib import Path
 
@@ -76,6 +77,33 @@ class MigrateSafeTests(unittest.TestCase):
 		office = json_location_fields()
 		self.assertIn("latitude", office)
 		self.assertIn("longitude", office)
+		hook = (PACKAGE / "migrate_hook.py").read_text()
+		tree = ast.parse(hook)
+		for node in tree.body:
+			if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("melliflous"):
+				self.fail(node.module)
+		self.assertIn("enqueue_after_commit=True", hook)
+		self.assertIn("melliflous_branding.install.run_post_migrate", hook)
+		self.assertIn("frappe.logger().info", hook)
+		hooks = (PACKAGE / "hooks.py").read_text()
+		self.assertIn("melliflous_branding.migrate_hook.after_migrate", hooks)
+		self.assertNotIn("melliflous_branding.install.after_migrate", hooks)
+
+	def test_the_hook_returns_when_queueing_fails(self):
+		import sys
+
+		from melliflous_branding import migrate_hook
+
+		class Broken:
+			@staticmethod
+			def logger(*args, **kwargs):
+				raise RuntimeError("log down")
+
+		sys.modules["frappe"] = Broken
+		try:
+			migrate_hook.after_migrate()
+		finally:
+			sys.modules.pop("frappe", None)
 
 
 def json_location_fields():
