@@ -1,0 +1,19 @@
+{
+ "actions": [],
+ "creation": "2026-12-07 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["date", "user", "progress", "note"],
+ "fields": [
+  {"fieldname": "date", "fieldtype": "Date", "label": "Date", "in_list_view": 1, "reqd": 1},
+  {"fieldname": "user", "fieldtype": "Link", "label": "Person", "options": "User", "in_list_view": 1, "reqd": 1},
+  {"fieldname": "progress", "fieldtype": "Int", "label": "Progress %", "in_list_view": 1},
+  {"fieldname": "note", "fieldtype": "Small Text", "label": "Note", "in_list_view": 1}
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-07 12:00:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Field Task Update",
+ "permissions": []
+}

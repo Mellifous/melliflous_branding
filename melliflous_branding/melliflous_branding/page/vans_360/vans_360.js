@@ -270,12 +270,72 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 				if (id !== requestId) return;
 				state.data = (response && response.message) || {};
 				draw(results, state.data, state);
+				markVanTasks(results, state);
 			},
 			error() {
 				if (id !== requestId) return;
 				results.innerHTML = '<p class="vans-empty">' + esc(__("Could not load Vans 360.")) + "</p>";
 			},
 		});
+	}
+
+	function markVanTasks(host, scope) {
+		if (!host || !scope || scope.view !== "van" || !window.frappe || !frappe.call) return;
+		const rows = host.querySelectorAll("button.vans-report-row[data-report-key]");
+		const codes = Array.from(rows).map((row) => row.dataset.reportKey).filter(Boolean);
+		if (!codes.length) return;
+		frappe.call({
+			method: "melliflous_branding.field_task_records.open_counts",
+			args: { vans: codes },
+			callback(response) {
+				const counts = (response && response.message && response.message.vans) || {};
+				rows.forEach((row) => {
+					if (row.nextElementSibling && row.nextElementSibling.classList.contains("vans-task-line")) return;
+					const code = row.dataset.reportKey;
+					const line = document.createElement("div");
+					line.className = "vans-task-line";
+					const count = document.createElement("span");
+					count.textContent = (Number(counts[code] || 0)) + " open tasks";
+					line.appendChild(count);
+					if (frappe.model && frappe.model.can_create && frappe.model.can_create("Field Task")) {
+						const add = document.createElement("button");
+						add.type = "button";
+						add.className = "vans-btn";
+						add.textContent = "+ Task";
+						add.addEventListener("click", () => openVanTask(code));
+						line.appendChild(add);
+					}
+					row.after(line);
+				});
+			},
+		});
+	}
+
+	function openVanTask(van) {
+		if (!frappe.ui || !frappe.ui.Dialog) return;
+		const dialog = new frappe.ui.Dialog({
+			title: __("New Task"),
+			fields: [
+				{ fieldname: "title", fieldtype: "Data", label: __("Title"), reqd: 1 },
+				{ fieldname: "assigned_to", fieldtype: "Link", options: "User", label: __("Assign to"), reqd: 1 },
+				{ fieldname: "priority", fieldtype: "Select", options: "Low\nMedium\nHigh\nUrgent", default: "Medium", label: __("Priority") },
+				{ fieldname: "due_date", fieldtype: "Date", label: __("Due date") },
+				{ fieldname: "van", fieldtype: "Link", options: "Van", label: __("Van"), default: van, read_only: 1 },
+				{ fieldname: "company", fieldtype: "Link", options: "Company", label: __("Company"), default: state.company || "" },
+			],
+			primary_action_label: __("Save"),
+			primary_action(values) {
+				frappe.call({
+					method: "melliflous_branding.field_task_records.create_task",
+					args: values,
+					callback() {
+						dialog.hide();
+						load();
+					},
+				});
+			},
+		});
+		dialog.show();
 	}
 
 	function download(fileFormat) {
