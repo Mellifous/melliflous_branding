@@ -84,8 +84,11 @@ class TestReceivePayment(unittest.TestCase):
 		vans = (PACKAGE / "melliflous_branding/page/vans_360/vans_360.js").read_text()
 		report = (PACKAGE / "public/js/van_daily_report.js").read_text()
 		dialog = (PACKAGE / "public/js/receive_payment.js").read_text()
-		for script in (card, vans, report):
+		for script in (card, vans, report, dialog):
 			self.assertIn("Receive payment", script)
+			self.assertIn('can_create("Payment Entry")', script)
+		self.assertLess(vans.index("canReceivePayment"), vans.index("Receive payment"))
+		self.assertLess(card.index("canReceivePayment"), card.index("Receive payment"))
 		self.assertIn("bulk-invoice", card)
 		self.assertIn("bulk-invoice", vans)
 		self.assertIn("min-height: 44px", card)

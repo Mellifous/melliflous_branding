@@ -115,6 +115,14 @@ def choose_company(saved: str | None, companies: list[str]) -> str | None:
 	return None
 
 
+def desk_company_allowed(company: str | None, boot_companies: list[str]) -> bool:
+	"""The navbar may store a company only when that company is on the boot list."""
+	name = (company or "").strip()
+	if not name:
+		return False
+	return name in {(row or "").strip() for row in boot_companies or [] if (row or "").strip()}
+
+
 def companies_for_user(
 	permission_names: list[str],
 	readable_companies: list[str],

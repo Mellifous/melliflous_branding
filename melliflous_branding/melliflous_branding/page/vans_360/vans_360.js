@@ -1,4 +1,7 @@
 // Vans 360. The numbers still come from vans_dashboard. This file only draws them.
+function canReceivePayment() {
+	return !!(window.frappe && frappe.model && frappe.model.can_create && frappe.model.can_create("Payment Entry"));
+}
 frappe.pages["vans-360"] = frappe.pages["vans-360"] || {};
 frappe.pages["vans-360"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Vans 360"), single_column: true });
@@ -24,7 +27,9 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		(window.melliflousInvoicingToolsOn && window.melliflousInvoicingToolsOn()
 			? '<button type="button" class="vans-btn vans-btn-solid" data-act="invoice">New Invoice</button>'
 			: "") +
-		'<button type="button" class="vans-btn vans-btn-solid" data-act="receive">Receive payment</button>' +
+		(canReceivePayment()
+			? '<button type="button" class="vans-btn vans-btn-solid" data-act="receive">Receive payment</button>'
+			: "") +
 		'<button type="button" class="vans-btn vans-btn-solid" data-act="cash">+ Cash Transfer</button>' +
 		'<button type="button" class="vans-btn" data-act="excel">Excel</button>' +
 		'<button type="button" class="vans-btn" data-act="pdf">PDF</button>' +
@@ -432,8 +437,7 @@ function draw(host, data, scope) {
 			? sectionBlock("This van day", "M3 7h11v8H3z", true, vans, [
 				{ label: "Van", text: (row) => row.code || row.name || "—" },
 				{ label: "Area", text: (row) => row.area || "—" },
-				{ label: "Collect", text: () => "Receive payment" },
-			], (row) => attr("data-receive-van", row.code || row.name || ""))
+			].concat(canReceivePayment() ? [{ label: "Collect", text: () => "Receive payment" }] : []), (row) => canReceivePayment() ? attr("data-receive-van", row.code || row.name || "") : "")
 			: "");
 }
 

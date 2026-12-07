@@ -16,6 +16,10 @@
 	];
 	const EMPTY_BILLING = "₹0 — no submitted invoices yet";
 
+	function canReceivePayment() {
+		return !!(window.frappe && frappe.model && frappe.model.can_create && frappe.model.can_create("Payment Entry"));
+	}
+
 	// The desk often keeps an old copy of app_include_css after a pull. The page
 	// script is what actually updates, so the rules travel with it.
 	const PAGE_STYLE = `
@@ -1014,7 +1018,9 @@
 		if (window.melliflousInvoicingToolsOn && window.melliflousInvoicingToolsOn()) {
 			actions.appendChild(pill(__("New Invoice"), "target", openInvoice));
 		}
-		actions.appendChild(pill(__("Receive payment"), "visit", () => openPayment()));
+		if (canReceivePayment()) {
+			actions.appendChild(pill(__("Receive payment"), "visit", () => openPayment()));
+		}
 		actions.appendChild(pill(__("New Visit"), "visit", () => openNew("Distributor Visit", { visit_date: frappe.datetime.get_today() })));
 		actions.appendChild(pill(__("New Quotation"), "quote", openQuotation));
 		actions.appendChild(
@@ -1328,7 +1334,9 @@
 			if (window.melliflousInvoicingToolsOn && window.melliflousInvoicingToolsOn()) {
 				cardActions.appendChild(pill(__("New Invoice"), "target", openInvoice));
 			}
-			cardActions.appendChild(pill(__("Receive payment"), "visit", () => openPayment(data)));
+			if (canReceivePayment()) {
+				cardActions.appendChild(pill(__("Receive payment"), "visit", () => openPayment(data)));
+			}
 			if (data.can_dispatch) {
 				cardActions.appendChild(pill(__("Dispatch"), "stock", () => openDispatch(data.dispatch_sources || [])));
 			}
