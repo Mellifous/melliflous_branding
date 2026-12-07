@@ -950,6 +950,7 @@
 					options: "Company",
 					fieldname: "company",
 					label: __("Company"),
+					ignore_user_permissions: 1,
 					change() {
 						schedule();
 					},

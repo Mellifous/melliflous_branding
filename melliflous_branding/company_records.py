@@ -389,6 +389,23 @@ _FLOOR_RIGHTS = {
 	"submit": 0,
 	"import": 0,
 }
+# The company picker is a Link to Company. Read and select only. No write.
+_COMPANY_RIGHTS = {
+	"read": 1,
+	"select": 1,
+	"report": 1,
+	"print": 1,
+	"email": 0,
+	"export": 0,
+	"share": 0,
+	"write": 0,
+	"create": 0,
+	"delete": 0,
+	"cancel": 0,
+	"amend": 0,
+	"submit": 0,
+	"import": 0,
+}
 
 
 def ensure_floor_access() -> None:
@@ -402,6 +419,10 @@ def ensure_floor_access() -> None:
 			_upsert_role_perm("DocPerm", doctype, FLOOR_ROLE)
 			if frappe.db.table_exists("Custom DocPerm") and frappe.db.exists("Custom DocPerm", {"parent": doctype}):
 				_upsert_role_perm("Custom DocPerm", doctype, FLOOR_ROLE)
+	if frappe.db.exists("DocType", "Company"):
+		_upsert_role_perm("DocPerm", "Company", FLOOR_ROLE, _COMPANY_RIGHTS)
+		if frappe.db.table_exists("Custom DocPerm") and frappe.db.exists("Custom DocPerm", {"parent": "Company"}):
+			_upsert_role_perm("Custom DocPerm", "Company", FLOOR_ROLE, _COMPANY_RIGHTS)
 	for page in FLOOR_PAGES:
 		_ensure_child_role("Page", page, FLOOR_ROLE)
 	for report in FLOOR_REPORTS:
@@ -410,12 +431,15 @@ def ensure_floor_access() -> None:
 		_grant_floor_user(email, FLOOR_ROLE)
 
 
-def _upsert_role_perm(table, doctype, role) -> None:
+def _upsert_role_perm(table, doctype, role, rights=None) -> None:
 	if not frappe.db.table_exists(table):
 		return
+	rights = dict(rights or _FLOOR_RIGHTS)
+	columns = set(frappe.db.get_table_columns(table) or [])
+	rights = {key: value for key, value in rights.items() if key in columns}
 	name = frappe.db.get_value(table, {"parent": doctype, "role": role, "permlevel": 0}, "name")
 	if name:
-		frappe.db.set_value(table, name, _FLOOR_RIGHTS, update_modified=False)
+		frappe.db.set_value(table, name, rights, update_modified=False)
 		return
 	frappe.get_doc(
 		{
@@ -425,7 +449,7 @@ def _upsert_role_perm(table, doctype, role) -> None:
 			"parentfield": "permissions",
 			"role": role,
 			"permlevel": 0,
-			**_FLOOR_RIGHTS,
+			**rights,
 		}
 	).insert(ignore_permissions=True)
 

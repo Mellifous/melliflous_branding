@@ -187,6 +187,7 @@ doctype_js = {
 	"Purchase Invoice": "public/js/invoice_admin.js",
 	"Payment Entry": "public/js/invoice_admin.js",
 	"Employee Checkin": "public/js/employee_checkin.js",
+	"Van": "public/js/van.js",
 }
 doctype_list_js = {
 	"Customer": "public/js/customer_list.js",
@@ -196,21 +197,10 @@ doctype_list_js = {
 	"Van": "public/js/van_list.js",
 }
 
+# Custom fields are created in after_migrate, not here. Importing them as
+# fixtures fails the first migrate: the column is committed, then a later
+# field in the same file errors, and the retry is the one that finishes.
 fixtures = [
-	{
-		"doctype": "Custom Field",
-		"filters": [["name", "in", [
-			"Customer-custom_company",
-			"Customer-custom_also_companies",
-			"Customer-custom_billing_status",
-			"Customer-custom_block_reason",
-			"Customer-custom_blocked_by",
-			"Customer-custom_blocked_on",
-			"Customer-custom_documents_tab",
-			"Customer-custom_customer_documents",
-			"Sales Invoice-custom_invoice_no",
-		]]],
-	},
 	{"doctype": "HSN Category Map"},
 ]
 

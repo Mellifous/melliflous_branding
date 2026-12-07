@@ -71,6 +71,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 	let requestId = 0;
 	const companyControl = makeLink(root.querySelector(".vans-company"), {
 		fieldname: "company",
+		ignore_user_permissions: 1,
 		fieldtype: "Link",
 		options: "Company",
 		label: __("Company"),

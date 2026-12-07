@@ -130,18 +130,20 @@ class TestVans(unittest.TestCase):
 		self.assertEqual(sales_perm["create"], 1)
 		self.assertEqual(next(row for row in report["permissions"] if row["role"] == "Van Reader")["create"], 0)
 
-	def test_report_views_use_item_lines_and_skip_a_blank_day(self):
+	def test_report_views_use_the_same_sales_figure_as_the_header(self):
 		vans = [{"code": "V01", "status": "Live", "dedicated_sr": "Raju", "territory": "North", "daily_target": 100}]
 		reports = [
-			{"name": "R1", "date": "2026-11-02", "van": "V01", "worked": "Yes", "worked_by": "Raju", "entry_mode": "Enter items", "docstatus": 1, "cash": 40, "online": 10, "counters_visited": 10, "productive_counters": 4},
-			{"name": "R2", "date": "2026-11-03", "van": "V01", "worked": "Yes", "worked_by": "Raju", "entry_mode": "Leave blank", "docstatus": 1, "cash": 5, "online": 0, "counters_visited": 0, "productive_counters": 0},
+			{"name": "R1", "date": "2026-11-02", "van": "V01", "worked": "Yes", "worked_by": "Raju", "entry_mode": "Enter items", "docstatus": 0, "sales": 50, "cash": 40, "online": 10, "counters_visited": 10, "productive_counters": 4},
+			{"name": "R2", "date": "2026-11-03", "van": "V01", "worked": "Yes", "worked_by": "Raju", "entry_mode": "Leave blank", "docstatus": 0, "sales": 0, "cash": 5, "online": 0, "counters_visited": 0, "productive_counters": 0},
 		]
 		lines = [
-			{"report": "R1", "entry_mode": "Enter items", "docstatus": 1, "qty": 2, "rate": 25, "amount": 50},
+			{"report": "R1", "entry_mode": "Enter items", "docstatus": 0, "qty": 2, "rate": 25, "amount": 50},
 			{"report": "R2", "entry_mode": "Leave blank", "docstatus": 1, "qty": 9, "rate": 11, "amount": 99},
 		]
 		views = build_report_views(vans, reports, lines, "2026-11-02", "2026-11-03")
+		header = fleet_overview(vans, reports, "2026-11-03", "2026-11-02", "2026-11-03")
 		van = views["van"]["rows"][0]
+		self.assertEqual(van["sales"], header["sales"])
 		self.assertEqual(van["sales"], 50)
 		self.assertEqual(van["collections"], 55)
 		self.assertEqual(van["days_worked"], 2)
@@ -152,7 +154,7 @@ class TestVans(unittest.TestCase):
 		self.assertEqual(views["territory"]["rows"][0]["label"], "North")
 		self.assertEqual(views["van"]["totals"]["sales"], 50)
 		self.assertEqual(len(van["daily"]), 2)
-		self.assertIsNone(van["daily"][1]["sales"])
+		self.assertEqual(van["daily"][1]["sales"], 0)
 
 	def test_mismatch_second_beat_and_stock_choice(self):
 		figures = report_figures(1000, 400, 100, 450, 50)
