@@ -188,6 +188,7 @@ doctype_js = {
 	"Payment Entry": "public/js/invoice_admin.js",
 	"Employee Checkin": "public/js/employee_checkin.js",
 	"Van": "public/js/van.js",
+	"Field Task": "public/js/field_task.js",
 }
 doctype_list_js = {
 	"Customer": "public/js/customer_list.js",
@@ -234,6 +235,7 @@ permission_query_conditions = {
 	"Van Daily Report": "melliflous_branding.card_access_records.van_report_card_query",
 	"Cash Transfer": "melliflous_branding.card_access_records.cash_card_query",
 	"Van Beat": "melliflous_branding.card_access_records.beat_card_query",
+	"Field Task": "melliflous_branding.field_task_records.task_permission_query",
 	"Daily Task Report": "melliflous_branding.card_access_records.task_card_query",
 	"Place Pin": "melliflous_branding.card_access_records.pin_card_query",
 	"Checkin Request": "melliflous_branding.card_access_records.checkin_card_query",
@@ -257,6 +259,7 @@ has_permission = {
 	"Van Daily Report": "melliflous_branding.card_access_records.has_van_card_permission",
 	"Cash Transfer": "melliflous_branding.card_access_records.has_van_card_permission",
 	"Van Beat": "melliflous_branding.card_access_records.has_van_card_permission",
+	"Field Task": "melliflous_branding.field_task_records.has_task_permission",
 	"Daily Task Report": "melliflous_branding.card_access_records.has_task_card_permission",
 	"Place Pin": "melliflous_branding.card_access_records.has_pin_card_permission",
 	"Checkin Request": "melliflous_branding.card_access_records.has_checkin_card_permission",

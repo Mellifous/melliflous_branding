@@ -35,6 +35,7 @@ FLOOR_DOCTYPES = (
 	"Van Daily Report Item",
 	"Van Beat",
 	"Cash Transfer",
+	"Field Task",
 )
 FLOOR_REPORTS = ("Distributor Follow-up", "Van Register")
 FLOOR_PAGES = ("distributor-360", "vans-360")

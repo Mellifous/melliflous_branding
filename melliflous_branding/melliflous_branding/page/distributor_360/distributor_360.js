@@ -808,8 +808,10 @@
 		const modeRow = el("div", "btn-row");
 		const allButton = pill(__("All distributors"), "stock", () => showAll());
 		const oneButton = pill(__("This distributor"), "visit", () => showOne());
+		const tasksButton = pill(__("Tasks"), "quote", () => showTasks());
 		modeRow.appendChild(allButton);
 		modeRow.appendChild(oneButton);
+		modeRow.appendChild(tasksButton);
 		root.appendChild(modeRow);
 
 		const filters = {
@@ -1115,10 +1117,12 @@
 
 		function paintChrome() {
 			const all = viewMode === "all";
-			filterBar.hidden = !all || !bookMode;
-			actions.hidden = all;
-			allButton.classList.toggle("is-on", all);
-			oneButton.classList.toggle("is-on", !all);
+			const tasks = viewMode === "tasks";
+			filterBar.hidden = tasks || !all || !bookMode;
+			actions.hidden = tasks || all;
+			allButton.classList.toggle("is-on", all && !tasks);
+			oneButton.classList.toggle("is-on", viewMode === "one");
+			tasksButton.classList.toggle("is-on", tasks);
 			bulkButton.hidden = !canSetTargets();
 		}
 
@@ -1144,6 +1148,257 @@
 				return;
 			}
 			load();
+		}
+
+		const taskFilters = { assignee: "", priority: "", status: "", distributor: "", van: "" };
+
+		function canCreateTask() {
+			return !!(frappe.model && frappe.model.can_create && frappe.model.can_create("Field Task"));
+		}
+
+		function showTasks(preset) {
+			viewMode = "tasks";
+			if (preset && preset.distributor != null) taskFilters.distributor = preset.distributor;
+			if (preset && preset.van != null) taskFilters.van = preset.van;
+			paintChrome();
+			loadTaskBoard();
+		}
+
+		function loadTaskBoard() {
+			const current = ++requestId;
+			body.replaceChildren();
+			body.appendChild(el("p", "", __("Loading…")));
+			frappe
+				.call({ method: "melliflous_branding.field_task_records.task_board", args: taskFilters })
+				.then((response) => {
+					if (current !== requestId) return;
+					drawTaskBoard(response.message || {});
+				})
+				.catch((error) => {
+					if (current !== requestId) return;
+					body.replaceChildren();
+					show(errorText(error), true);
+				});
+		}
+
+		function drawTaskBoard(data) {
+			body.replaceChildren();
+			const summary = data.summary || {};
+			const counts = el("div", "btn-row");
+			[
+				[__("Open"), summary.open],
+				[__("In progress"), summary.in_progress],
+				[__("Done"), summary.done],
+				[__("Overdue"), summary.overdue],
+				[__("{0}% complete", [String(summary.completion || 0)]), null],
+			].forEach((pair) => {
+				const label = pair[1] == null ? pair[0] : pair[0] + " " + pair[1];
+				counts.appendChild(el("span", "qpill", label));
+			});
+			body.appendChild(counts);
+			body.appendChild(taskFilterRow());
+			if (canCreateTask()) {
+				body.appendChild(pill(__("+ New Task"), "target", () => openTaskDialog({})));
+			}
+			const tasks = data.tasks || [];
+			if (!tasks.length) {
+				body.appendChild(el("p", "hint", __("No tasks match these filters.")));
+				return;
+			}
+			tasks.forEach((task) => body.appendChild(taskCard(task)));
+		}
+
+		function taskFilterRow() {
+			const row = el("div", "pipe-filters");
+			const assignee = el("input", "form-control");
+			assignee.placeholder = __("Assignee");
+			assignee.value = taskFilters.assignee;
+			assignee.addEventListener("change", () => {
+				taskFilters.assignee = assignee.value;
+				loadTaskBoard();
+			});
+			row.appendChild(assignee);
+			row.appendChild(
+				taskSelect("priority", __("Any priority"), ["Low", "Medium", "High", "Urgent"])
+			);
+			row.appendChild(
+				taskSelect("status", __("Any status"), ["Open", "In Progress", "Done", "Cancelled"])
+			);
+			const distributor = el("input", "form-control");
+			distributor.placeholder = __("Distributor");
+			distributor.value = taskFilters.distributor;
+			distributor.addEventListener("change", () => {
+				taskFilters.distributor = distributor.value;
+				loadTaskBoard();
+			});
+			const van = el("input", "form-control");
+			van.placeholder = __("Van");
+			van.value = taskFilters.van;
+			van.addEventListener("change", () => {
+				taskFilters.van = van.value;
+				loadTaskBoard();
+			});
+			row.appendChild(distributor);
+			row.appendChild(van);
+			return row;
+		}
+
+		function taskSelect(key, blank, options) {
+			const select = el("select", "form-control");
+			select.appendChild(optionNode("", blank));
+			options.forEach((name) => select.appendChild(optionNode(name, __(name))));
+			select.value = taskFilters[key] || "";
+			select.addEventListener("change", () => {
+				taskFilters[key] = select.value;
+				loadTaskBoard();
+			});
+			return select;
+		}
+
+		function taskCard(task) {
+			const card = el("article", "pipe-card");
+			if (task.overdue) card.style.outline = "1px solid #dc2626";
+			const title = el("a", "pipe-name", task.title || task.name);
+			title.href = "#";
+			title.addEventListener("click", (event) => {
+				event.preventDefault();
+				openTaskUpdate(task);
+			});
+			card.appendChild(title);
+			const bits = [
+				task.assigned_to_name || task.assigned_to,
+				task.priority,
+				task.status,
+				task.due_date,
+				task.distributor,
+				task.van,
+			];
+			if (task.overdue) bits.push(__("Overdue"));
+			card.appendChild(el("div", "pipe-meta", bits.filter(Boolean).join(" · ")));
+			card.appendChild(progress(task.progress, task.overdue ? "red" : "green"));
+			card.appendChild(el("div", "pipe-target-pct", String(task.progress || 0) + "%"));
+			return card;
+		}
+
+		function openTaskDialog(seed) {
+			if (!frappe.ui || !frappe.ui.Dialog) return;
+			const dialog = new frappe.ui.Dialog({
+				title: __("New Task"),
+				fields: [
+					{ fieldname: "title", fieldtype: "Data", label: __("Title"), reqd: 1 },
+					{ fieldname: "description", fieldtype: "Small Text", label: __("Description") },
+					{ fieldname: "assigned_to", fieldtype: "Link", options: "User", label: __("Assign to"), reqd: 1 },
+					{
+						fieldname: "priority",
+						fieldtype: "Select",
+						options: "Low\nMedium\nHigh\nUrgent",
+						default: "Medium",
+						label: __("Priority"),
+					},
+					{ fieldname: "due_date", fieldtype: "Date", label: __("Due date") },
+					{
+						fieldname: "distributor",
+						fieldtype: "Link",
+						options: "Customer",
+						label: __("Distributor"),
+						default: (seed && seed.distributor) || taskFilters.distributor || "",
+					},
+					{
+						fieldname: "van",
+						fieldtype: "Link",
+						options: "Van",
+						label: __("Van"),
+						default: (seed && seed.van) || "",
+					},
+					{
+						fieldname: "company",
+						fieldtype: "Link",
+						options: "Company",
+						label: __("Company"),
+						default: selectedCompany() || "",
+					},
+				],
+				primary_action_label: __("Save"),
+				primary_action(values) {
+					frappe.call({
+						method: "melliflous_branding.field_task_records.create_task",
+						args: values,
+						callback() {
+							dialog.hide();
+							loadTaskBoard();
+						},
+					});
+				},
+			});
+			dialog.show();
+		}
+
+		function openTaskUpdate(task) {
+			if (!frappe.ui || !frappe.ui.Dialog) {
+				frappe.set_route("Form", "Field Task", task.name);
+				return;
+			}
+			const dialog = new frappe.ui.Dialog({
+				title: task.title || __("Task"),
+				fields: [
+					{
+						fieldname: "status",
+						fieldtype: "Select",
+						options: "Open\nIn Progress\nDone\nCancelled",
+						default: task.status,
+						label: __("Status"),
+					},
+					{
+						fieldname: "progress",
+						fieldtype: "Int",
+						label: __("Progress %"),
+						default: task.progress || 0,
+					},
+					{ fieldname: "note", fieldtype: "Small Text", label: __("Progress note") },
+				],
+				primary_action_label: __("Update"),
+				primary_action(values) {
+					frappe.call({
+						method: "melliflous_branding.field_task_records.update_task",
+						args: { name: task.name, status: values.status, progress: values.progress, note: values.note },
+						callback() {
+							dialog.hide();
+							loadTaskBoard();
+						},
+					});
+				},
+			});
+			dialog.show();
+		}
+
+		function refreshTaskBadges() {
+			const cards = body.querySelectorAll("[data-task-distributor]");
+			if (!cards.length) return;
+			const names = Array.from(cards)
+				.map((node) => node.getAttribute("data-task-distributor"))
+				.filter(Boolean);
+			frappe.call({
+				method: "melliflous_branding.field_task_records.open_counts",
+				args: { distributors: names },
+				callback(response) {
+					const counts = (response && response.message && response.message.distributors) || {};
+					cards.forEach((node) => {
+						const name = node.getAttribute("data-task-distributor");
+						const count = Number(counts[name] || 0);
+						let badge = node.querySelector(".task-count");
+						if (!badge) {
+							badge = el("button", "task-count", "");
+							badge.type = "button";
+							badge.addEventListener("click", (event) => {
+								event.stopPropagation();
+								showTasks({ distributor: name });
+							});
+							node.appendChild(badge);
+						}
+						badge.textContent = count ? __("{0} open tasks", [String(count)]) : __("No open tasks");
+					});
+				},
+			});
 		}
 
 		function pageQuery() {
@@ -2441,6 +2696,7 @@
 			if (!(data.stages || []).some((column) => (column.cards || []).length)) {
 				body.appendChild(el("p", "hint", __("No distributors are in the pipeline for this month.")));
 			}
+			refreshTaskBadges();
 		}
 
 		function pipelineFilters(data) {
@@ -2495,6 +2751,7 @@
 		function pipelineCard(card, data) {
 			const tone = card.payment_status === "part_paid" ? "is-part" : card.payment_status === "overdue" ? "is-overdue" : "";
 			const box = el("article", `pipe-card ${tone}`.trim());
+			if (card.customer) box.setAttribute("data-task-distributor", card.customer);
 			box.style.borderLeftColor = card.hex || "#64748b";
 			box.addEventListener("click", () => openDistributor({ distributor: card.customer }));
 			const title = el("div", "pipe-name", card.customer_name || card.customer || "");
