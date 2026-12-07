@@ -10,7 +10,8 @@
   {"role": "Sales User"},
   {"role": "Van Manager"},
   {"role": "Van Editor"},
-  {"role": "Van Reader"}
+  {"role": "Van Reader"},
+  {"role": "Distributor & Van Manager"}
  ],
  "standard": "Yes",
  "system_page": 1,

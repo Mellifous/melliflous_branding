@@ -172,7 +172,8 @@ class TestSchedule(unittest.TestCase):
 		self.assertIn("priti@skgourmetspices.com", grant)
 		self.assertEqual(grant.count("add_roles"), 1)
 		self.assertNotIn("akash@", grant)
-		self.assertNotIn("User Permission", (PACKAGE / "company_records.py").read_text().split("def ensure_customer_company", 1)[1])
+		backfill = (PACKAGE / "company_records.py").read_text().split("def ensure_customer_company", 1)[1].split("def ensure_floor_access", 1)[0]
+		self.assertNotIn("User Permission", backfill)
 
 	def test_profile_keeps_an_inactive_tick_and_computes_the_due_date(self):
 		saved = prepare_profile_values(

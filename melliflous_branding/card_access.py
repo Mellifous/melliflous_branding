@@ -208,6 +208,9 @@ def held_level(card, user, email, roles, rules, people) -> str:
 		return ""
 	if is_owner(user, email, roles):
 		return "Full"
+	# Create & Edit, not Full: no delete or cancel. A person row cannot turn this off.
+	if key in {"distributor", "vans"} and "Distributor & Van Manager" in {clean(role) for role in roles or []}:
+		return "Create & Edit"
 	personal = _person_level(key, user, people)
 	if personal is not None:
 		return personal

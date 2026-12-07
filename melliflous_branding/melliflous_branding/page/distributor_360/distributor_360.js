@@ -2420,7 +2420,7 @@
 					"p",
 					"hint",
 					__(
-						"Each distributor sits in the column of its latest open order. The stage is read from the quotation, sales order, invoice, pick list, delivery note, and payment. Nothing on this board is submitted for you. Primary is invoiced against the monthly target. Secondary is van sales where a target exists. Red is under 50%, amber is 50–89%, green is 90% or more."
+						"Every distributor for this company is on the board. One with no order this month is in No activity yet. The others sit in the column of the latest open order. Nothing on this board is submitted for you."
 					)
 				)
 			);

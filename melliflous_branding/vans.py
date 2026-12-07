@@ -105,6 +105,8 @@ def van_access(user, email, roles) -> str:
 		return "delete"
 	if "Van Manager" in role_names:
 		return "delete"
+	if "Distributor & Van Manager" in role_names:
+		return "edit"
 	if "System Manager" in role_names or "Sales Manager" in role_names or "Van Editor" in role_names:
 		return "edit"
 	if "Sales User" in role_names or "Van Reader" in role_names:

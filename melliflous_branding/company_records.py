@@ -15,6 +15,8 @@ from melliflous_branding.companies import (
 	company_names,
 	customer_visible,
 	plan_customer_companies,
+	FLOOR_DOCTYPES,
+	has_floor_role,
 	sees_all_companies,
 )
 
@@ -81,6 +83,8 @@ def invoice_wall(alias="", user=None) -> str:
 def refuse_company(company, user=None) -> None:
 	"""Stop a page from loading a company the person was not given."""
 	view = viewer(user)
+	if view["all"] or has_floor_role(view["roles"]):
+		return
 	if company_allowed(company, view["companies"], view["all"]):
 		return
 	frappe.throw(_("You cannot open this company."), frappe.PermissionError)
@@ -105,7 +109,7 @@ def doctype_condition(user, doctype) -> str:
 	if not field:
 		return ""
 	view = viewer(user)
-	if view["all"]:
+	if view["all"] or (has_floor_role(view["roles"]) and doctype in FLOOR_DOCTYPES):
 		return ""
 	if doctype == "Customer":
 		return _customer_condition(view["companies"])
@@ -157,6 +161,8 @@ def has_linked_company_permission(doc, ptype="read", user=None) -> bool:
 def named_allowed(doctype, name, user=None) -> bool:
 	if not name:
 		return True
+	if doctype in FLOOR_DOCTYPES and has_floor_role(viewer(user)["roles"]):
+		return True
 	if doctype == "Customer":
 		return _named_customer(name, user)
 	view = viewer(user)
@@ -172,6 +178,8 @@ def doc_company_allowed(doc, user=None, field="company") -> bool:
 	if not doc or isinstance(doc, str):
 		return True
 	doctype = doc.get("doctype") if hasattr(doc, "get") else ""
+	if doctype in FLOOR_DOCTYPES and has_floor_role(viewer(user)["roles"]):
+		return True
 	if doctype == "Customer":
 		return _doc_customer(doc, user)
 	return _doc_company(doc, user, field)
@@ -364,3 +372,122 @@ def _doc_company(doc, user, field) -> bool:
 	if view["all"]:
 		return True
 	return company_allowed(doc.get(field) if hasattr(doc, "get") else "", view["companies"], False)
+
+
+_FLOOR_RIGHTS = {
+	"read": 1,
+	"write": 1,
+	"create": 1,
+	"report": 1,
+	"export": 1,
+	"print": 1,
+	"email": 1,
+	"share": 1,
+	"delete": 0,
+	"cancel": 0,
+	"amend": 0,
+	"submit": 0,
+	"import": 0,
+}
+
+
+def ensure_floor_access() -> None:
+	"""Give Anu and Priti the 360 role. Safe to run again. Does not touch V04–V09."""
+	from melliflous_branding.companies import FLOOR_DOCTYPES, FLOOR_EMAILS, FLOOR_PAGES, FLOOR_REPORTS, FLOOR_ROLE
+
+	if not frappe.db.exists("Role", FLOOR_ROLE):
+		frappe.get_doc({"doctype": "Role", "role_name": FLOOR_ROLE, "desk_access": 1}).insert(ignore_permissions=True)
+	for doctype in FLOOR_DOCTYPES:
+		if frappe.db.exists("DocType", doctype):
+			_upsert_role_perm("DocPerm", doctype, FLOOR_ROLE)
+			if frappe.db.table_exists("Custom DocPerm") and frappe.db.exists("Custom DocPerm", {"parent": doctype}):
+				_upsert_role_perm("Custom DocPerm", doctype, FLOOR_ROLE)
+	for page in FLOOR_PAGES:
+		_ensure_child_role("Page", page, FLOOR_ROLE)
+	for report in FLOOR_REPORTS:
+		_ensure_child_role("Report", report, FLOOR_ROLE)
+	for email in FLOOR_EMAILS:
+		_grant_floor_user(email, FLOOR_ROLE)
+
+
+def _upsert_role_perm(table, doctype, role) -> None:
+	if not frappe.db.table_exists(table):
+		return
+	name = frappe.db.get_value(table, {"parent": doctype, "role": role, "permlevel": 0}, "name")
+	if name:
+		frappe.db.set_value(table, name, _FLOOR_RIGHTS, update_modified=False)
+		return
+	frappe.get_doc(
+		{
+			"doctype": table,
+			"parent": doctype,
+			"parenttype": "DocType",
+			"parentfield": "permissions",
+			"role": role,
+			"permlevel": 0,
+			**_FLOOR_RIGHTS,
+		}
+	).insert(ignore_permissions=True)
+
+
+def _ensure_child_role(parenttype, parent, role) -> None:
+	if not frappe.db.exists(parenttype, parent):
+		return
+	if frappe.db.exists("Has Role", {"parent": parent, "parenttype": parenttype, "role": role}):
+		return
+	frappe.get_doc(
+		{
+			"doctype": "Has Role",
+			"parent": parent,
+			"parenttype": parenttype,
+			"parentfield": "roles",
+			"role": role,
+		}
+	).insert(ignore_permissions=True)
+
+
+def _grant_floor_user(email, role) -> None:
+	name = email if frappe.db.exists("User", email) else frappe.db.get_value("User", {"email": email}, "name")
+	if not name or name in {"Administrator", "Guest"}:
+		return
+	if "akash@skgourmetspices.com" in f"{name} {email}".casefold():
+		return
+	if frappe.db.has_column("User", "role_profile_name"):
+		frappe.db.set_value("User", name, "role_profile_name", None, update_modified=False)
+	if frappe.db.table_exists("User Role Profile"):
+		frappe.db.delete("User Role Profile", {"parent": name, "parenttype": "User"})
+	_ensure_child_role("User", name, role)
+	_clear_van_list_filters(name)
+	if not frappe.db.table_exists("User Permission"):
+		return
+	rows = frappe.get_all(
+		"User Permission",
+		filters={"user": name, "allow": "Company"},
+		pluck="name",
+		limit=0,
+	)
+	for row in rows or []:
+		frappe.delete_doc("User Permission", row, ignore_permissions=True, force=True)
+
+
+def _clear_van_list_filters(user) -> None:
+	"""Drop a saved Van list filter so the list opens on the whole fleet."""
+	previous = frappe.session.user
+	try:
+		frappe.set_user(user)
+		from frappe.model.utils.user_settings import get_user_settings, save
+
+		data = frappe.parse_json(get_user_settings("Van") or "{}") or {}
+		changed = False
+		for key in ("List", "list"):
+			block = data.get(key)
+			if isinstance(block, dict) and block.get("filters"):
+				block["filters"] = []
+				changed = True
+		if changed:
+			save("Van", frappe.as_json(data))
+	except Exception:
+		frappe.logger("melliflous_branding").info("Could not clear the Van list filter for %s", user)
+	finally:
+		if previous:
+			frappe.set_user(previous)

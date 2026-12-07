@@ -256,7 +256,26 @@ class PipelineStageTests(unittest.TestCase):
 			TODAY,
 			*MONTH,
 		)
-		self.assertEqual(sum(column["count"] for column in only_paid["stages"]), 0)
+		quiet = {row["key"]: row for row in only_paid["stages"]}
+		self.assertEqual(quiet["none"]["count"], 1)
+		self.assertEqual(quiet["none"]["cards"][0]["customer"], "Old")
+		self.assertEqual(only_paid["profile_count"], 1)
+		both = build_pipeline(
+			[
+				{"customer": "Quiet", "customer_name": "Quiet Stores", "orders": []},
+				{
+					"customer": "Busy",
+					"customer_name": "Busy Traders",
+					"orders": [order(kind="sales_order", name="SO-BUSY", date="2026-12-02", status="To Bill")],
+				},
+			],
+			TODAY,
+			*MONTH,
+		)
+		both_columns = {row["key"]: row for row in both["stages"]}
+		self.assertEqual(both["profile_count"], 2)
+		self.assertEqual(both_columns["none"]["count"], 1)
+		self.assertEqual(both_columns["sales_order"]["count"], 1)
 
 		filtered = build_pipeline(
 			[
@@ -287,7 +306,8 @@ class PipelineStageTests(unittest.TestCase):
 			*MONTH,
 			stage="Sales Order",
 		)
-		self.assertEqual(shown["stages"][1]["cards"][0]["primary"]["tone"], "green")
+		shown_columns = {row["key"]: row for row in shown["stages"]}
+		self.assertEqual(shown_columns["sales_order"]["cards"][0]["primary"]["tone"], "green")
 
 	def test_targets_and_secondary_sales(self):
 		self.assertEqual(progress_tone(49.9), "red")

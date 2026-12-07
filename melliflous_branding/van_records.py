@@ -594,9 +594,15 @@ def _report_lines(reports):
 
 
 def _invoices(vans, start, end):
+	"""Invoice totals for vans the caller may already see.
+
+	get_list asks for Sales Invoice permission and pops an error for a sales
+	user. The page has already checked van access, so the totals are read here
+	without that permission. The role is not given Sales Invoice.
+	"""
 	if not vans or not frappe.db.has_column("Sales Invoice", "custom_van"):
 		return []
-	return _list_or_empty(
+	return frappe.get_all(
 		"Sales Invoice",
 		filters={"custom_van": ["in", list(vans)], "posting_date": ["between", [_iso(start), _iso(end)]], "docstatus": 1},
 		fields=["name", "custom_van as van", "posting_date", "grand_total", "docstatus"],

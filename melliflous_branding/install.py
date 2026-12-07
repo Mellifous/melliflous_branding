@@ -44,6 +44,7 @@ def run_post_migrate():
 		("Dispatch fields", _dispatch),
 		("Card access", _card_access),
 		("Staff check-in", _staff_checkin),
+		("Distributor and van access", _floor_access),
 		("Quick Actions workspace", _quick_actions),
 		("Manual e-invoice", _einvoice),
 	)
@@ -169,6 +170,12 @@ def _staff_checkin():
 	from melliflous_branding.team_records import ensure_team
 
 	ensure_team()
+
+
+def _floor_access():
+	from melliflous_branding.company_records import ensure_floor_access
+
+	ensure_floor_access()
 
 
 def _quick_actions():

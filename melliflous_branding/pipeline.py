@@ -18,6 +18,7 @@ STUCK_INVOICE_DAYS = 2
 LOOKBACK_DAYS = 180
 
 STAGES = (
+	{"key": "none", "label": "No activity yet", "colour": "slate", "hex": "#94a3b8", "tint": "#f8fafc"},
 	{"key": "quotation", "label": "Quotations", "colour": "slate", "hex": "#64748b", "tint": "#f1f5f9"},
 	{"key": "sales_order", "label": "Sales Order", "colour": "blue", "hex": "#2563eb", "tint": "#eff6ff"},
 	{"key": "invoiced", "label": "Invoiced", "colour": "indigo", "hex": "#4f46e5", "tint": "#eef2ff"},
@@ -178,6 +179,8 @@ STAGE_ALIASES = {
 	"dispatch": "dispatched",
 	"payment": "payment",
 	"payments": "payment",
+	"none": "none",
+	"no activity yet": "none",
 }
 
 
@@ -537,6 +540,34 @@ def _public_order(order) -> dict:
 	}
 
 
+def _quiet_card(distributor) -> dict:
+	"""A distributor with no order in the selected month still has a card."""
+	primary = target_progress(distributor.get("primary_achieved"), distributor.get("primary_target"))
+	secondary = target_progress(distributor.get("secondary_achieved"), distributor.get("secondary_target"))
+	return {
+		"customer": clean_text(distributor.get("customer")),
+		"customer_name": clean_text(distributor.get("customer_name")) or clean_text(distributor.get("customer")),
+		"territory": clean_text(distributor.get("territory")),
+		"company": clean_text(distributor.get("company")),
+		"stage": "none",
+		"stage_label": "No activity yet",
+		"colour": "slate",
+		"hex": "#94a3b8",
+		"tint": "#f8fafc",
+		"order_no": "",
+		"order_doctype": "",
+		"amount": 0,
+		"days": 0,
+		"stuck": False,
+		"stuck_reason": "",
+		"payment_status": "",
+		"dispatch_text": "",
+		"primary": primary,
+		"secondary": secondary,
+		"orders": [],
+	}
+
+
 def _card(distributor, latest, orders) -> dict:
 	primary = target_progress(distributor.get("primary_achieved"), distributor.get("primary_target"))
 	secondary = target_progress(distributor.get("secondary_achieved"), distributor.get("secondary_target"))
@@ -582,6 +613,8 @@ def build_pipeline(distributors, today, month_start, month_end, stage="") -> dic
 				continue
 			derived.append(order)
 		if not derived:
+			if not wanted or wanted == "none":
+				columns["none"].append(_quiet_card(distributor))
 			continue
 		open_orders = [order for order in derived if not order["complete"]]
 		pool = open_orders or derived
@@ -601,8 +634,10 @@ def build_pipeline(distributors, today, month_start, month_end, stage="") -> dic
 				"cards": cards,
 			}
 		)
+	shown = sum(len(columns[key]) for key in STAGE_KEYS)
 	return {
 		"stages": stages,
+		"profile_count": shown,
 		"month": start.isoformat(),
 		"month_end": end.isoformat(),
 		"stage": wanted,
