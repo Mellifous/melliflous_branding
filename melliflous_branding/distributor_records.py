@@ -111,6 +111,8 @@ def _limited_user(user=None):
 	if not user or user == "Administrator":
 		return None
 	roles = set(frappe.get_roles(user))
+	if "Distributor & Van Manager" in roles:
+		return None
 	if roles.intersection({"System Manager", "Sales Manager"}) or "Sales User" not in roles:
 		return None
 	return user

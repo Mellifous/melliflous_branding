@@ -193,6 +193,7 @@ doctype_list_js = {
 	"Sales Invoice": "public/js/invoice_admin_list.js",
 	"Payment Entry": "public/js/invoice_admin_list.js",
 	"Employee Checkin": "public/js/employee_checkin_list.js",
+	"Van": "public/js/van_list.js",
 }
 
 fixtures = [

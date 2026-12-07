@@ -14,6 +14,31 @@ from melliflous_branding.activity import OWNER_EMAIL, sees_everyone
 
 PROFILE_EDITOR_ROLE = "Distributor Editor"
 PRITI_EMAIL = "priti@skgourmetspices.com"
+# One desk role for Anu and Priti. It is not System Manager and not HR Manager.
+FLOOR_ROLE = "Distributor & Van Manager"
+FLOOR_EMAILS = (
+	"anukumari@skgourmetspices.com",
+	"priti@skgourmetspices.com",
+)
+FLOOR_DOCTYPES = (
+	"Distributor Profile",
+	"Distributor Visit",
+	"Distributor Visit Stock",
+	"Distributor Stock Statement",
+	"Distributor Stock Statement Item",
+	"Distributor Complaint",
+	"Distributor Complaint Attachment",
+	"Distributor Benefit",
+	"Van",
+	"Van Cover",
+	"Van Daily Report",
+	"Van Daily Report Item",
+	"Van Beat",
+	"Cash Transfer",
+)
+FLOOR_REPORTS = ("Distributor Follow-up", "Van Register")
+FLOOR_PAGES = ("distributor-360", "vans-360")
+FLOOR_CARDS = ("distributor", "vans")
 COMPANY_ACCESS_PAGE = "company-access"
 COMPANY_FIELDS = {
 	"Sales Invoice": "company",
@@ -36,6 +61,11 @@ def clean(value) -> str:
 	return " ".join(str(value or "").split())
 
 
+def has_floor_role(roles) -> bool:
+	"""The two 360 managers. Their book is not cut by owner, salesman, or company."""
+	return FLOOR_ROLE in {clean(role) for role in roles or []}
+
+
 def sees_all_companies(user, email, roles) -> bool:
 	"""Administrator, System Manager, and AJ. A company User Permission does not narrow them."""
 	return sees_everyone(user, email, roles)
@@ -48,7 +78,8 @@ def can_edit_distributor_profile(user, email, roles) -> bool:
 	blob = f"{clean(user)} {clean(email)}".casefold()
 	if OWNER_EMAIL.casefold() in blob:
 		return True
-	return PROFILE_EDITOR_ROLE in {clean(role) for role in roles or []}
+	held = {clean(role) for role in roles or []}
+	return PROFILE_EDITOR_ROLE in held or FLOOR_ROLE in held
 
 
 def account_is_locked(name, email, roles) -> bool:

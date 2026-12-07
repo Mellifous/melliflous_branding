@@ -314,7 +314,8 @@ class TestVans(unittest.TestCase):
 		self.assertIn('except frappe.PermissionError', records)
 		invoices = records.split("def _invoices", 1)[1].split("\ndef ", 1)[0]
 		territory = records.split("def _attach_territory", 1)[1].split("\ndef ", 1)[0]
-		self.assertIn('_list_or_empty(\n\t\t"Sales Invoice"', invoices)
+		self.assertIn('frappe.get_all(\n\t\t"Sales Invoice"', invoices)
+		self.assertNotIn("frappe.get_list", invoices)
 		self.assertIn('_list_or_empty("Customer"', territory)
 		self.assertIn('_list_or_empty(\n\t\t\t"Distributor Profile"', territory)
 		self.assertIn("/desk/melliflous-branding/van", (package / "melliflous_branding/page/vans_360/vans_360.js").read_text())
