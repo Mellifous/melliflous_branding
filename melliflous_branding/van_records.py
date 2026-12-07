@@ -37,6 +37,7 @@ from melliflous_branding.vans import (
 	plain_row,
 	assemble_dashboard,
 	report_action_allowed,
+	report_sees_every_company,
 	report_figures,
 	report_name,
 	report_table,
@@ -291,7 +292,12 @@ def has_van_permission(doc, ptype, user) -> bool:
 
 
 def _report_permission(doc, ptype, user, email, access) -> bool:
-	"""Create is allowed for a sales user. Company comes from the van when the form has not copied it yet."""
+	"""Create is allowed for a sales user. The 360 role may file any van.
+
+	The form copies the desk company before save. With no Company User
+	Permission, that company used to fail this check even though the role
+	has create. Company still comes from the van when the form left it blank.
+	"""
 	from melliflous_branding.company_records import viewer
 
 	if not doc:
@@ -317,7 +323,7 @@ def _report_permission(doc, ptype, user, email, access) -> bool:
 		ptype,
 		company,
 		view["companies"],
-		view["all"],
+		report_sees_every_company(view["all"], view["roles"]),
 		owner,
 		_user_aliases(user, email),
 		people,

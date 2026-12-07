@@ -139,6 +139,13 @@ def _same_person(aliases, *names) -> bool:
 	return False
 
 
+def report_sees_every_company(sees_all, roles) -> bool:
+	"""The 360 role files any company. A sales user stays on the companies they were given."""
+	from melliflous_branding.companies import has_floor_role
+
+	return bool(sees_all) or has_floor_role(roles)
+
+
 def report_action_allowed(access, ptype, company, companies, sees_all, owner="", aliases=(), people=()) -> bool:
 	"""A sales user may file a van day. They may not change someone else's.
 

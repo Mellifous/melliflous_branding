@@ -28,6 +28,7 @@ from melliflous_branding.vans import (
 	place_vans_360_app,
 	vans_360_boot_app,
 	report_action_allowed,
+	report_sees_every_company,
 	report_figures,
 	owner_problem,
 	report_name,
@@ -124,6 +125,13 @@ class TestVans(unittest.TestCase):
 		self.assertTrue(report_action_allowed("edit", "write", "MIMT", ["MIMT"], False, "other", ["Priti"], ["Kaushal"]))
 		self.assertTrue(report_action_allowed("delete", "create", "", [], True))
 		self.assertFalse(report_action_allowed("none", "create", "MIMT", ["MIMT"], False))
+		from melliflous_branding.companies import FLOOR_ROLE
+
+		self.assertTrue(report_sees_every_company(False, ["Sales User", FLOOR_ROLE]))
+		self.assertFalse(report_sees_every_company(False, ["Sales User"]))
+		self.assertTrue(report_action_allowed("edit", "create", "Foods", [], True))
+		self.assertTrue(report_action_allowed("edit", "write", "Foods", [], True, "other", ["Anu"], ["Someone else"]))
+		self.assertFalse(report_action_allowed("edit", "delete", "Foods", [], True))
 		report = json.loads(
 			(Path(__file__).resolve().parents[1] / "melliflous_branding/doctype/van_daily_report/van_daily_report.json").read_text()
 		)

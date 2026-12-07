@@ -69,27 +69,66 @@ class FloorSiteTests(unittest.TestCase):
 			_only_floor_role(frappe, user)
 			frappe.db.delete("User Permission", {"user": user, "allow": "Company"})
 			previous = frappe.session.user
+			van_name = "ZZ-FLOOR"
+			item = _ensure_item(frappe)
+			_clear_floor_rows(frappe, van_name)
+			if not frappe.db.exists("Van", van_name):
+				frappe.get_doc(
+					{"doctype": "Van", "code": van_name, "van_type": "Company Van", "company": company}
+				).insert(ignore_permissions=True)
 			try:
 				frappe.set_user(user)
 				self.assertEqual(set(frappe.get_list("Distributor Profile", pluck="name", limit=0) or []), admin_profiles)
 				self.assertEqual(set(frappe.get_list("Van", pluck="name", limit=0) or []), admin_vans)
 				self.assertFalse(frappe.has_permission("Distributor Profile", "delete", user=user))
+				self.assertTrue(frappe.has_permission("Van Daily Report", "create", user=user))
+				self.assertTrue(frappe.has_permission("Cash Transfer", "create", user=user))
+				self.assertFalse(frappe.has_permission("Van Daily Report", "delete", user=user))
 				self.assertFalse(frappe.has_permission("Van Daily Report", "cancel", user=user))
+				self.assertFalse(frappe.has_permission("Sales Invoice", "create", user=user))
 				profile = frappe.get_doc(
 					{"doctype": "Distributor Profile", "customer": customer, "company": company}
 				)
 				if not frappe.db.exists("Distributor Profile", customer):
 					profile.insert()
-				van_name = "ZZ-FLOOR"
-				if not frappe.db.exists("Van", van_name):
-					frappe.get_doc(
-						{"doctype": "Van", "code": van_name, "van_type": "Company Van", "company": company}
-					).insert()
 				report = frappe.get_doc(
-					{"doctype": "Van Daily Report", "van": van_name, "date": "2026-12-07", "worked": "Yes"}
+					{
+						"doctype": "Van Daily Report",
+						"van": van_name,
+						"date": "2026-12-07",
+						"worked": "Yes",
+						"company": company,
+						"sales": 0,
+						"cash": 0,
+						"online": 0,
+						"credit": 0,
+						"counters_visited": 3,
+						"productive_counters": 1,
+						"entry_mode": "Enter items",
+						"items": [{"item": item, "qty": 2, "rate": 10}],
+					}
 				)
+				self.assertTrue(frappe.has_permission("Van Daily Report", "create", doc=report, user=user))
+				self.assertFalse(frappe.has_permission("Van Daily Report", "delete", doc=report, user=user))
+				self.assertFalse(frappe.has_permission("Van Daily Report", "cancel", doc=report, user=user))
 				report.insert()
+				self.assertEqual(report.counters_visited, 3)
+				self.assertEqual(len(report.items), 1)
 				report.save()
+				cash = frappe.get_doc(
+					{
+						"doctype": "Cash Transfer",
+						"posting_date": "2026-12-07",
+						"from_holder": "Anu",
+						"to_holder": "Bank",
+						"amount": 1,
+						"company": company,
+						"reference": "ZZ-FLOOR",
+					}
+				)
+				self.assertTrue(frappe.has_permission("Cash Transfer", "create", doc=cash, user=user))
+				self.assertFalse(frappe.has_permission("Cash Transfer", "delete", doc=cash, user=user))
+				cash.insert()
 			finally:
 				frappe.set_user(previous)
 
@@ -113,6 +152,35 @@ def _ensure_customer(frappe, company):
 		doc.custom_company = company
 	doc.insert(ignore_permissions=True)
 	return doc.name
+
+
+def _ensure_item(frappe):
+	if not frappe.db.exists("DocType", "Item"):
+		return "ZZ-FLOOR-SKU"
+	name = "ZZ-FLOOR-SKU"
+	if frappe.db.exists("Item", name):
+		return name
+	group = frappe.db.get_value("Item Group", {}, "name") or "All Item Groups"
+	uom = frappe.db.get_value("UOM", {}, "name") or "Nos"
+	doc = frappe.get_doc(
+		{
+			"doctype": "Item",
+			"item_code": name,
+			"item_name": name,
+			"item_group": group,
+			"stock_uom": uom,
+			"is_stock_item": 0,
+		}
+	)
+	doc.insert(ignore_permissions=True)
+	return doc.name
+
+
+def _clear_floor_rows(frappe, van_name):
+	for name in frappe.get_all("Van Daily Report", filters={"van": van_name}, pluck="name") or []:
+		frappe.delete_doc("Van Daily Report", name, force=1, ignore_permissions=True)
+	for name in frappe.get_all("Cash Transfer", filters={"reference": "ZZ-FLOOR"}, pluck="name") or []:
+		frappe.delete_doc("Cash Transfer", name, force=1, ignore_permissions=True)
 
 
 def _ensure_user(frappe, email):
