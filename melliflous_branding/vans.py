@@ -118,6 +118,13 @@ def may_delete(user, email, roles) -> bool:
 	return van_access(user, email, roles) == "delete"
 
 
+def show_owner_banner(user, roles) -> bool:
+	"""The 'Set owner' prompts are for an administrator, not the 360 role."""
+	if clean(user) == "Administrator":
+		return True
+	return "System Manager" in {clean(role) for role in roles or []}
+
+
 def may_edit(user, email, roles) -> bool:
 	return van_access(user, email, roles) in {"delete", "edit"}
 

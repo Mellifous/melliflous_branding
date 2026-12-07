@@ -22,6 +22,7 @@ from melliflous_branding.vans import (
 	map_fa_lines,
 	material_issue_payload,
 	may_delete,
+	show_owner_banner,
 	parse_fa_csv,
 	period_bounds,
 	place_vans_360_app,
@@ -348,7 +349,17 @@ class TestVans(unittest.TestCase):
 		self.assertIn("Excel", script)
 		self.assertIn("PDF", script)
 		self.assertIn('"hidden": 1', (package / "van_records.py").read_text())
-		self.assertIn("Set owner", (package / "melliflous_branding/page/vans_360/vans_360.js").read_text())
+		page_script = (package / "melliflous_branding/page/vans_360/vans_360.js").read_text()
+		self.assertIn("show_owner_banner", page_script)
+		self.assertLess(page_script.index("show_owner_banner"), page_script.index("Set owner"))
+		self.assertTrue(show_owner_banner("Administrator", []))
+		self.assertTrue(show_owner_banner("boss@example.com", ["System Manager"]))
+		self.assertFalse(
+			show_owner_banner(
+				"anukumari@skgourmetspices.com",
+				["Distributor & Van Manager", "Sales User"],
+			)
+		)
 		page = (package / "melliflous_branding/page/vans_360/vans_360.js").read_text()
 		self.assertIn("let booting = true", page)
 		self.assertLess(page.index("let booting = true"), page.index("booting = false"))

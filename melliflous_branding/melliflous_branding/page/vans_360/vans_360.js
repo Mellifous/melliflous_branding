@@ -381,7 +381,7 @@ function draw(host, data, scope) {
 	const strike = Number(overview.strike) || 0;
 	const outlets = Number(overview.new_outlets) || 0;
 	const unset = vans.filter((row) => (row.van_type === "Company Van" ? row.distributor : !row.distributor));
-	const ownerPrompt = unset.length
+	const ownerPrompt = data.show_owner_banner && unset.length
 		? '<div class="vans-warn">' +
 			unset
 				.map(
