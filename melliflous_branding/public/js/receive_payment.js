@@ -56,6 +56,7 @@
 
 	window.melliflousReceivePayment = function (seed) {
 		seed = seed || {};
+		if (!(frappe.model && frappe.model.can_create && frappe.model.can_create("Payment Entry"))) return;
 		if (!frappe.ui || !frappe.ui.Dialog) return;
 		const previewHost = document.createElement("div");
 		let latest = null;

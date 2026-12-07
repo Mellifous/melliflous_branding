@@ -58,12 +58,9 @@ def desk_divisions(company=None) -> dict:
 def divisions_for_boot(company) -> dict:
 	if not frappe.db.exists("DocType", "Division"):
 		return {"divisions": [], "division": None}
-	rows = frappe.get_list(
-		"Division",
-		filters={"is_active": 1},
-		fields=["name", "division_name", "company", "abbreviation", "colour"],
-		order_by="division_name asc",
-		limit_page_length=200,
+	rows = _division_rows(
+		{"is_active": 1},
+		["name", "division_name", "company", "abbreviation", "colour"],
 	)
 	saved = frappe.defaults.get_user_default("division")
 	current = choose_division(rows, company, saved)
@@ -74,17 +71,38 @@ def divisions_for_boot(company) -> dict:
 
 
 def resolve_division(company, division=None) -> str:
-	"""A division of this company the user can see, or blank when the company has none."""
+	"""A division of this company, or blank when the company has none.
+
+	Distributor & Van Manager has no Division permission. A refused list must
+	not roll back the company they just chose, so the lookup falls back to an
+	unfiltered read of that company's divisions.
+	"""
 	if not frappe.db.exists("DocType", "Division"):
 		return ""
-	rows = frappe.get_list(
-		"Division",
-		filters={"is_active": 1, "company": company},
-		fields=["name", "division_name", "company", "is_active"],
-		order_by="division_name asc",
-		limit_page_length=200,
+	rows = _division_rows(
+		{"is_active": 1, "company": company},
+		["name", "division_name", "company", "is_active"],
 	)
 	return choose_division(rows, company, division)
+
+
+def _division_rows(filters, fields) -> list:
+	try:
+		return frappe.get_list(
+			"Division",
+			filters=filters,
+			fields=fields,
+			order_by="division_name asc",
+			limit_page_length=200,
+		)
+	except frappe.PermissionError:
+		return frappe.get_all(
+			"Division",
+			filters=filters,
+			fields=fields,
+			order_by="division_name asc",
+			limit_page_length=200,
+		)
 
 
 def _ensure_fields() -> None:

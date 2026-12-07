@@ -2,6 +2,7 @@
 frappe.ui.form.on("Van Daily Report", {
 	refresh(frm) {
 		if (!frm.doc || frm.is_new()) return;
+		if (!(frappe.model && frappe.model.can_create && frappe.model.can_create("Payment Entry"))) return;
 		if (frm.custom_buttons && frm.custom_buttons[__("Receive payment")]) return;
 		const button = frm.add_custom_button(__("Receive payment"), () => {
 			if (!window.melliflousReceivePayment) return;
