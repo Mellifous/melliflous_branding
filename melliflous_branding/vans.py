@@ -802,35 +802,17 @@ def empty_dashboard() -> dict:
 	}
 
 
-def _line_sale(line) -> float:
-	amount = money(line.get("amount"))
-	if amount:
-		return amount
-	return money(money(line.get("qty")) * money(line.get("rate")))
-
-
-def _blank_entry(mode) -> bool:
-	return clean(mode).casefold() in {"leave blank", "amount only"}
-
-
 def build_report_views(vans, reports, lines, start, end) -> dict:
-	"""Van, employee, and territory totals. Sales are submitted item lines only.
+	"""Van, employee, and territory totals.
 
-	A leave-blank day is omitted from sales. A live van with no worked report
-	still counts as a missed day.
+	Sales are the report's own sales figure, the same number as the header and
+	the leaderboard. Item lines are not required, and Sales Invoice is not read.
+	A live van with no worked report still counts as a missed day.
 	"""
 	start_d, end_d = as_date(start), as_date(end)
 	empty = {"rows": [], "totals": _report_totals([]), "daily": {}}
 	if not start_d or not end_d or end_d < start_d:
 		return {"van": empty, "employee": empty, "territory": empty}
-	sales_by_report = {}
-	for line in lines or []:
-		if int(line.get("docstatus") or 0) != 1 or _blank_entry(line.get("entry_mode")):
-			continue
-		name = clean(line.get("report"))
-		if not name:
-			continue
-		sales_by_report[name] = money(sales_by_report.get(name, 0) + _line_sale(line))
 	by_van_date = {}
 	for row in reports or []:
 		day = as_date(row.get("date"))
@@ -859,8 +841,7 @@ def build_report_views(vans, reports, lines, start, end) -> dict:
 			if not employee:
 				employee = clean(van.get("dedicated_sr")) or "Unassigned"
 			territory = clean(van.get("territory")) or "Unassigned"
-			has_sales = any(clean(row.get("name")) in sales_by_report for row in rows)
-			sale = money(sum(sales_by_report.get(clean(row.get("name")), 0) for row in rows)) if has_sales else None
+			sale = money(sum(money(row.get("sales")) for row in rows)) if rows else None
 			collected = money(sum(money(row.get("cash")) + money(row.get("online")) for row in rows))
 			counters = sum(whole(row.get("counters_visited")) for row in rows)
 			productive = sum(whole(row.get("productive_counters")) for row in rows)
