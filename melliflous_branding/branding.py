@@ -116,18 +116,22 @@ def choose_company(saved: str | None, companies: list[str]) -> str | None:
 
 
 def companies_for_user(
-	permission_names: list[str], readable_companies: list[str], *, unrestricted: bool = False
+	permission_names: list[str],
+	readable_companies: list[str],
+	*,
+	unrestricted: bool = False,
+	sees_every_company: bool = False,
 ) -> list[str]:
-	"""Companies the picker may offer.
+	"""Companies the navbar picker may offer.
 
-	User Permissions on Company are the list. With none, the picker is empty
-	unless this person sees every company. Names are de-duplicated and sorted.
+	A Company User Permission narrows the list. With none, every readable
+	company is offered, so the picker is not an empty "Select company".
+	Distributor & Van Manager is offered every company even when a permission
+	row is left behind. Names are de-duplicated and sorted.
 	"""
-	if unrestricted:
+	if unrestricted or sees_every_company or not _unique(permission_names):
 		return sorted(_unique(readable_companies), key=str.casefold)
 	permitted = _unique(permission_names)
-	if not permitted:
-		return []
 	known = set(_unique(readable_companies))
 	# An empty readable list means we could not list Company (for example the
 	# user cannot read the DocType). Keep the permission names in that case.

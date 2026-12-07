@@ -28,6 +28,7 @@ from melliflous_branding.vans import (
 	map_fa_lines,
 	material_issue_payload,
 	may_delete,
+	show_owner_banner,
 	may_edit,
 	parse_fa_csv,
 	parse_fa_xlsx,
@@ -461,6 +462,7 @@ def vans_dashboard(company=None, division=None, preset="MTD", start=None, end=No
 	beats = _beats(codes) if codes else []
 	transfers = _transfers(company, division, start_d, end_d)
 	payload = assemble_dashboard(vans, reports, invoices, beats, transfers, day, start_d, end_d)
+	payload["show_owner_banner"] = show_owner_banner(frappe.session.user, frappe.get_roles(frappe.session.user))
 	payload["stock"] = _stock(vans)
 	payload["report"] = build_report_views(vans, reports, lines, start_d, end_d)
 	return payload

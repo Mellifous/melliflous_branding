@@ -254,7 +254,12 @@ def plan_customer_companies(rows) -> dict:
 
 
 def get_permitted_companies() -> list[str]:
-	"""Companies this user may switch to. No User Permission means none, except AJ."""
+	"""Companies this user may switch to.
+
+	A Company User Permission narrows the list. With none, every company is
+	offered. Distributor & Van Manager always gets every company, so removing
+	her User Permissions does not empty the navbar picker.
+	"""
 	import frappe
 
 	from melliflous_branding.branding import companies_for_user
@@ -267,17 +272,24 @@ def get_permitted_companies() -> list[str]:
 	email = frappe.db.get_value("User", user, "email") or ""
 	roles = frappe.get_roles(user) or []
 	unrestricted = sees_all_companies(user, email, roles)
-	if unrestricted:
-		readable = frappe.get_all("Company", pluck="name", order_by="name asc", limit=0)
-		return companies_for_user([], list(readable or []), unrestricted=True)
-
-	from frappe.core.doctype.user_permission.user_permission import get_user_permissions
-
+	floor = has_floor_role(roles)
 	permission_names = []
-	for row in get_user_permissions().get("Company") or []:
-		docname = row.get("doc") if isinstance(row, dict) else None
-		if docname:
-			permission_names.append(docname)
+	if not unrestricted and not floor:
+		from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+
+		for row in get_user_permissions().get("Company") or []:
+			docname = row.get("doc") if isinstance(row, dict) else None
+			if docname:
+				permission_names.append(docname)
+	if unrestricted or floor or not permission_names:
+		readable = frappe.get_all("Company", pluck="name", order_by="name asc", limit=0)
+		return companies_for_user(
+			[],
+			list(readable or []),
+			unrestricted=True,
+			sees_every_company=floor,
+		)
+
 	readable = frappe.get_list("Company", pluck="name", order_by="name asc", limit=0)
 	names = companies_for_user(permission_names, list(readable or []))
 	if permission_names and not readable and names:
