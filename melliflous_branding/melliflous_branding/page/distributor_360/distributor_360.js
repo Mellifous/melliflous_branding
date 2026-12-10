@@ -656,6 +656,22 @@
 	.melliflous-360 .pipe-col { flex: 1 1 auto; width: 100%; min-width: 0; }
 }
 .melliflous-360 .d360-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 10px; margin: 12px 0; }
+.melliflous-360 .is-clickable,
+.melliflous-360 .pipe-card,
+.melliflous-360 .pipe-head,
+.melliflous-360 .pipe-order,
+.melliflous-360 .order-line,
+.melliflous-360 .melliflous-card,
+.melliflous-360 .d360-stat,
+.melliflous-360 .d360-card,
+.melliflous-360 tr.is-clickable { cursor: pointer; }
+.melliflous-360 .pipe-card:hover,
+.melliflous-360 .pipe-head:hover,
+.melliflous-360 .order-line:hover,
+.melliflous-360 .melliflous-card:hover,
+.melliflous-360 .d360-stat:hover,
+.melliflous-360 .d360-card:hover,
+.melliflous-360 tr.is-clickable:hover { background: var(--fg-hover-color, #fff7ed); }
 .melliflous-360 .d360-stat { background: var(--card-bg, var(--fg-color, #fffaf3)); color: var(--text-color, #1c1917); border: 1px solid var(--border-color, #ead9c8); border-radius: 16px; padding: 12px; min-height: 5.5rem; }
 .melliflous-360 .d360-stat-label { display: block; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted, #57534e); }
 .melliflous-360 .d360-stat-value { display: block; margin-top: 6px; font-size: 1.55rem; line-height: 1.1; }
@@ -1127,6 +1143,16 @@
 			const month = String(now.getMonth() + 1).padStart(2, "0");
 			const day = String(now.getDate()).padStart(2, "0");
 			return now.getFullYear() + "-" + month + "-" + day;
+		}
+
+		function openForm(doctype, name) {
+			if (!doctype || !name || !frappe.set_route) return;
+			frappe.set_route("Form", doctype, name);
+		}
+
+		function openNew(doctype, values) {
+			frappe.route_options = values || {};
+			frappe.new_doc(doctype);
 		}
 
 		function openList(doctype, filters) {
@@ -1702,10 +1728,11 @@
 				[__("Open tasks"), String(summary.open_tasks || 0), "blue"],
 				[__("Complaints"), String(summary.open_complaints || 0), Number(summary.open_complaints) ? "amber" : "green"],
 				[__("Claims"), String(summary.open_claims || 0), "blue"],
-			].forEach((card) => {
-				const node = el("article", "d360-stat is-" + card[2]);
+			].forEach((card, index) => {
+				const node = el("article", "d360-stat is-clickable is-" + card[2]);
 				node.appendChild(el("span", "d360-stat-label", card[0]));
 				node.appendChild(el("strong", "d360-stat-value", card[1]));
+				node.addEventListener("click", () => openSummary(index, data));
 				strip.appendChild(node);
 			});
 			home.appendChild(strip);
@@ -1753,7 +1780,7 @@
 				return;
 			}
 			if (area === "documents") {
-				panel.appendChild(documentBlock(payload.documents || {}));
+				panel.appendChild(documentBlock(payload.documents || {}, data));
 				return;
 			}
 			let rows = Array.isArray(payload[area]) ? payload[area] : [];
@@ -1784,14 +1811,44 @@
 			paint();
 		}
 
+		function openSummary(index, data) {
+			const customer = data.customer;
+			const company = data.company || selectedCompany();
+			const month = [monthStart(), todayText()];
+			if (index === 0) {
+				openList("Customer Primary Target", { customer, company, period_type: "Monthly", from_date: monthStart() });
+			} else if (index === 1) {
+				openList("Sales Invoice", { customer, company, docstatus: 1, posting_date: ["Between", month] });
+			} else if (index === 2) {
+				frappe.route_options = { company, customer, report_date: todayText() };
+				frappe.set_route("query-report", "Accounts Receivable");
+			} else if (index === 3) {
+				openList("Sales Invoice", { customer, company, docstatus: 1, outstanding_amount: [">", 0], due_date: ["<", todayText()] });
+			} else if (index === 4 || index === 5) {
+				openForm("Customer", customer);
+			} else if (index === 6) {
+				openList("Field Task", { distributor: customer, status: ["in", ["Open", "In Progress"]] });
+			} else if (index === 7) {
+				openList("Distributor Complaint", { distributor: customer });
+			} else if (index === 8) {
+				openList("Scheme Claim", { distributor: customer });
+			}
+		}
+
 		function homeCard(row) {
-			const card = el("article", "d360-card");
+			const card = el("article", "d360-card is-clickable");
 			const title = el("button", "d360-card-title", row.title || row.name || __("Open"));
 			title.type = "button";
-			title.addEventListener("click", () => {
-				if (row.doctype && row.name) frappe.set_route("Form", row.doctype, row.name);
-				else if (row.name && row.van) frappe.set_route("Form", "Van Beat", row.name);
+			const open = () => {
+				if (row.doctype && row.name) openForm(row.doctype, row.name);
+				else if (row.name && row.van) openForm("Van Beat", row.name);
+				else if (row.file) window.open(row.file, "_blank");
+			};
+			title.addEventListener("click", (event) => {
+				event.stopPropagation();
+				open();
 			});
+			card.addEventListener("click", open);
 			card.appendChild(title);
 			if (row.status) card.appendChild(statusPill(row.status));
 			const bits = [row.date, row.detail, row.van, row.weekday].filter((bit) => bit != null && bit !== "");
@@ -1844,7 +1901,7 @@
 			return wrap;
 		}
 
-		function documentBlock(profile) {
+		function documentBlock(profile, data) {
 			const wrap = el("div", "d360-docs");
 			const lines = [
 				[__("Firm"), profile.firm_name],
@@ -1855,7 +1912,26 @@
 				[__("Cheque"), [profile.security_cheque_no, profile.security_cheque_bank, profile.security_cheque_returned ? __("Returned") : ""].filter(Boolean).join(" · ")],
 				[__("Exit"), [profile.exit_date, profile.exit_reason].filter(Boolean).join(" · ")],
 			];
-			lines.forEach((line) => wrap.appendChild(el("p", "", line[0] + ": " + (line[1] || __("Not added")))));
+			lines.forEach((line) => {
+				const row = el("button", "d360-card-title", line[0] + ": " + (line[1] || __("Not added")));
+				row.type = "button";
+				row.addEventListener("click", () => openForm("Distributor Profile", (profile && profile.name) || data.customer));
+				wrap.appendChild(row);
+			});
+			const files = profile.kyc || [];
+			if (!files.length) {
+				wrap.appendChild(el("p", "d360-empty", __("No KYC file yet.")));
+				wrap.appendChild(pill(__("+ New"), "target", () => openForm("Distributor Profile", (profile && profile.name) || data.customer)));
+			}
+			files.forEach((file) => {
+				const row = el("button", "d360-card-title", file.document_name || __("KYC"));
+				row.type = "button";
+				row.addEventListener("click", () => {
+					if (file.file) window.open(file.file, "_blank");
+					else openForm("Distributor Profile", (profile && profile.name) || data.customer);
+				});
+				wrap.appendChild(row);
+			});
 			return wrap;
 		}
 
@@ -2238,7 +2314,8 @@
 			});
 			table.appendChild(head);
 			rows.forEach((row) => {
-				const line = el("tr");
+				const line = el("tr", row.name ? "is-clickable" : "");
+				if (row.name) line.addEventListener("click", () => openForm(row.doctype || "Sales Invoice", row.name));
 				line.appendChild(el("td", "", row.name || ""));
 				line.appendChild(el("td", "", prettyDate(row.date)));
 				line.appendChild(el("td", "", moneyText(row.net, currency)));
@@ -2743,7 +2820,8 @@
 			);
 			table.appendChild(head);
 			rows.forEach((row) => {
-				const line = el("tr");
+				const line = el("tr", row.item ? "is-clickable" : "");
+				if (row.item) line.addEventListener("click", () => openForm("Item", row.item));
 				line.appendChild(el("td", "", row.item_name || row.item || ""));
 				line.appendChild(el("td", "", String(row.qty ?? "")));
 				line.appendChild(el("td", "", moneyText(row.amount, currency)));
@@ -2920,18 +2998,22 @@
 				list.replaceChildren();
 				const rows = tabs[activeTab] || [];
 				if (!rows.length) {
-					const empty =
-						entryEmpty(activeTab) || __("Nothing here yet.");
-					list.appendChild(el("p", "hint", empty));
+					const empty = el("div", "d360-empty");
+					empty.appendChild(el("p", "hint", entryEmpty(activeTab) || __("Nothing here yet.")));
+					const created = newDocForTab(activeTab);
+					if (created) empty.appendChild(pill(__("+ New"), "target", () => openNew(created[0], created[1])));
+					list.appendChild(empty);
 					return;
 				}
 				rows.forEach((row) => {
-					const card = el("div", "melliflous-card");
+					const card = el("div", "melliflous-card is-clickable");
+					if (row.doctype && row.name) card.addEventListener("click", () => openForm(row.doctype, row.name));
 					const title = el("a", "who", row.name || __("Open"));
 					title.href = docHref(row.doctype, row.name);
 					title.addEventListener("click", (event) => {
 						event.preventDefault();
-						frappe.set_route("Form", row.doctype, row.name);
+						event.stopPropagation();
+						openForm(row.doctype, row.name);
 					});
 					card.appendChild(title);
 					const bits = [prettyDate(row.date), row.text || ""];
@@ -2943,6 +3025,23 @@
 			(recordHost || body).appendChild(chips);
 			(recordHost || body).appendChild(list);
 			paint();
+		}
+
+		function newDocForTab(tab) {
+			const customer = selectedDistributor();
+			const company = selectedCompany();
+			const made = {
+				invoices: ["Sales Invoice", { customer, company }],
+				draft_invoices: ["Sales Invoice", { customer, company }],
+				credit_notes: ["Sales Invoice", { customer, company, is_return: 1 }],
+				quotations: ["Quotation", { quotation_to: "Customer", party_name: customer, company }],
+				sales_orders: ["Sales Order", { customer, company }],
+				payments: ["Payment Entry", { party_type: "Customer", party: customer, company, payment_type: "Receive" }],
+				visits: ["Distributor Visit", { distributor: customer, company }],
+				statements: ["Distributor Stock Statement", { distributor: customer, company }],
+				complaints: ["Distributor Complaint", { distributor: customer, company }],
+			};
+			return made[tab] || null;
 		}
 
 		function entryEmpty(tab) {
@@ -3087,7 +3186,8 @@
 
 		function pipelineColumn(column, data) {
 			const col = el("section", `pipe-col stage-${column.colour || "slate"}`);
-			const head = el("div", `pipe-head stage-${column.colour || "slate"}`);
+			const head = el("div", `pipe-head is-clickable stage-${column.colour || "slate"}`);
+			head.addEventListener("click", () => openStageList(column.key));
 			head.appendChild(el("span", "", column.label || ""));
 			head.appendChild(
 				el("span", "pipe-count", __("{0} · {1}", [String(column.count || 0), moneyText(column.total, data.currency)]))
@@ -3102,7 +3202,11 @@
 			const box = el("article", `pipe-card ${tone}`.trim());
 			if (card.customer) box.setAttribute("data-task-distributor", card.customer);
 			box.style.borderLeftColor = card.hex || "#64748b";
-			box.addEventListener("click", () => openDistributor({ distributor: card.customer }));
+			box.classList.add("is-clickable");
+			box.addEventListener("click", () => {
+				if (card.order_doctype && card.order_no) openForm(card.order_doctype, card.order_no);
+				else if (card.customer) openForm("Customer", card.customer);
+			});
 			const title = el("div", "pipe-name", card.customer_name || card.customer || "");
 			if (card.stuck) {
 				const badge = el("span", "pipe-stuck", __("Stuck"));
@@ -3156,21 +3260,42 @@
 			return wrap;
 		}
 
+		function openStageList(stage) {
+			const company = selectedCompany();
+			const month = [monthStart(), todayText()];
+			const routes = {
+				none: ["Customer", {}],
+				quotation: ["Quotation", { company, transaction_date: ["Between", month] }],
+				sales_order: ["Sales Order", { company, transaction_date: ["Between", month] }],
+				invoiced: ["Sales Invoice", { company, docstatus: 1, posting_date: ["Between", month] }],
+				goods_ready: ["Delivery Note", { company, docstatus: ["<", 2], posting_date: ["Between", month] }],
+				dispatched: ["Delivery Note", { company, docstatus: 1, posting_date: ["Between", month] }],
+				payment: ["Payment Entry", { company, docstatus: 1, posting_date: ["Between", month] }],
+			};
+			const spec = routes[stage] || routes.none;
+			openList(spec[0], spec[1]);
+		}
+
 		function orderTimeline(rows) {
 			const list = el("div", "timeline");
 			if (!rows.length) {
-				list.appendChild(el("p", "hint", __("No order is on the pipeline yet.")));
+				const empty = el("div", "d360-empty");
+				empty.appendChild(el("p", "hint", __("No order is on the pipeline yet.")));
+				empty.appendChild(pill(__("+ New"), "target", () => openNew("Sales Order", { customer: selectedDistributor(), company: selectedCompany() })));
+				list.appendChild(empty);
 				return list;
 			}
 			rows.slice(0, 24).forEach((row) => {
-				const line = el("div", `order-line stage-${row.colour || "slate"}`);
+				const line = el("div", `order-line is-clickable stage-${row.colour || "slate"}`);
+				if (row.doctype && row.name) line.addEventListener("click", () => openForm(row.doctype, row.name));
 				const copy = el("div");
 				const title = el("a", "who", row.title || row.name || row.text || "");
 				if (row.doctype && row.name) {
 					title.href = docHref(row.doctype, row.name);
 					title.addEventListener("click", (event) => {
 						event.preventDefault();
-						frappe.set_route("Form", row.doctype, row.name);
+						event.stopPropagation();
+						openForm(row.doctype, row.name);
 					});
 				}
 				copy.appendChild(title);
@@ -3767,7 +3892,17 @@
 			delete frappe.route_options.view;
 		}
 		if (!selectedDistributor()) loadPipeline();
+		window.melliflousDistributor360Reload = function () {
+			if (viewMode === "one" && selectedDistributor()) load();
+			else if (viewMode === "tasks") loadTaskBoard();
+			else if (bookMode) loadAll();
+			else loadPipeline();
+		};
 	}
+
+	frappe.pages["distributor-360"].on_page_show = function () {
+		if (window.melliflousDistributor360Reload) window.melliflousDistributor360Reload();
+	};
 
 	frappe.pages["distributor-360"].on_page_load = function (wrapper) {
 		wrapper.classList.add("distributor-360-page");
