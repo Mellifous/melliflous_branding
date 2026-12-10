@@ -1796,6 +1796,13 @@
 			if (row.status) card.appendChild(statusPill(row.status));
 			const bits = [row.date, row.detail, row.van, row.weekday].filter((bit) => bit != null && bit !== "");
 			if (bits.length) card.appendChild(el("p", "d360-meta", bits.join(" · ")));
+			if (row.percent != null) {
+				const track = el("div", "d360-track");
+				const fill = el("span", "d360-fill is-" + (row.tone && row.tone !== "neutral" ? row.tone : "grey"));
+				fill.style.width = Math.max(0, Math.min(100, Number(row.percent) || 0)) + "%";
+				track.appendChild(fill);
+				card.appendChild(track);
+			}
 			if (row.retailers != null) {
 				card.appendChild(el("p", "", __("{0} retailers · {1} visited · {2} not visited", [String(row.retailers), String(row.visited || 0), String(row.not_visited || 0)])));
 			}
@@ -1807,7 +1814,7 @@
 			const wrap = el("div", "d360-progress");
 			wrap.appendChild(el("p", "", __("{0} of {1} ({2}%)", [moneyText(summary.achieved, data.currency), moneyText(summary.target, data.currency), String(summary.percent || 0)])));
 			const track = el("div", "d360-track");
-			const fill = el("span", "d360-fill is-" + (Number(summary.percent) >= 100 ? "green" : Number(summary.percent) >= 60 ? "amber" : "red"));
+			const fill = el("span", "d360-fill is-" + (summary.target_tone && summary.target_tone !== "neutral" ? summary.target_tone : "grey"));
 			fill.style.width = Math.max(0, Math.min(100, Number(summary.percent) || 0)) + "%";
 			track.appendChild(fill);
 			wrap.appendChild(track);

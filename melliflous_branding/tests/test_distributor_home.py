@@ -4,6 +4,7 @@
 import unittest
 from pathlib import Path
 
+from melliflous_branding.distributors import choose_month_target, month_target_progress, primary_for_month, target_history
 from melliflous_branding.distributor_home import (
 	ageing,
 	beat_coverage,
@@ -80,6 +81,56 @@ class DistributorHomeTests(unittest.TestCase):
 		self.assertEqual(claim_status_error("accounts@example.com", ["Accounts Manager"], "Draft", "Approved"), "")
 		self.assertEqual(claim_status_error("anu@example.com", [FLOOR_ROLE], "Draft", "Draft"), "")
 
+	def test_overview_and_the_targets_tab_pick_the_same_month(self):
+		company = "Melliflous International Multi Trade Pvt Ltd"
+		rows = [
+			{
+				"name": "CPT-1",
+				"customer": "A J Enterprises",
+				"company": company,
+				"period_type": "Monthly",
+				"target_month": "2026-12-15",
+				"from_date": "2026-12-01",
+				"to_date": "2026-12-31",
+				"target_amount": 200000,
+				"target_source": "Manual",
+				"item_group": "",
+				"brand": "",
+			},
+			{
+				"name": "CPT-filtered",
+				"period_type": "Monthly",
+				"from_date": "2026-12-01",
+				"target_month": "2026-12-01",
+				"target_amount": 1,
+				"item_group": "Spices",
+				"brand": "",
+			},
+		]
+		chosen = choose_month_target(rows, "2026-12-10")
+		self.assertEqual(chosen["name"], "CPT-1")
+		self.assertEqual(float(chosen["target_amount"]), 200000)
+		invoices = [
+			{"posting_date": "2026-12-02", "docstatus": 1, "base_net_total": 100, "is_return": 0},
+			{"posting_date": "2026-12-03", "docstatus": 1, "base_net_total": 40, "is_return": 1},
+			{"posting_date": "2026-11-30", "docstatus": 1, "amount": 999, "is_return": 0},
+		]
+		self.assertEqual(primary_for_month(invoices, "2026-12-01"), 60)
+		history = target_history(rows, invoices, "2026-12-10")
+		self.assertEqual(history[0]["name"], "CPT-1")
+		self.assertEqual(history[0]["achieved"], 60)
+		self.assertEqual(history[0]["target_amount"], 200000)
+		self.assertEqual(history[0]["tone"], "red")
+		overview = month_target_progress(primary_for_month(invoices, "2026-12-01"), chosen)
+		self.assertEqual(overview["target_amount"], history[0]["target_amount"])
+		self.assertEqual(overview["achieved"], history[0]["achieved"])
+		self.assertEqual(overview["achievement_pct"], history[0]["achievement_pct"])
+		records = (PACKAGE / "distributor_records.py").read_text()
+		home = (PACKAGE / "distributor_home_records.py").read_text()
+		self.assertIn("choose_month_target", records)
+		self.assertIn("target_history", home)
+		self.assertNotIn('"target_month": month', home)
+
 	def test_the_home_is_on_the_page_and_crm_is_not_required(self):
 		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
 		self.assertLess(page.index("Overview"), page.index("Orders & Dispatch"))
@@ -90,5 +141,7 @@ class DistributorHomeTests(unittest.TestCase):
 		hooks = (PACKAGE / "hooks.py").read_text()
 		self.assertNotIn('"CRM Lead"', hooks)
 		self.assertNotIn('"CRM Deal"', hooks)
+		self.assertNotIn("CRM Lead", (PACKAGE / "divisions.py").read_text())
+		self.assertNotIn('doctype == "CRM Lead"', (PACKAGE / "leads.py").read_text())
 		self.assertIn("v0_29.keep_distributor_home", (PACKAGE / "patches.txt").read_text())
 		self.assertIn("Payment Follow-up", (PACKAGE / "companies.py").read_text())
