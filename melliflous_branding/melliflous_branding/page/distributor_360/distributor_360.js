@@ -1007,6 +1007,14 @@
 					fieldname: "distributor",
 					label: __("Distributor"),
 					ignore_user_permissions: 1,
+					get_query() {
+						return {
+							query: "melliflous_branding.distributor_records.distributor_link_query",
+							filters: {
+								company: (companyControl && companyControl.get_value && companyControl.get_value()) || "",
+							},
+						};
+					},
 					change() {
 						schedule();
 					},

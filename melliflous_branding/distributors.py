@@ -147,6 +147,23 @@ def profiles_for_board(profiles, homes, names, linked, company) -> list:
 	return chosen
 
 
+def order_link_matches(rows, preferred) -> list:
+	"""Board distributors first, then the other matches, each group by name.
+
+	Frappe's link search returns one page of 10 in its own order. Nothing is
+	removed here. Putting the current company's distributors first means that
+	page starts with them.
+	"""
+	first = {clean_text(name).casefold() for name in preferred or [] if clean_text(name)}
+
+	def sort_key(row):
+		name = clean_text(_field(row, "name") or _field(row, "customer"))
+		label = clean_text(_field(row, "customer_name") or name)
+		return (0 if name.casefold() in first else 1, label.casefold(), name.casefold())
+
+	return sorted(list(rows or []), key=sort_key)
+
+
 def _field(doc, name):
 	if isinstance(doc, dict):
 		return doc.get(name)
