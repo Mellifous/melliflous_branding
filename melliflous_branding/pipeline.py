@@ -28,6 +28,15 @@ STAGES = (
 )
 STAGE_KEYS = tuple(row["key"] for row in STAGES)
 STAGE_BY_KEY = {row["key"]: row for row in STAGES}
+STAGE_LIST_DOCTYPE = {
+	"none": "Customer",
+	"quotation": "Quotation",
+	"sales_order": "Sales Order",
+	"invoiced": "Sales Invoice",
+	"goods_ready": "Sales Order",
+	"dispatched": "Delivery Note",
+	"payment": "Sales Invoice",
+}
 
 PAYMENT_COLOURS = {
 	"paid": {"colour": "green", "hex": "#15803d", "tint": "#f0fdf4"},
@@ -508,6 +517,46 @@ def _event(stage, when, doctype, name, title, amount, text) -> dict:
 	}
 
 
+def _counted_document(order) -> dict:
+	"""The document this column counted. The header list uses this name, not a date window."""
+	stage = clean_text(order.get("stage"))
+	for event in reversed(order.get("events") or []):
+		if clean_text(event.get("stage")) == stage and clean_text(event.get("name")) and clean_text(event.get("doctype")):
+			return {"doctype": event["doctype"], "name": event["name"]}
+	return {"doctype": clean_text(order.get("doctype")), "name": clean_text(order.get("name"))}
+
+
+def column_list(documents, doctype="") -> dict:
+	"""Desk list filters for exactly the documents a column placed.
+
+	A month date range is not used. An open quotation from before the month
+	stays in the list, because the column still counts it. An empty column
+	opens that same document type with no rows.
+	"""
+	fallback = clean_text(doctype) or "Customer"
+	rows = []
+	seen = set()
+	for doc in documents or []:
+		kind = clean_text((doc or {}).get("doctype"))
+		name = clean_text((doc or {}).get("name"))
+		if not kind or not name or (kind, name) in seen:
+			continue
+		seen.add((kind, name))
+		rows.append({"doctype": kind, "name": name})
+	if not rows:
+		return {"doctype": fallback, "filters": {"name": ["in", ["__none__"]]}}
+	doctype = rows[0]["doctype"]
+	names = [row["name"] for row in rows if row["doctype"] == doctype]
+	listed = {"doctype": doctype, "filters": {"name": ["in", names]}}
+	others = [row["doctype"] for row in rows if row["doctype"] != doctype]
+	if others:
+		groups = []
+		for kind in dict.fromkeys(row["doctype"] for row in rows):
+			groups.append({"doctype": kind, "filters": {"name": ["in", [row["name"] for row in rows if row["doctype"] == kind]]}})
+		listed["groups"] = groups
+	return listed
+
+
 def _in_month(order, start, end, today) -> bool:
 	anchors = (order.get("date"), order.get("invoice_date"), order.get("dispatch_date"))
 	if any(day and start <= day <= end for day in anchors):
@@ -614,24 +663,34 @@ def build_pipeline(distributors, today, month_start, month_end, stage="") -> dic
 			derived.append(order)
 		if not derived:
 			if not wanted or wanted == "none":
-				columns["none"].append(_quiet_card(distributor))
+				columns["none"].append(
+					(
+						_quiet_card(distributor),
+						{
+							"doctype": "Customer",
+							"name": clean_text(distributor.get("customer")) or clean_text(distributor.get("customer_name")),
+						},
+					)
+				)
 			continue
 		open_orders = [order for order in derived if not order["complete"]]
 		pool = open_orders or derived
 		latest = max(pool, key=lambda order: (order.get("date") or date.min, order["name"]))
 		if wanted and latest["stage"] != wanted:
 			continue
-		columns[latest["stage"]].append(_card(distributor, latest, derived))
+		columns[latest["stage"]].append((_card(distributor, latest, derived), _counted_document(latest)))
 	stages = []
 	for meta in STAGES:
-		cards = columns[meta["key"]]
-		cards.sort(key=lambda card: (not card["stuck"], -int(card["days"]), card["customer_name"].casefold()))
+		entries = columns[meta["key"]]
+		entries.sort(key=lambda entry: (not entry[0]["stuck"], -int(entry[0]["days"]), entry[0]["customer_name"].casefold()))
+		cards = [entry[0] for entry in entries]
 		stages.append(
 			{
 				**meta,
 				"count": len(cards),
 				"total": round(sum(card["amount"] for card in cards), 2),
 				"cards": cards,
+				"list": column_list([entry[1] for entry in entries], STAGE_LIST_DOCTYPE[meta["key"]]),
 			}
 		)
 	shown = sum(len(columns[key]) for key in STAGE_KEYS)
