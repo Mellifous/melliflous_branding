@@ -87,6 +87,8 @@ class FloorAccessTests(unittest.TestCase):
 		self.assertFalse(floor_customer_permission([FLOOR_ROLE], "cancel", False))
 		self.assertIsNone(floor_customer_permission(["Sales User"], "read", False))
 		self.assertIsNone(floor_customer_permission(["System Manager", FLOOR_ROLE], "delete", True))
+		opened = rights.split("def assert_customer_visible", 1)[1].split("\ndef doctype_condition", 1)[0]
+		self.assertLess(opened.index("floor_customer_permission"), opened.index("You cannot open this customer."))
 
 	def test_sales_user_without_the_role_stays_limited(self):
 		roles = ["Sales User"]
@@ -230,6 +232,36 @@ class FloorSiteTests(unittest.TestCase):
 				self.assertTrue(row["write"], row["name"])
 				self.assertFalse(row["delete"], row["name"])
 				self.assertFalse(row["cancel"], row["name"])
+		finally:
+			frappe.set_user(previous)
+
+	def test_the_dashboard_opens_customers_of_different_companies(self):
+		try:
+			import frappe
+		except Exception:
+			self.skipTest("frappe is not installed")
+		if not getattr(getattr(frappe, "local", None), "site", None):
+			self.skipTest("no site")
+		from melliflous_branding.distributor_records import dashboard
+
+		first, second = _two_companies(frappe)
+		left = _ensure_customer_home(frappe, "Floor Dash A", first)
+		right = _ensure_customer_home(frappe, "Floor Dash B", second)
+		user = _ensure_user(frappe, "floor-dashboard@example.com")
+		_only_floor_role(frappe, user)
+		frappe.db.delete("User Permission", {"user": user, "allow": "Company"})
+		previous = frappe.session.user
+		try:
+			frappe.set_user(user)
+			self.assertFalse(frappe.has_permission("Customer", "delete", user=user))
+			self.assertFalse(frappe.has_permission("Customer", "cancel", user=user))
+			for name, home in ((left, first), (right, second)):
+				try:
+					payload = dashboard(name, home)
+				except frappe.PermissionError as exc:
+					self.fail(str(exc))
+				self.assertEqual(payload.get("customer"), name)
+				self.assertNotIn("You cannot open this customer.", str(payload))
 		finally:
 			frappe.set_user(previous)
 

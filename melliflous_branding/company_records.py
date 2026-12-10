@@ -93,11 +93,22 @@ def refuse_company(company, user=None) -> None:
 
 
 def assert_customer_visible(customer, user=None) -> None:
+	"""Who may open a customer from Distributor 360.
+
+	The Customer form uses has_customer_permission. This is the same read rule.
+	Distributor & Van Manager has no Company User Permission, so the home-company
+	check used to refuse every customer here even after the form was fixed.
+	That decision is in code. It does not wait for a permission patch.
+	"""
 	view = viewer(user)
 	if view["all"]:
 		return
+	if floor_customer_permission(view["roles"], "read", False) is True:
+		return
 	if not customer or not frappe.db.exists("Customer", customer):
 		frappe.throw(_("You cannot open this customer."), frappe.PermissionError)
+	if frappe.has_permission("Customer", "read", doc=customer, user=view["user"]):
+		return
 	home = ""
 	if frappe.db.has_column("Customer", "custom_company"):
 		home = frappe.db.get_value("Customer", customer, "custom_company")
