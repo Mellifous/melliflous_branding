@@ -16,6 +16,7 @@ from melliflous_branding.companies import (
 	customer_visible,
 	plan_customer_companies,
 	FLOOR_DOCTYPES,
+	floor_customer_permission,
 	has_floor_role,
 	sees_all_companies,
 	skips_company_filter,
@@ -143,8 +144,17 @@ def payment_entry_permission_query(user=None) -> str:
 
 
 def has_customer_permission(doc, ptype="read", user=None) -> bool:
+	"""Document read for Customer. The list query is not this check.
+
+	Distributor & Van Manager can open and edit every customer. Delete and
+	cancel stay off. Everyone else still follows the home company.
+	"""
 	if not doc:
 		return True
+	view = viewer(user)
+	floor = floor_customer_permission(view["roles"], ptype, view["all"])
+	if floor is not None:
+		return floor
 	if isinstance(doc, str):
 		return _named_customer(doc, user)
 	return _doc_customer(doc, user)
