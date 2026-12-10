@@ -962,6 +962,7 @@ def profile_defaults(customer):
 @frappe.whitelist()
 def save_distributor_profile(customer, company=None, values=None):
 	"""Create or update the profile on the distributor card. Merge is not involved."""
+	from melliflous_branding.companies import has_floor_role
 	from melliflous_branding.company_records import assert_customer_visible, refuse_company, viewer as company_viewer
 
 	user = require_signed_in()
@@ -979,7 +980,7 @@ def save_distributor_profile(customer, company=None, values=None):
 	current = _profile_row(customer)
 	company = clean_text(company) or clean_text(values.get("company")) or (current or {}).get("company")
 	refuse_company(company, user)
-	if current and not person["all"] and clean_text(current.get("company")) not in set(person["companies"]):
+	if current and not person["all"] and not has_floor_role(person["roles"]) and clean_text(current.get("company")) not in set(person["companies"]):
 		frappe.throw(_("You cannot edit this distributor."), frappe.PermissionError)
 	try:
 		cleaned = profile_changes(current, values, customer, company, getdate(frappe.utils.today()))
@@ -997,6 +998,21 @@ def save_distributor_profile(customer, company=None, values=None):
 		"visit_frequency",
 		"is_active",
 		"notes",
+		"firm_name",
+		"gstin",
+		"fssai",
+		"pan",
+		"bank_name",
+		"bank_account",
+		"ifsc",
+		"security_cheque_no",
+		"security_cheque_bank",
+		"security_cheque_amount",
+		"security_cheque_returned",
+		"security_cheque_returned_on",
+		"exit_date",
+		"exit_reason",
+		"settlement_note",
 	)
 	if current:
 		doc = frappe.get_doc("Distributor Profile", current.name)
@@ -1013,6 +1029,7 @@ def save_distributor_profile(customer, company=None, values=None):
 
 @frappe.whitelist()
 def dashboard(customer, company=None, growth_pct=None, history_preset=None):
+	from melliflous_branding.companies import has_floor_role
 	from melliflous_branding.company_records import assert_customer_visible, refuse_company, viewer as company_viewer
 
 	require_signed_in()
@@ -1024,7 +1041,7 @@ def dashboard(customer, company=None, growth_pct=None, history_preset=None):
 	profile = _profile_row(customer)
 	viewer = _viewer()
 	person = company_viewer()
-	if profile and not person["all"] and clean_text(profile.get("company")) not in set(person["companies"]):
+	if profile and not person["all"] and not has_floor_role(person["roles"]) and clean_text(profile.get("company")) not in set(person["companies"]):
 		profile = None
 	if not is_manager(viewer) and not can_see_profile(viewer, profile):
 		frappe.throw(_("This distributor is not assigned to you."), frappe.PermissionError)

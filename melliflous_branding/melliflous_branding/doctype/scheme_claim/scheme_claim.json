@@ -1,0 +1,36 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-10 02:00:00.000000",
+ "description": "A claim stays Draft until Accounts approves it. The document is never submitted.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["distributor", "company", "claim_type", "scheme", "amount", "claim_status", "proof", "settlement_ref", "note"],
+ "fields": [
+  {"fieldname": "distributor", "fieldtype": "Link", "label": "Distributor", "options": "Customer", "reqd": 1, "in_list_view": 1, "search_index": 1},
+  {"fieldname": "company", "fieldtype": "Link", "label": "Company", "options": "Company", "search_index": 1},
+  {"fieldname": "claim_type", "fieldtype": "Select", "label": "Type", "options": "Scheme\nDamage\nExpiry", "default": "Scheme", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "scheme", "fieldtype": "Link", "label": "Scheme", "options": "Trade Scheme"},
+  {"fieldname": "amount", "fieldtype": "Currency", "label": "Amount", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "claim_status", "fieldtype": "Select", "label": "Status", "options": "Draft\nApproved\nRejected\nSettled", "default": "Draft", "in_list_view": 1},
+  {"fieldname": "proof", "fieldtype": "Attach", "label": "Proof"},
+  {"fieldname": "settlement_ref", "fieldtype": "Data", "label": "Settlement ref"},
+  {"fieldname": "note", "fieldtype": "Small Text", "label": "Note"}
+ ],
+ "links": [],
+ "modified": "2026-12-10 02:00:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Scheme Claim",
+ "naming_rule": "Random",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1},
+  {"role": "Distributor & Van Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1},
+  {"role": "Sales Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1},
+  {"role": "Accounts Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1},
+  {"role": "Accounts User", "read": 1, "write": 1, "create": 0, "delete": 0, "report": 1}
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "title_field": "distributor",
+ "track_changes": 1
+}

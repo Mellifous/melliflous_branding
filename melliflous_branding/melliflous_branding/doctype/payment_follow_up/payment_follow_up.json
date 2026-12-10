@@ -1,0 +1,35 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-10 02:00:00.000000",
+ "description": "A promised collection. It is never submitted.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["distributor", "company", "promised_date", "amount", "column_break_main", "utr", "follow_up_status", "note"],
+ "fields": [
+  {"fieldname": "distributor", "fieldtype": "Link", "label": "Distributor", "options": "Customer", "reqd": 1, "in_list_view": 1, "search_index": 1},
+  {"fieldname": "company", "fieldtype": "Link", "label": "Company", "options": "Company", "search_index": 1},
+  {"fieldname": "promised_date", "fieldtype": "Date", "label": "Promised date", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "amount", "fieldtype": "Currency", "label": "Amount", "in_list_view": 1},
+  {"fieldname": "column_break_main", "fieldtype": "Column Break"},
+  {"fieldname": "utr", "fieldtype": "Data", "label": "UTR", "in_list_view": 1},
+  {"fieldname": "follow_up_status", "fieldtype": "Select", "label": "Status", "options": "Open\nKept\nMissed", "default": "Open", "in_list_view": 1},
+  {"fieldname": "note", "fieldtype": "Small Text", "label": "Note"}
+ ],
+ "links": [],
+ "modified": "2026-12-10 02:00:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Payment Follow-up",
+ "naming_rule": "Random",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1},
+  {"role": "Distributor & Van Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1},
+  {"role": "Sales Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1},
+  {"role": "Accounts Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1},
+  {"role": "Accounts User", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1}
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "title_field": "distributor",
+ "track_changes": 1
+}

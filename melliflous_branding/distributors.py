@@ -214,9 +214,35 @@ def profile_changes(current, incoming, customer, company, today) -> dict:
 		"last_visit_date": current.get("last_visit_date"),
 	}
 	prepared = prepare_profile_values(merged, today)
-	for field in ("account_manager", "sales_person", "salesman", "territory", "notes"):
+	for field in (
+		"account_manager",
+		"sales_person",
+		"salesman",
+		"territory",
+		"notes",
+		"firm_name",
+		"gstin",
+		"fssai",
+		"pan",
+		"bank_name",
+		"bank_account",
+		"ifsc",
+		"security_cheque_no",
+		"security_cheque_bank",
+		"exit_reason",
+		"settlement_note",
+	):
 		raw = incoming.get(field) if field in incoming else current.get(field)
 		prepared[field] = clean_text(raw) or None
+	for field in ("exit_date", "security_cheque_returned_on"):
+		raw = incoming.get(field) if field in incoming else current.get(field)
+		prepared[field] = as_date(raw)
+	if "security_cheque_amount" in incoming or current.get("security_cheque_amount") not in (None, ""):
+		raw = incoming.get("security_cheque_amount") if "security_cheque_amount" in incoming else current.get("security_cheque_amount")
+		prepared["security_cheque_amount"] = money(raw)
+	if "security_cheque_returned" in incoming or current.get("security_cheque_returned") not in (None, ""):
+		raw = incoming.get("security_cheque_returned") if "security_cheque_returned" in incoming else current.get("security_cheque_returned")
+		prepared["security_cheque_returned"] = 1 if as_flag(raw) else 0
 	prepared["area"] = clean_text(prepared.get("area")) or None
 	return prepared
 
@@ -1098,6 +1124,21 @@ def _profile_view(profile):
 		"next_visit_due": as_date(profile.get("next_visit_due")),
 		"is_active": 1 if as_flag(profile.get("is_active", 1)) or profile.get("is_active") in (None, "") else 0,
 		"notes": clean_text(profile.get("notes")),
+		"firm_name": clean_text(profile.get("firm_name")),
+		"gstin": clean_text(profile.get("gstin")),
+		"fssai": clean_text(profile.get("fssai")),
+		"pan": clean_text(profile.get("pan")),
+		"bank_name": clean_text(profile.get("bank_name")),
+		"bank_account": clean_text(profile.get("bank_account")),
+		"ifsc": clean_text(profile.get("ifsc")),
+		"security_cheque_no": clean_text(profile.get("security_cheque_no")),
+		"security_cheque_bank": clean_text(profile.get("security_cheque_bank")),
+		"security_cheque_amount": money(profile.get("security_cheque_amount")),
+		"security_cheque_returned": 1 if as_flag(profile.get("security_cheque_returned")) else 0,
+		"security_cheque_returned_on": as_date(profile.get("security_cheque_returned_on")),
+		"exit_date": as_date(profile.get("exit_date")),
+		"exit_reason": clean_text(profile.get("exit_reason")),
+		"settlement_note": clean_text(profile.get("settlement_note")),
 	}
 
 
