@@ -11,6 +11,7 @@ from melliflous_branding.companies import (
 	FLOOR_EMAILS,
 	FLOOR_ROLE,
 	can_edit_distributor_profile,
+	floor_customer_permission,
 	has_floor_role,
 	skips_company_filter,
 )
@@ -79,6 +80,13 @@ class FloorAccessTests(unittest.TestCase):
 		picker = page.split('fieldname: "distributor"', 1)[1].split("companyControl", 1)[0]
 		self.assertIn("ignore_user_permissions: 1", picker)
 		self.assertIn("melliflous_branding.patches.v0_30.ensure_floor_book", (Path(__file__).resolve().parents[1] / "patches.txt").read_text())
+		self.assertTrue(floor_customer_permission([FLOOR_ROLE], "read", False))
+		self.assertTrue(floor_customer_permission([FLOOR_ROLE], "write", False))
+		self.assertTrue(floor_customer_permission([FLOOR_ROLE], "create", False))
+		self.assertFalse(floor_customer_permission([FLOOR_ROLE], "delete", False))
+		self.assertFalse(floor_customer_permission([FLOOR_ROLE], "cancel", False))
+		self.assertIsNone(floor_customer_permission(["Sales User"], "read", False))
+		self.assertIsNone(floor_customer_permission(["System Manager", FLOOR_ROLE], "delete", True))
 
 	def test_sales_user_without_the_role_stays_limited(self):
 		roles = ["Sales User"]
@@ -170,6 +178,105 @@ class FloorSiteTests(unittest.TestCase):
 				cash.insert()
 			finally:
 				frappe.set_user(previous)
+
+	def test_floor_manager_opens_customers_of_different_companies(self):
+		try:
+			import frappe
+		except Exception:
+			self.skipTest("frappe is not installed")
+		if not getattr(getattr(frappe, "local", None), "site", None):
+			self.skipTest("no site")
+		from melliflous_branding.api.access_check import check_user_access
+		from melliflous_branding.company_records import ensure_floor_access
+
+		ensure_floor_access()
+		first, second = _two_companies(frappe)
+		left = _ensure_customer_home(frappe, "Floor Customer A", first)
+		right = _ensure_customer_home(frappe, "Floor Customer B", second)
+		user = _ensure_user(frappe, "floor-customer-read@example.com")
+		_only_floor_role(frappe, user)
+		frappe.db.delete("User Permission", {"user": user, "allow": "Company"})
+		previous = frappe.session.user
+		try:
+			for name in (left, right):
+				doc = frappe.get_doc("Customer", name)
+				self.assertNotEqual((doc.get("custom_company") or "").strip(), "")
+				self.assertTrue(frappe.has_permission("Customer", "read", doc=doc, user=user))
+				self.assertTrue(frappe.has_permission("Customer", "write", doc=doc, user=user))
+				self.assertFalse(frappe.has_permission("Customer", "delete", doc=doc, user=user))
+				self.assertFalse(frappe.has_permission("Customer", "cancel", doc=doc, user=user))
+			if frappe.db.exists("DocType", "Distributor Profile"):
+				if not frappe.db.exists("Distributor Profile", left):
+					frappe.get_doc(
+						{"doctype": "Distributor Profile", "customer": left, "company": first}
+					).insert(ignore_permissions=True)
+				profile = frappe.get_doc("Distributor Profile", left)
+				self.assertTrue(frappe.has_permission("Distributor Profile", "read", doc=profile, user=user))
+				self.assertTrue(frappe.has_permission("Distributor Profile", "write", doc=profile, user=user))
+				self.assertFalse(frappe.has_permission("Distributor Profile", "delete", doc=profile, user=user))
+				self.assertFalse(frappe.has_permission("Distributor Profile", "cancel", doc=profile, user=user))
+			if frappe.db.exists("DocType", "Distributor KYC"):
+				rights = _role_rights(frappe, "Distributor KYC", "Distributor & Van Manager")
+				self.assertEqual(rights.get("read"), 1)
+				self.assertEqual(rights.get("write"), 1)
+				self.assertEqual(rights.get("create"), 1)
+				self.assertEqual(rights.get("delete"), 0)
+				self.assertEqual(rights.get("cancel"), 0)
+			frappe.set_user("Administrator")
+			report = check_user_access(user)
+			self.assertGreaterEqual(len(report["customers"]), 1)
+			for row in report["customers"]:
+				self.assertTrue(row["read"], row["name"])
+				self.assertTrue(row["write"], row["name"])
+				self.assertFalse(row["delete"], row["name"])
+				self.assertFalse(row["cancel"], row["name"])
+		finally:
+			frappe.set_user(previous)
+
+
+def _role_rights(frappe, doctype, role):
+	for table in ("Custom DocPerm", "DocPerm"):
+		if not frappe.db.table_exists(table):
+			continue
+		row = frappe.db.get_value(
+			table,
+			{"parent": doctype, "role": role, "permlevel": 0},
+			["read", "write", "create", "delete", "cancel"],
+			as_dict=True,
+		)
+		if row:
+			return row
+	return {}
+
+
+def _two_companies(frappe):
+	names = frappe.get_all("Company", pluck="name", limit=2) or []
+	if len(names) >= 2 and names[0] != names[1]:
+		return names[0], names[1]
+	first = names[0] if names else _ensure_company(frappe)
+	return first, _ensure_named_company(frappe, "Floor Other Co", "FOC")
+
+
+def _ensure_named_company(frappe, name, abbr):
+	if frappe.db.exists("Company", name):
+		return name
+	doc = frappe.get_doc(
+		{"doctype": "Company", "company_name": name, "abbr": abbr, "default_currency": "INR", "country": "India"}
+	)
+	doc.insert(ignore_permissions=True)
+	return doc.name
+
+
+def _ensure_customer_home(frappe, name, company):
+	if frappe.db.exists("Customer", name):
+		if frappe.db.has_column("Customer", "custom_company"):
+			frappe.db.set_value("Customer", name, "custom_company", company, update_modified=False)
+		return name
+	doc = frappe.get_doc({"doctype": "Customer", "customer_name": name, "customer_type": "Company"})
+	if frappe.db.has_column("Customer", "custom_company"):
+		doc.custom_company = company
+	doc.insert(ignore_permissions=True)
+	return doc.name
 
 
 def _ensure_company(frappe):

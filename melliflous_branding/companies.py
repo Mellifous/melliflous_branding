@@ -74,6 +74,24 @@ def has_floor_role(roles) -> bool:
 	return FLOOR_ROLE in {clean(role) for role in roles or []}
 
 
+FLOOR_DOC_DENY = frozenset({"delete", "cancel"})
+
+
+def floor_customer_permission(roles, ptype="read", sees_all=False):
+	"""How a 360 manager may touch a Customer document. None means use the company rule.
+
+	The list query already skips the company filter for this role. Opening the
+	form asks again, per document. With no Company User Permission, that second
+	check used to refuse every customer. Delete and cancel stay off. A System
+	Manager is left to the normal rules.
+	"""
+	if sees_all or not has_floor_role(roles):
+		return None
+	if clean(ptype or "read").casefold() in FLOOR_DOC_DENY:
+		return False
+	return True
+
+
 def skips_company_filter(roles, doctype, sees_all=False) -> bool:
 	"""Administrator, System Manager, AJ, and the 360 managers are not company-filtered.
 

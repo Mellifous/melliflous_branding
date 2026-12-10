@@ -41,7 +41,7 @@ def check_user_access(user) -> dict:
 			pages.append(_page(spec, target))
 	finally:
 		frappe.set_user(previous)
-	return {"user": target, "pages": pages}
+	return {"user": target, "pages": pages, "customers": _customer_documents(target)}
 
 
 def _require_checker() -> None:
@@ -80,6 +80,44 @@ def _page(spec, user) -> dict:
 		"exception": exception,
 		"permissions": permissions,
 	}
+
+
+def _customer_documents(user) -> list:
+	"""Doc-level read, write, and delete for customers in different home companies.
+
+	The list query can pass while getdoc still refuses. One customer per home
+	company is enough to see that.
+	"""
+	if not frappe.db.table_exists("Customer"):
+		return []
+	fields = ["name"]
+	if frappe.db.has_column("Customer", "custom_company"):
+		fields.append("custom_company")
+	rows = frappe.get_all("Customer", fields=fields, limit_page_length=500, ignore_permissions=True) or []
+	seen = set()
+	sample = []
+	for row in rows:
+		home = (row.get("custom_company") or "").strip()
+		if home in seen:
+			continue
+		seen.add(home)
+		sample.append(row)
+		if len(sample) >= 8:
+			break
+	checked = []
+	for row in sample:
+		name = row.get("name")
+		checked.append(
+			{
+				"name": name,
+				"company": row.get("custom_company") or "",
+				"read": bool(frappe.has_permission("Customer", "read", doc=name, user=user)),
+				"write": bool(frappe.has_permission("Customer", "write", doc=name, user=user)),
+				"delete": bool(frappe.has_permission("Customer", "delete", doc=name, user=user)),
+				"cancel": bool(frappe.has_permission("Customer", "cancel", doc=name, user=user)),
+			}
+		)
+	return checked
 
 
 def _count(doctype, ignore) -> int:
