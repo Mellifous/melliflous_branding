@@ -1191,6 +1191,84 @@ def _target_audit_fields() -> list:
 	]
 
 
+@frappe.whitelist()
+def distributor_link_query(doctype, txt, searchfield, start, page_len, filters, as_dict=False):
+	"""Customer search for the Distributor field.
+
+	The field has no company, group, or disabled filter. Frappe otherwise
+	returns 10 rows in its own order, so a distributor on the board can miss
+	the first page. Rows for this company's board come first. Everyone else
+	who matches the text still follows.
+	"""
+	from melliflous_branding.distributors import order_link_matches
+
+	company = _link_company(filters)
+	preferred = []
+	if company:
+		for row in _visible_profiles(company):
+			name = clean_text(row.get("customer") or row.get("name"))
+			if name and name not in preferred:
+				preferred.append(name)
+	rows = _customer_link_rows(txt)
+	seen = {clean_text(row.get("name")) for row in rows}
+	if preferred:
+		for row in _customer_link_rows(txt, preferred):
+			name = clean_text(row.get("name"))
+			if name and name not in seen:
+				rows.append(row)
+				seen.add(name)
+	ordered = order_link_matches(rows, preferred)
+	start = _page_int(start, 0)
+	size = _page_int(page_len, 10) or 10
+	page = ordered[start : start + size]
+	if as_dict:
+		return [{"value": row.get("name"), "description": row.get("customer_name") or row.get("name")} for row in page]
+	return [[row.get("name"), row.get("customer_name") or row.get("name")] for row in page]
+
+
+def _page_int(value, default) -> int:
+	try:
+		return int(value if value not in (None, "") else default)
+	except (TypeError, ValueError):
+		return default
+
+
+def _link_company(filters) -> str:
+	if isinstance(filters, str):
+		try:
+			filters = json.loads(filters) if filters else {}
+		except Exception:
+			return ""
+	if isinstance(filters, dict):
+		return clean_text(filters.get("company"))
+	return ""
+
+
+def _customer_link_rows(txt, names=None) -> list:
+	if not frappe.db.table_exists("Customer"):
+		return []
+	fields = ["name", "customer_name"]
+	filters = {}
+	wanted = [clean_text(name) for name in names or [] if clean_text(name)]
+	if wanted:
+		filters["name"] = ["in", wanted]
+	or_filters = []
+	needle = (txt or "").strip()
+	if needle:
+		like = f"%{needle}%"
+		or_filters.append(["name", "like", like])
+		or_filters.append(["customer_name", "like", like])
+		for column in ("customer_group", "territory"):
+			if frappe.db.has_column("Customer", column):
+				or_filters.append([column, "like", like])
+	kwargs = {"fields": fields, "limit_page_length": 5000}
+	if filters:
+		kwargs["filters"] = filters
+	if or_filters:
+		kwargs["or_filters"] = or_filters
+	return list(frappe.get_list("Customer", **kwargs) or [])
+
+
 def _visible_profiles(company):
 	"""Distributors for this company, not only profiles whose company field matches.
 

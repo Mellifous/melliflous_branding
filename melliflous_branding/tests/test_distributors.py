@@ -36,6 +36,7 @@ from melliflous_branding.distributors import (
 	missing_sidebar_links,
 	next_visit_due,
 	normalize_lines,
+	order_link_matches,
 	place_distributor_360_app,
 	profiles_for_board,
 	plan_target_save,
@@ -1041,6 +1042,31 @@ class TestDistributorBook(unittest.TestCase):
 		self.assertNotIn("Other Book", names)
 		self.assertNotIn("Home Elsewhere", names)
 		self.assertEqual(rows[-1]["company"], company)
+
+	def test_the_distributor_link_puts_the_board_first_on_a_page_of_ten(self):
+		others = [{"name": f"Shop {index}", "customer_name": f"Shop {index} a"} for index in range(12)]
+		board = [
+			{"name": "Anil Traders - 1", "customer_name": "Anil Traders - 1"},
+			{"name": "A J Enterprises", "customer_name": "A J Enterprises"},
+			{"name": "Divya", "customer_name": "Divya"},
+			{"name": "Vivek", "customer_name": "Vivek"},
+		]
+		ordered = order_link_matches(others + board, ["A J Enterprises", "Anil Traders - 1"])
+		page = ordered[:10]
+		self.assertEqual([row["name"] for row in page[:2]], ["A J Enterprises", "Anil Traders - 1"])
+		self.assertEqual(len(ordered), 16)
+		self.assertIn("Divya", [row["name"] for row in ordered])
+		self.assertIn("Vivek", [row["name"] for row in ordered])
+		page_js = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		picker = page_js.split('fieldname: "distributor"', 1)[1].split("companyControl", 1)[0]
+		self.assertIn("distributor_records.distributor_link_query", picker)
+		self.assertNotIn("customer_group", picker)
+		self.assertNotIn("disabled", picker)
+		query = (PACKAGE / "distributor_records.py").read_text().split("def distributor_link_query", 1)[1].split("\ndef _page_int", 1)[0]
+		self.assertIn("order_link_matches", query)
+		self.assertIn("_visible_profiles", query)
+		self.assertNotIn('["disabled"', query)
+		self.assertNotIn("customer_group", query)
 
 
 if __name__ == "__main__":
