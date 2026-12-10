@@ -116,8 +116,6 @@ def _ensure_fields() -> None:
 		"Item",
 		"Purchase Order",
 		"Purchase Invoice",
-		"CRM Lead",
-		"CRM Deal",
 	) if frappe.db.exists("DocType", name)]
 	specs = fields_for(wanted)
 	if not specs:

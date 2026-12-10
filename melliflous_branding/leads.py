@@ -1,6 +1,6 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
-"""Quick Lead: a CRM Lead when that app is installed, otherwise an ERPNext Lead."""
+"""Quick Lead. Always an ERPNext Lead, so Frappe CRM can be uninstalled."""
 
 from __future__ import annotations
 
@@ -92,12 +92,15 @@ def save_lead(
 @frappe.whitelist()
 def my_follow_ups() -> dict:
 	user = require_desk_user()
+	lead_types = ["Lead"]
+	if frappe.db.exists("DocType", "CRM Lead"):
+		lead_types.append("CRM Lead")
 	rows = frappe.get_all(
 		"ToDo",
 		filters={
 			"status": "Open",
 			"allocated_to": user,
-			"reference_type": ["in", ["CRM Lead", "Lead"]],
+			"reference_type": ["in", lead_types],
 			"date": ["<=", today()],
 		},
 		fields=["name", "description", "date", "reference_type", "reference_name"],
@@ -128,10 +131,7 @@ def my_follow_ups() -> dict:
 
 
 def _lead_doctype() -> str:
-	available = set()
-	for name in ("CRM Lead", "Lead"):
-		if frappe.db.exists("DocType", name):
-			available.add(name)
+	available = {"Lead"} if frappe.db.exists("DocType", "Lead") else set()
 	chosen = choose_lead_doctype(available)
 	if not chosen:
 		frappe.throw(_("Leads are not installed on this site."))
@@ -146,22 +146,12 @@ def _make_lead(doctype, full_name, mobile, shop, city, source, assignee):
 	_set(lead, "lead_name", full_name)
 	_set(lead, "mobile_no", mobile)
 	_set(lead, "phone", mobile)
-	if doctype == "CRM Lead":
-		_set(lead, "organization", shop)
-		_set(lead, "lead_owner", assignee)
-		_set(lead, "source", _ensure_source("CRM Lead Source", "source_name", source))
-		status = _crm_status()
-		if status:
-			_set(lead, "status", status)
-		if city and not lead.meta.has_field("city"):
-			_set(lead, "company_description", _("City: {0}").format(city))
-	else:
-		_set(lead, "company_name", shop)
-		_set(lead, "source", _ensure_source("Lead Source", "source_name", source))
-		if lead.meta.has_field("status"):
-			options = (lead.meta.get_field("status").options or "").split("\n")
-			if "Lead" in options:
-				lead.status = "Lead"
+	_set(lead, "company_name", shop)
+	_set(lead, "source", _ensure_source("Lead Source", "source_name", source))
+	if lead.meta.has_field("status"):
+		options = (lead.meta.get_field("status").options or "").split("\n")
+		if "Lead" in options:
+			lead.status = "Lead"
 	if city and lead.meta.has_field("city"):
 		lead.city = city
 	status_field = lead.meta.get_field("status")

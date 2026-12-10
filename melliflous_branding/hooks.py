@@ -162,8 +162,6 @@ doc_events = {
 		]
 	},
 	"Purchase Order": {"validate": "melliflous_branding.division_records.apply_division"},
-	"CRM Lead": {"validate": "melliflous_branding.division_records.apply_division"},
-	"CRM Deal": {"validate": "melliflous_branding.division_records.apply_division"},
 	"Stock Entry": {"validate": "melliflous_branding.recipe_records.guard_recipe_stock"},
 	"Van Daily Report": {
 		"validate": "melliflous_branding.van_records.prepare_report",

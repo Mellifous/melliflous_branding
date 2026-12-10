@@ -61,7 +61,6 @@ DEFAULT_SOURCE = "Field Visit"
 LINKABLE_DOCTYPES = (
 	"Customer",
 	"Supplier",
-	"CRM Lead",
 	"Lead",
 	"Sales Order",
 	"Sales Invoice",
@@ -227,8 +226,7 @@ def next_day(today: date) -> str:
 
 
 def choose_lead_doctype(available: set[str] | frozenset[str]) -> str:
-	if "CRM Lead" in available:
-		return "CRM Lead"
+	"""ERPNext Lead only. Frappe CRM can be uninstalled without breaking Quick Lead."""
 	if "Lead" in available:
 		return "Lead"
 	return ""

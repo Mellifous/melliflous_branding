@@ -27,8 +27,6 @@ DIVISION_DOCTYPES = (
 	"Item",
 	"Purchase Order",
 	"Purchase Invoice",
-	"CRM Lead",
-	"CRM Deal",
 )
 COMPANY_DOCTYPES = frozenset(
 	{
