@@ -655,6 +655,53 @@
 	.melliflous-360 .pipe-board { flex-direction: column; overflow-x: visible; }
 	.melliflous-360 .pipe-col { flex: 1 1 auto; width: 100%; min-width: 0; }
 }
+.melliflous-360 .d360-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 10px; margin: 12px 0; }
+.melliflous-360 .d360-stat { background: var(--card-bg, var(--fg-color, #fffaf3)); color: var(--text-color, #1c1917); border: 1px solid var(--border-color, #ead9c8); border-radius: 16px; padding: 12px; min-height: 5.5rem; }
+.melliflous-360 .d360-stat-label { display: block; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted, #57534e); }
+.melliflous-360 .d360-stat-value { display: block; margin-top: 6px; font-size: 1.55rem; line-height: 1.1; }
+.melliflous-360 .d360-stat.is-green { border-top: 4px solid #15803d; }
+.melliflous-360 .d360-stat.is-amber { border-top: 4px solid #d97706; }
+.melliflous-360 .d360-stat.is-red { border-top: 4px solid var(--melliflous-red, #c8102e); }
+.melliflous-360 .d360-stat.is-blue { border-top: 4px solid #2563eb; }
+.melliflous-360 .d360-stat.is-grey { border-top: 4px solid #78716c; }
+.melliflous-360 .d360-banner { border-radius: 12px; padding: 10px 12px; font-weight: 700; }
+.melliflous-360 .d360-banner.is-red { background: #fef2f2; color: #991b1b; }
+.melliflous-360 .d360-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; margin: 8px 0 12px; -webkit-overflow-scrolling: touch; }
+.melliflous-360 .d360-tab { flex: 0 0 auto; min-height: 44px; border-radius: 999px; border: 1px solid var(--border-color, #ead9c8); background: var(--card-bg, #fff); color: var(--text-color, #1c1917); padding: 0 14px; font-weight: 700; }
+.melliflous-360 .d360-tab.is-on { background: var(--melliflous-red, #c8102e); color: #fff; border-color: transparent; }
+.melliflous-360 .d360-head { display: flex; align-items: center; gap: 10px; }
+.melliflous-360 .d360-icon { width: 36px; height: 36px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: #eff6ff; color: #1d4ed8; font-weight: 800; }
+.melliflous-360 .d360-primary { min-height: 48px; }
+.melliflous-360 .d360-cards { display: grid; gap: 10px; }
+.melliflous-360 .d360-card { background: var(--card-bg, #fffaf3); color: var(--text-color, #1c1917); border: 1px solid var(--border-color, #ead9c8); border-radius: 16px; padding: 12px; }
+.melliflous-360 .d360-card-title { border: 0; background: transparent; color: inherit; font-weight: 800; font-size: 1rem; padding: 0; text-align: left; }
+.melliflous-360 .d360-pill { display: inline-flex; align-items: center; min-height: 28px; border-radius: 999px; padding: 0 10px; font-size: 0.8rem; font-weight: 700; margin-left: 8px; }
+.melliflous-360 .d360-pill.is-green { background: #dcfce7; color: #166534; }
+.melliflous-360 .d360-pill.is-amber { background: #fef3c7; color: #92400e; }
+.melliflous-360 .d360-pill.is-red { background: #fee2e2; color: #991b1b; }
+.melliflous-360 .d360-pill.is-blue { background: #dbeafe; color: #1e40af; }
+.melliflous-360 .d360-pill.is-grey { background: #e7e5e4; color: #44403c; }
+.melliflous-360 .d360-track { height: 12px; border-radius: 999px; background: var(--control-bg, #e7e5e4); overflow: hidden; }
+.melliflous-360 .d360-fill { display: block; height: 100%; }
+.melliflous-360 .d360-fill.is-green { background: #15803d; }
+.melliflous-360 .d360-fill.is-amber { background: #d97706; }
+.melliflous-360 .d360-fill.is-red { background: var(--melliflous-red, #c8102e); }
+.melliflous-360 .d360-age { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.melliflous-360 .d360-age-card { border-radius: 14px; padding: 10px; color: #fff; min-height: 4.5rem; }
+.melliflous-360 .d360-age-card strong { display: block; font-size: 1.2rem; }
+.melliflous-360 .d360-age-card.is-green { background: #15803d; }
+.melliflous-360 .d360-age-card.is-blue { background: #2563eb; }
+.melliflous-360 .d360-age-card.is-amber { background: #d97706; }
+.melliflous-360 .d360-age-card.is-red { background: #c8102e; }
+.melliflous-360 .d360-empty { padding: 16px; border-radius: 16px; background: var(--card-bg, #fffaf3); }
+.melliflous-360 .d360-rating { font-size: 2.4rem; font-weight: 800; }
+.melliflous-360 .d360-rating.is-green { color: #15803d; }
+.melliflous-360 .d360-rating.is-amber { color: #d97706; }
+.melliflous-360 .d360-rating.is-red { color: #c8102e; }
+@media (max-width: 720px) {
+	.melliflous-360 .d360-strip, .melliflous-360 .d360-age, .melliflous-360 .d360-cards { grid-template-columns: 1fr; }
+	.melliflous-360 .d360-stat-value { font-size: 1.8rem; }
+}
 `;
 
 	function installStyles() {
@@ -1055,6 +1102,7 @@
 		root.appendChild(body);
 
 		let requestId = 0;
+		let recordHost = null;
 		let state = null;
 		let timer = 0;
 		let silence = false;
@@ -1533,33 +1581,327 @@
 			frappe.new_doc("Quotation");
 		}
 
+		const HOME_AREAS = [
+			["overview", "Overview", "⌂"],
+			["orders", "Orders & Dispatch", "→"],
+			["targets", "Targets", "◎"],
+			["ledger", "Ledger & Collections", "₹"],
+			["stock", "Stock", "▤"],
+			["schemes", "Schemes & Claims", "%"],
+			["beats", "Beats & Retailers", "⌖"],
+			["visits", "Visits", "✓"],
+			["tasks", "Tasks", "☐"],
+			["complaints", "Complaints", "!"],
+			["documents", "Documents", "▦"],
+			["scorecard", "Scorecard", "★"],
+		];
+		const HOME_ACTION = {
+			orders: ["New Order", "order"],
+			targets: ["Set target", "target"],
+			ledger: ["Log collection", "follow_up"],
+			stock: ["New statement", "statement"],
+			schemes: ["New claim", "claim"],
+			beats: ["New beat", "beat"],
+			visits: ["New visit", "visit"],
+			tasks: ["New task", "task"],
+			complaints: ["New complaint", "complaint"],
+			documents: ["Edit documents", "documents"],
+		};
+
 		function draw(data) {
 			body.replaceChildren();
+			const home = el("section", "d360-home");
+			const overview = el("div", "d360-overview");
+			body.appendChild(home);
+			body.appendChild(overview);
+			paintDistributorHome(home, overview, data);
 			const currency = data.currency || "";
 			const signals = data.signals || {};
 			const profile = data.profile;
-			body.appendChild(headerBand(data, profile));
-			body.appendChild(el("h2", "", __("Order timeline")));
-			body.appendChild(orderTimeline(data.order_timeline || []));
-			body.appendChild(documentsPanel(data));
-			body.appendChild(historyPanel(data.history || {}, currency));
-			body.appendChild(kpiRow(data, signals, currency));
-			body.appendChild(quotationPanel(data, currency));
-			body.appendChild(draftPanel((data.tabs || {}).draft_invoices || [], currency));
-			body.appendChild(targetCard(data, signals, currency));
-			body.appendChild(el("h2", "", __("Top products")));
-			body.appendChild(products(data.products || [], currency));
-			body.appendChild(el("h2", "", __("Product mix")));
-			body.appendChild(mix(data.mix || {}));
-			body.appendChild(el("h2", "", __("Timeline")));
-			body.appendChild(timeline(data.tabs || {}, currency));
-			body.appendChild(el("h2", "", __("Buying pattern")));
-			body.appendChild(buyingCards(data.buying || {}, currency));
-			body.appendChild(el("h2", "", __("Primary and secondary")));
-			body.appendChild(chart(data.chart || []));
-			body.appendChild(el("h2", "", __("Records")));
+			overview.appendChild(headerBand(data, profile));
+			overview.appendChild(el("h2", "", __("Order timeline")));
+			overview.appendChild(orderTimeline(data.order_timeline || []));
+			overview.appendChild(documentsPanel(data));
+			overview.appendChild(historyPanel(data.history || {}, currency));
+			overview.appendChild(kpiRow(data, signals, currency));
+			overview.appendChild(quotationPanel(data, currency));
+			overview.appendChild(draftPanel((data.tabs || {}).draft_invoices || [], currency));
+			overview.appendChild(targetCard(data, signals, currency));
+			overview.appendChild(el("h2", "", __("Top products")));
+			overview.appendChild(products(data.products || [], currency));
+			overview.appendChild(el("h2", "", __("Product mix")));
+			overview.appendChild(mix(data.mix || {}));
+			overview.appendChild(el("h2", "", __("Timeline")));
+			overview.appendChild(timeline(data.tabs || {}, currency));
+			overview.appendChild(el("h2", "", __("Buying pattern")));
+			overview.appendChild(buyingCards(data.buying || {}, currency));
+			overview.appendChild(el("h2", "", __("Primary and secondary")));
+			overview.appendChild(chart(data.chart || []));
+			overview.appendChild(el("h2", "", __("Records")));
+			recordHost = overview;
 			drawTabs(data.tabs || {}, currency);
-			body.appendChild(legend());
+			recordHost = null;
+			overview.appendChild(legend());
+		}
+
+		function homeMemory(area, value) {
+			const key = "melliflous-d360-home-filter";
+			let saved = {};
+			try {
+				saved = JSON.parse(window.localStorage.getItem(key) || "{}");
+			} catch (error) {
+				saved = {};
+			}
+			if (value === undefined) return saved[area] || "";
+			saved[area] = value;
+			window.localStorage.setItem(key, JSON.stringify(saved));
+			return value;
+		}
+
+		function toneFor(status) {
+			const text = String(status || "").toLowerCase();
+			if (!text) return "blue";
+			if (/(draft|closed|inactive|cancelled)/.test(text)) return "grey";
+			if (/(overdue|reject|crossed|not achieved|^c$|missed|unpaid)/.test(text)) return "red";
+			if (/(due soon|at risk|^b$|partial|in progress)/.test(text)) return "amber";
+			if (/(paid|done|achieved|approved|settled|kept|^a$|within)/.test(text)) return "green";
+			return "blue";
+		}
+
+		function statusPill(status) {
+			return el("span", "d360-pill is-" + toneFor(status), status || __("Open"));
+		}
+
+		function paintDistributorHome(home, overview, data) {
+			home.replaceChildren();
+			home.appendChild(el("p", "d360-loading", __("Loading the distributor home…")));
+			frappe.call({
+				method: "melliflous_branding.distributor_home_records.distributor_home",
+				args: { customer: data.customer, company: data.company || "" },
+				callback(response) {
+					renderHome(home, overview, data, (response && response.message) || {});
+				},
+				error() {
+					home.replaceChildren();
+					home.appendChild(el("p", "d360-empty", __("The summary could not be loaded. The distributor page below is unchanged.")));
+				},
+			});
+		}
+
+		function renderHome(home, overview, data, payload) {
+			home.replaceChildren();
+			const summary = payload.summary || {};
+			const strip = el("div", "d360-strip");
+			[
+				[__("MTD target"), moneyText(summary.target, data.currency), "blue"],
+				[__("Achieved"), moneyText(summary.achieved, data.currency), Number(summary.percent) >= 100 ? "green" : "amber"],
+				[__("Outstanding"), moneyText(summary.outstanding, data.currency), "blue"],
+				[__("Overdue"), moneyText(summary.overdue, data.currency), Number(summary.overdue) > 0 ? "red" : "green"],
+				[__("Credit"), summary.credit_status || __("No limit"), summary.credit_crossed ? "red" : "green"],
+				[__("Rating"), summary.rating || "—", summary.rating === "A" ? "green" : summary.rating === "B" ? "amber" : summary.rating === "C" ? "red" : "grey"],
+				[__("Open tasks"), String(summary.open_tasks || 0), "blue"],
+				[__("Complaints"), String(summary.open_complaints || 0), Number(summary.open_complaints) ? "amber" : "green"],
+				[__("Claims"), String(summary.open_claims || 0), "blue"],
+			].forEach((card) => {
+				const node = el("article", "d360-stat is-" + card[2]);
+				node.appendChild(el("span", "d360-stat-label", card[0]));
+				node.appendChild(el("strong", "d360-stat-value", card[1]));
+				strip.appendChild(node);
+			});
+			home.appendChild(strip);
+			if (summary.credit_crossed) {
+				home.appendChild(el("p", "d360-banner is-red", __("Outstanding is over the customer credit limit.")));
+			}
+			const bar = el("div", "d360-tabs");
+			const panel = el("div", "d360-panel");
+			home.appendChild(bar);
+			home.appendChild(panel);
+			let current = homeMemory("tab") || "overview";
+			if (!HOME_AREAS.some((row) => row[0] === current)) current = "overview";
+			function show(area) {
+				current = homeMemory("tab", area);
+				Array.from(bar.children).forEach((button) => button.classList.toggle("is-on", button.dataset.area === area));
+				overview.hidden = area !== "overview";
+				panel.hidden = area === "overview";
+				if (area !== "overview") renderArea(panel, area, payload, data);
+			}
+			HOME_AREAS.forEach((row) => {
+				const button = el("button", "d360-tab", row[2] + " " + __(row[1]));
+				button.type = "button";
+				button.dataset.area = row[0];
+				button.addEventListener("click", () => show(row[0]));
+				bar.appendChild(button);
+			});
+			show(current);
+		}
+
+		function renderArea(panel, area, payload, data) {
+			panel.replaceChildren();
+			const spec = HOME_AREAS.find((row) => row[0] === area) || HOME_AREAS[0];
+			const head = el("div", "d360-head");
+			head.appendChild(el("span", "d360-icon", spec[2]));
+			head.appendChild(el("h2", "", __(spec[1])));
+			panel.appendChild(head);
+			const action = HOME_ACTION[area];
+			if (action) {
+				panel.appendChild(pill(__(action[0]), "target d360-primary", () => runHomeAction(action[1], data, payload)));
+			}
+			if (area === "targets") panel.appendChild(targetBlock(payload, data));
+			if (area === "ledger") panel.appendChild(ageingBlocks(payload.ageing || {}));
+			if (area === "scorecard") {
+				panel.appendChild(scoreBlock(payload.scorecard || {}));
+				return;
+			}
+			if (area === "documents") {
+				panel.appendChild(documentBlock(payload.documents || {}));
+				return;
+			}
+			let rows = Array.isArray(payload[area]) ? payload[area] : [];
+			if (area === "schemes") rows = (payload.schemes || []).concat(payload.claims || []);
+			const filter = el("input", "form-control d360-filter");
+			filter.placeholder = __("Filter this list");
+			filter.value = homeMemory(area);
+			const list = el("div", "d360-cards");
+			function paint() {
+				const query = filter.value.trim().toLowerCase();
+				list.replaceChildren();
+				const shown = rows.filter((row) => !query || JSON.stringify(row).toLowerCase().indexOf(query) !== -1);
+				if (!shown.length) {
+					const empty = el("div", "d360-empty");
+					empty.appendChild(el("p", "", __("Nothing here yet.")));
+					if (action) empty.appendChild(pill(__(action[0]), "target", () => runHomeAction(action[1], data, payload)));
+					list.appendChild(empty);
+					return;
+				}
+				shown.forEach((row) => list.appendChild(homeCard(row)));
+			}
+			filter.addEventListener("input", () => {
+				homeMemory(area, filter.value);
+				paint();
+			});
+			if (rows.length || area !== "scorecard") panel.appendChild(filter);
+			panel.appendChild(list);
+			paint();
+		}
+
+		function homeCard(row) {
+			const card = el("article", "d360-card");
+			const title = el("button", "d360-card-title", row.title || row.name || __("Open"));
+			title.type = "button";
+			title.addEventListener("click", () => {
+				if (row.doctype && row.name) frappe.set_route("Form", row.doctype, row.name);
+				else if (row.name && row.van) frappe.set_route("Form", "Van Beat", row.name);
+			});
+			card.appendChild(title);
+			if (row.status) card.appendChild(statusPill(row.status));
+			const bits = [row.date, row.detail, row.van, row.weekday].filter((bit) => bit != null && bit !== "");
+			if (bits.length) card.appendChild(el("p", "d360-meta", bits.join(" · ")));
+			if (row.retailers != null) {
+				card.appendChild(el("p", "", __("{0} retailers · {1} visited · {2} not visited", [String(row.retailers), String(row.visited || 0), String(row.not_visited || 0)])));
+			}
+			return card;
+		}
+
+		function targetBlock(payload, data) {
+			const summary = payload.summary || {};
+			const wrap = el("div", "d360-progress");
+			wrap.appendChild(el("p", "", __("{0} of {1} ({2}%)", [moneyText(summary.achieved, data.currency), moneyText(summary.target, data.currency), String(summary.percent || 0)])));
+			const track = el("div", "d360-track");
+			const fill = el("span", "d360-fill is-" + (Number(summary.percent) >= 100 ? "green" : Number(summary.percent) >= 60 ? "amber" : "red"));
+			fill.style.width = Math.max(0, Math.min(100, Number(summary.percent) || 0)) + "%";
+			track.appendChild(fill);
+			wrap.appendChild(track);
+			return wrap;
+		}
+
+		function ageingBlocks(aged) {
+			const row = el("div", "d360-age");
+			[
+				["0–30", aged["0_30"], "green"],
+				["31–60", aged["31_60"], "blue"],
+				["61–90", aged["61_90"], "amber"],
+				["90+", aged["90_plus"], "red"],
+			].forEach((bucket) => {
+				const node = el("article", "d360-age-card is-" + bucket[2]);
+				node.appendChild(el("span", "", bucket[0]));
+				node.appendChild(el("strong", "", moneyText(bucket[1])));
+				row.appendChild(node);
+			});
+			return row;
+		}
+
+		function scoreBlock(score) {
+			const wrap = el("div", "d360-score");
+			wrap.appendChild(el("p", "d360-rating is-" + toneFor(score.rating || ""), score.rating || __("Not enough history yet")));
+			wrap.appendChild(el("p", "", __("Growth {0}% · pays in {1} days · stock turns {2}", [String(score.growth ?? "—"), String(score.pay_days ?? "—"), String(score.rotation ?? "—")])));
+			return wrap;
+		}
+
+		function documentBlock(profile) {
+			const wrap = el("div", "d360-docs");
+			const lines = [
+				[__("Firm"), profile.firm_name],
+				[__("GST"), profile.gstin],
+				[__("FSSAI"), profile.fssai],
+				[__("PAN"), profile.pan],
+				[__("Bank"), [profile.bank_name, profile.bank_account, profile.ifsc].filter(Boolean).join(" · ")],
+				[__("Cheque"), [profile.security_cheque_no, profile.security_cheque_bank, profile.security_cheque_returned ? __("Returned") : ""].filter(Boolean).join(" · ")],
+				[__("Exit"), [profile.exit_date, profile.exit_reason].filter(Boolean).join(" · ")],
+			];
+			lines.forEach((line) => wrap.appendChild(el("p", "", line[0] + ": " + (line[1] || __("Not added")))));
+			return wrap;
+		}
+
+		function runHomeAction(kind, data, payload) {
+			if (kind === "documents") {
+				editProfile(data);
+				return;
+			}
+			if (kind === "task" && typeof showTasks === "function") {
+				showTasks({ distributor: data.customer });
+				return;
+			}
+			if (kind === "visit" || kind === "complaint" || kind === "statement" || kind === "target") {
+				const doctype = { visit: "Distributor Visit", complaint: "Distributor Complaint", statement: "Distributor Stock Statement", target: "Customer Primary Target" }[kind];
+				frappe.route_options = { distributor: data.customer, customer: data.customer, company: data.company || "" };
+				frappe.new_doc(doctype);
+				return;
+			}
+			const fields = kind === "follow_up"
+				? [{ fieldname: "promised_date", fieldtype: "Date", label: __("Promised date"), reqd: 1 }, { fieldname: "amount", fieldtype: "Currency", label: __("Amount") }, { fieldname: "utr", fieldtype: "Data", label: __("UTR") }, { fieldname: "note", fieldtype: "Small Text", label: __("Note") }]
+				: kind === "claim"
+					? [{ fieldname: "claim_type", fieldtype: "Select", options: "Scheme\nDamage\nExpiry", label: __("Type"), default: "Scheme" }, { fieldname: "amount", fieldtype: "Currency", label: __("Amount"), reqd: 1 }, { fieldname: "note", fieldtype: "Small Text", label: __("Note") }]
+					: kind === "beat"
+						? [{ fieldname: "beat_name", fieldtype: "Data", label: __("Beat"), reqd: 1 }, { fieldname: "weekday", fieldtype: "Select", options: "Monday\nTuesday\nWednesday\nThursday\nFriday\nSaturday\nSunday", label: __("Day"), default: "Monday" }, { fieldname: "van", fieldtype: "Link", options: "Van", label: __("Van") }]
+						: [];
+			if (!fields.length && kind === "order") {
+				frappe.call({
+					method: "melliflous_branding.distributor_home_records.quick_create",
+					args: { customer: data.customer, company: data.company || "", kind: "order" },
+					callback(response) {
+						const created = (response && response.message) || {};
+						if (created.name) frappe.set_route("Form", "Sales Order", created.name);
+					},
+				});
+				return;
+			}
+			const dialog = new frappe.ui.Dialog({
+				title: __(HOME_ACTION[kind === "follow_up" ? "ledger" : kind === "claim" ? "schemes" : "beats"][0]),
+				fields: fields,
+				primary_action_label: __("Save draft"),
+				primary_action(values) {
+					frappe.call({
+						method: "melliflous_branding.distributor_home_records.quick_create",
+						args: { customer: data.customer, company: data.company || "", kind: kind, values: values },
+						callback(response) {
+							dialog.hide();
+							const created = (response && response.message) || {};
+							if (created.name && created.doctype) frappe.set_route("Form", created.doctype, created.name);
+						},
+					});
+				},
+			});
+			dialog.show();
 		}
 
 		function headerBand(data, profile) {
@@ -2591,8 +2933,8 @@
 					list.appendChild(card);
 				});
 			}
-			body.appendChild(chips);
-			body.appendChild(list);
+			(recordHost || body).appendChild(chips);
+			(recordHost || body).appendChild(list);
 			paint();
 		}
 
