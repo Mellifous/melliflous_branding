@@ -117,8 +117,9 @@ class TestTaskAndLeadRules(unittest.TestCase):
 		self.assertTrue(is_overdue("2026-11-25", "2026-11-26"))
 		self.assertFalse(is_overdue("2026-11-26", "2026-11-26"))
 
-	def test_lead_doctype_prefers_crm(self):
-		self.assertEqual(choose_lead_doctype({"CRM Lead", "Lead"}), "CRM Lead")
+	def test_lead_doctype_uses_erpnext_even_when_crm_is_installed(self):
+		self.assertEqual(choose_lead_doctype({"CRM Lead", "Lead"}), "Lead")
+		self.assertEqual(choose_lead_doctype({"CRM Lead"}), "")
 		self.assertEqual(choose_lead_doctype({"Lead"}), "Lead")
 		self.assertEqual(choose_lead_doctype(set()), "")
 

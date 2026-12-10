@@ -30,8 +30,8 @@ TARGET_LINKS = (
 		"type": "Link",
 	},
 )
-SIDEBAR_MODULES = ("Selling", "FCRM", "CRM")
-WORKSPACE_NAMES = ("Selling", "CRM", "FCRM")
+SIDEBAR_MODULES = ("Selling",)
+WORKSPACE_NAMES = ("Selling",)
 
 
 class TargetError(ValueError):

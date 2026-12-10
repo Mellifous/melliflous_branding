@@ -1,0 +1,389 @@
+# Copyright (c) 2026, Melliflous and contributors
+# License: MIT. See license.txt
+"""One payload for the Distributor 360 home. Drafts are never submitted."""
+
+from __future__ import annotations
+
+import frappe
+from frappe import _
+from frappe.utils import add_months, getdate, today
+
+from melliflous_branding.access import require_desk_user
+from melliflous_branding.companies import has_floor_role
+from melliflous_branding.distributor_home import (
+	ageing,
+	beat_coverage,
+	can_settle_claim,
+	credit_position,
+	month_growth,
+	rating,
+	stock_rotation,
+	target_gap,
+	average_days,
+)
+
+AREAS = (
+	"overview",
+	"orders",
+	"targets",
+	"ledger",
+	"stock",
+	"schemes",
+	"beats",
+	"visits",
+	"tasks",
+	"complaints",
+	"documents",
+	"scorecard",
+)
+
+
+@frappe.whitelist()
+def distributor_home(customer, company=None) -> dict:
+	"""Summary strip and the twelve areas for one distributor."""
+	customer, company = _guard(customer, company)
+	day = getdate(today())
+	invoices = _invoices(customer, company)
+	outstanding_rows = [row for row in invoices if float(row.get("outstanding_amount") or 0) > 0]
+	aged = ageing(
+		[{"outstanding": row.outstanding_amount, "due_date": row.due_date, "posting_date": row.posting_date} for row in outstanding_rows],
+		day,
+	)
+	limit = _credit_limit(customer, company)
+	credit = credit_position(aged["total"], limit)
+	months = _month_totals(invoices, day)
+	growth = month_growth(months)
+	pay_days = average_days(_payment_days(customer, company))
+	statement = _latest_statement(customer, company)
+	rotation = None
+	if statement:
+		rotation = stock_rotation(statement.get("opening_qty"), statement.get("receipt_qty"), statement.get("closing_qty"))
+	score = _score_settings()
+	grade = rating(growth, pay_days, rotation, score)
+	target = _target(customer, company, day)
+	gap = target_gap(target.get("target_amount"), target.get("achieved_amount"))
+	orders = _orders(customer, company)
+	deliveries = _named("Delivery Note", {"customer": customer, "company": company, "docstatus": ["!=", 2]}, ["name", "posting_date", "status", "docstatus"])
+	visits = _named("Distributor Visit", {"distributor": customer}, ["name", "visit_date", "sales_person", "next_follow_up", "order_amount"], "visit_date desc")
+	complaints = _named("Distributor Complaint", {"distributor": customer}, ["name", "subject", "status", "complaint_date"], "complaint_date desc")
+	tasks = _named("Field Task", {"distributor": customer}, ["name", "title", "status", "priority", "progress", "due_date", "assigned_to"], "modified desc")
+	follows = _named("Payment Follow-up", {"distributor": customer}, ["name", "promised_date", "amount", "utr", "follow_up_status", "note"], "promised_date desc")
+	claims = _named("Scheme Claim", {"distributor": customer}, ["name", "claim_type", "claim_status", "amount", "scheme", "settlement_ref"], "modified desc")
+	schemes = _schemes(customer)
+	beats = _beats(customer, company, day)
+	profile = _profile(customer)
+	open_tasks = sum(1 for row in tasks if row.get("status") in ("Open", "In Progress"))
+	open_complaints = sum(1 for row in complaints if (row.get("status") or "Open") not in ("Closed", "Resolved"))
+	open_claims = sum(1 for row in claims if row.get("claim_status") in ("Draft", "Approved"))
+	return {
+		"customer": customer,
+		"company": company,
+		"can_settle": can_settle_claim(frappe.session.user, frappe.get_roles()),
+		"summary": {
+			"target": gap["target"],
+			"achieved": gap["achieved"],
+			"gap": gap["gap"],
+			"percent": gap["percent"],
+			"outstanding": credit["outstanding"],
+			"overdue": aged["overdue"],
+			"credit_limit": credit["limit"],
+			"credit_status": credit["status"],
+			"credit_crossed": credit["crossed"],
+			"rating": grade,
+			"open_tasks": open_tasks,
+			"open_complaints": open_complaints,
+			"open_claims": open_claims,
+		},
+		"ageing": aged,
+		"trend": months,
+		"growth": growth,
+		"pay_days": pay_days,
+		"rotation": rotation,
+		"orders": [_order_row(row) for row in orders],
+		"deliveries": [_doc_row(row, "posting_date", "status") for row in deliveries],
+		"targets": [target] if target.get("name") or target.get("target_amount") else [],
+		"ledger": [_doc_row(row, "promised_date", "follow_up_status") for row in follows],
+		"stock": [statement] if statement else [],
+		"schemes": schemes,
+		"claims": [_doc_row(row, "claim_type", "claim_status") for row in claims],
+		"beats": beats,
+		"visits": [_doc_row(row, "visit_date", "sales_person") for row in visits],
+		"tasks": [_doc_row(row, "due_date", "status") for row in tasks],
+		"complaints": [_doc_row(row, "complaint_date", "status") for row in complaints],
+		"documents": profile,
+		"scorecard": {
+			"rating": grade,
+			"growth": growth,
+			"pay_days": pay_days,
+			"rotation": rotation,
+			"trend": months,
+		},
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def quick_create(customer, company=None, kind=None, values=None) -> dict:
+	"""Create one draft for the open tab. Nothing here is submitted."""
+	customer, company = _guard(customer, company)
+	kind = (kind or "").strip()
+	values = frappe.parse_json(values) if isinstance(values, str) else (values or {})
+	if kind == "order":
+		name = _draft_order(customer, company)
+		return {"doctype": "Sales Order", "name": name}
+	if kind == "follow_up":
+		doc = _insert("Payment Follow-up", {"distributor": customer, "company": company, "promised_date": values.get("promised_date") or today(), "amount": values.get("amount") or 0, "utr": values.get("utr") or "", "note": values.get("note") or "", "follow_up_status": "Open"})
+		return {"doctype": doc.doctype, "name": doc.name}
+	if kind == "claim":
+		doc = _insert("Scheme Claim", {"distributor": customer, "company": company, "claim_type": values.get("claim_type") or "Scheme", "scheme": values.get("scheme") or "", "amount": values.get("amount") or 0, "note": values.get("note") or "", "claim_status": "Draft"})
+		return {"doctype": doc.doctype, "name": doc.name}
+	if kind == "scheme":
+		doc = _insert("Trade Scheme", {"scheme_name": values.get("scheme_name") or _("Scheme for {0}").format(customer), "company": company, "from_date": values.get("from_date") or today(), "to_date": values.get("to_date"), "scheme_type": values.get("scheme_type") or "% discount", "rate": values.get("rate") or 0, "distributors": [{"distributor": customer}]})
+		return {"doctype": doc.doctype, "name": doc.name}
+	if kind == "beat":
+		base = (values.get("beat_name") or f"{customer} {values.get('weekday') or 'Monday'}").strip()[:120]
+		beat_name = base
+		suffix = 2
+		while frappe.db.exists("Van Beat", beat_name):
+			beat_name = f"{base} {suffix}"[:140]
+			suffix += 1
+		doc = _insert("Van Beat", {"beat_name": beat_name, "distributor": customer, "company": company, "salesman": values.get("salesman") or "", "weekday": values.get("weekday") or "Monday", "van": values.get("van") or ""})
+		return {"doctype": doc.doctype, "name": doc.name}
+	if kind == "visit":
+		return {"doctype": "Distributor Visit", "name": "", "route": True}
+	if kind == "complaint":
+		return {"doctype": "Distributor Complaint", "name": "", "route": True}
+	if kind == "task":
+		return {"doctype": "Field Task", "name": "", "route": True}
+	if kind == "statement":
+		return {"doctype": "Distributor Stock Statement", "name": "", "route": True}
+	if kind == "target":
+		return {"doctype": "Customer Primary Target", "name": "", "route": True}
+	frappe.throw(_("That action is not on this page."))
+
+
+def _guard(customer, company):
+	user = require_desk_user()
+	customer = " ".join(str(customer or "").split())
+	if not customer:
+		frappe.throw(_("Pick a distributor."))
+	roles = frappe.get_roles(user) or []
+	if not (user == "Administrator" or "System Manager" in roles or "Sales Manager" in roles or "Sales User" in roles or has_floor_role(roles)):
+		frappe.throw(_("You cannot open Distributor 360."), frappe.PermissionError)
+	company = " ".join(str(company or "").split()) or frappe.defaults.get_user_default("company") or ""
+	from melliflous_branding.company_records import refuse_company
+
+	if company:
+		refuse_company(company, user)
+	return customer, company
+
+
+def _insert(doctype, values):
+	doc = frappe.get_doc({"doctype": doctype, **values})
+	doc.flags.ignore_permissions = True
+	doc.insert(ignore_permissions=True)
+	if int(doc.docstatus or 0):
+		frappe.throw(_("{0} must stay a draft.").format(doctype))
+	return doc
+
+
+def _draft_order(customer, company) -> str:
+	doc = frappe.new_doc("Sales Order")
+	doc.customer = customer
+	if company:
+		doc.company = company
+	doc.transaction_date = today()
+	doc.delivery_date = today()
+	doc.flags.ignore_validate = True
+	doc.flags.ignore_mandatory = True
+	doc.flags.ignore_permissions = True
+	doc.insert(ignore_permissions=True)
+	if int(doc.docstatus or 0):
+		frappe.throw(_("The order must stay a draft."))
+	return doc.name
+
+
+def _invoices(customer, company):
+	filters = {"customer": customer, "docstatus": 1}
+	if company:
+		filters["company"] = company
+	return _named(
+		"Sales Invoice",
+		filters,
+		["name", "posting_date", "due_date", "base_net_total", "net_total", "outstanding_amount", "is_return", "status"],
+		"posting_date asc",
+		500,
+	)
+
+
+def _month_totals(invoices, day):
+	start = add_months(getdate(day).replace(day=1), -5)
+	totals = {}
+	cursor = start
+	for _index in range(6):
+		totals[cursor.strftime("%Y-%m")] = 0.0
+		cursor = add_months(cursor, 1)
+	for row in invoices:
+		posted = getdate(row.posting_date) if row.posting_date else None
+		if not posted:
+			continue
+		key = posted.strftime("%Y-%m")
+		if key not in totals:
+			continue
+		amount = float(row.base_net_total or row.net_total or 0)
+		if int(row.is_return or 0):
+			amount = -amount
+		totals[key] += amount
+	return [round(totals[key], 2) for key in totals]
+
+
+def _payment_days(customer, company):
+	if not frappe.db.table_exists("Payment Entry Reference"):
+		return []
+	rows = frappe.db.sql(
+		"""
+		select datediff(pe.posting_date, si.posting_date) as days
+		from `tabPayment Entry Reference` per
+		inner join `tabPayment Entry` pe on pe.name = per.parent
+		inner join `tabSales Invoice` si on si.name = per.reference_name
+		where per.reference_doctype = 'Sales Invoice' and pe.docstatus = 1 and pe.party = %s
+		and (%s = '' or pe.company = %s)
+		""",
+		(customer, company or "", company or ""),
+		as_dict=True,
+	)
+	return [row.days for row in rows if row.days is not None]
+
+
+def _credit_limit(customer, company) -> float:
+	if frappe.db.table_exists("Customer Credit Limit"):
+		filters = {"parent": customer}
+		if company:
+			filters["company"] = company
+		row = frappe.db.get_value("Customer Credit Limit", filters, "credit_limit")
+		if row:
+			return float(row)
+	value = frappe.db.get_value("Customer", customer, "credit_limit") if frappe.db.exists("Customer", customer) else 0
+	return float(value or 0)
+
+
+def _target(customer, company, day) -> dict:
+	month = getdate(day).replace(day=1)
+	filters = {"customer": customer, "target_month": month}
+	if company and frappe.db.has_column("Customer Primary Target", "company"):
+		filters["company"] = company
+	rows = _named("Customer Primary Target", filters, ["name", "target_amount", "achieved_amount", "gap", "achievement_percent"], "modified desc", 1)
+	if not rows:
+		return {"name": "", "target_amount": 0, "achieved_amount": 0}
+	return rows[0]
+
+
+def _latest_statement(customer, company):
+	filters = {"distributor": customer}
+	if company:
+		filters["company"] = company
+	rows = _named("Distributor Stock Statement", filters, ["name", "from_date", "opening_qty", "receipt_qty", "closing_qty", "docstatus"], "from_date desc", 1)
+	return rows[0] if rows else None
+
+
+def _orders(customer, company):
+	filters = {"customer": customer, "docstatus": ["!=", 2]}
+	if company:
+		filters["company"] = company
+	return _named("Sales Order", filters, ["name", "transaction_date", "status", "docstatus", "grand_total", "per_delivered", "per_billed"], "transaction_date desc")
+
+
+def _schemes(customer):
+	if not frappe.db.table_exists("Trade Scheme"):
+		return []
+	names = []
+	if frappe.db.table_exists("Scheme Distributor"):
+		names = frappe.get_all("Scheme Distributor", filters={"distributor": customer}, pluck="parent")
+	filters = {"name": ["in", names or ["__none__"]]} if names else {}
+	rows = _named("Trade Scheme", filters if names else {}, ["name", "scheme_name", "scheme_type", "from_date", "to_date", "rate"], "from_date desc", 20)
+	if names:
+		return rows
+	return []
+
+
+def _beats(customer, company, day):
+	filters = {"distributor": customer} if frappe.db.has_column("Van Beat", "distributor") else {}
+	if not filters:
+		return []
+	rows = _named("Van Beat", filters, ["name", "beat_name", "van", "salesman", "weekday", "company"], "beat_name asc", 20)
+	start = getdate(day).replace(day=1)
+	out = []
+	for row in rows:
+		counters = 0
+		if row.get("van") and frappe.db.table_exists("Van Daily Report"):
+			total = frappe.db.sql(
+				"""select coalesce(sum(counters_visited), 0) from `tabVan Daily Report`
+				where van = %s and date >= %s and docstatus != 2""",
+				(row.van, start),
+			)
+			counters = int(total[0][0] or 0) if total else 0
+		retailers = []
+		if frappe.db.table_exists("Beat Retailer"):
+			retailers = frappe.get_all("Beat Retailer", filters={"parent": row.name}, pluck="retailer_name")
+		covered = beat_coverage(retailers, counters)
+		out.append({"name": row.name, "title": row.beat_name or row.name, "van": row.van or "", "weekday": row.weekday or "", "status": row.weekday or "Open", **covered})
+	return out
+
+
+def _profile(customer):
+	if not frappe.db.exists("Distributor Profile", customer):
+		return {}
+	fields = [
+		"name", "customer", "firm_name", "gstin", "fssai", "pan", "bank_name", "bank_account", "ifsc",
+		"agreement", "noc", "security_cheque_no", "security_cheque_bank", "security_cheque_amount",
+		"security_cheque_returned", "security_cheque_returned_on", "exit_date", "exit_reason", "settlement_note",
+	]
+	have = [field for field in fields if frappe.db.has_column("Distributor Profile", field)]
+	row = frappe.db.get_value("Distributor Profile", customer, have, as_dict=True) or {}
+	kyc = []
+	if frappe.db.table_exists("Distributor KYC"):
+		kyc = frappe.get_all("Distributor KYC", filters={"parent": customer}, fields=["document_name", "file"])
+	row["kyc"] = kyc
+	return row
+
+
+def _score_settings() -> dict:
+	from melliflous_branding.distributor_home import DEFAULT_SCORE
+
+	found = dict(DEFAULT_SCORE)
+	if not frappe.db.exists("DocType", "Distributor Settings"):
+		return found
+	for key in DEFAULT_SCORE:
+		if frappe.db.has_column("Distributor Settings", key) or True:
+			try:
+				value = frappe.db.get_single_value("Distributor Settings", key)
+			except Exception:
+				value = None
+			if value not in (None, ""):
+				found[key] = value
+	return found
+
+
+def _order_row(row) -> dict:
+	status = row.get("status") or ("Draft" if int(row.get("docstatus") or 0) == 0 else "Open")
+	return {"name": row.name, "date": str(row.transaction_date or ""), "title": row.name, "status": status, "detail": row.grand_total, "doctype": "Sales Order"}
+
+
+def _doc_row(row, date_field, status_field) -> dict:
+	return {
+		"name": row.get("name"),
+		"date": str(row.get(date_field) or "")[:10],
+		"title": row.get("title") or row.get("subject") or row.get("scheme_name") or row.get("name"),
+		"status": row.get(status_field) or row.get("status") or "",
+		"detail": row.get("amount") or row.get("order_amount") or row.get("progress") or "",
+		"doctype": row.get("doctype") or "",
+	}
+
+
+def _named(doctype, filters, fields, order="modified desc", limit=30):
+	if not frappe.db.table_exists(doctype):
+		return []
+	try:
+		return frappe.get_all(doctype, filters=filters, fields=fields, order_by=order, limit_page_length=limit)
+	except Exception:
+		frappe.logger("melliflous_branding").exception("Distributor home could not read %s", doctype)
+		return []
