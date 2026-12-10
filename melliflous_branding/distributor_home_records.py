@@ -67,8 +67,10 @@ def distributor_home(customer, company=None) -> dict:
 		rotation = stock_rotation(statement.get("opening_qty"), statement.get("receipt_qty"), statement.get("closing_qty"))
 	score = _block(_score_settings, {})
 	grade = rating(growth, pay_days, rotation, score)
-	target = _block(lambda: _target(customer, company, day), {"name": "", "target_amount": 0, "achieved_amount": 0})
-	gap = target_gap(target.get("target_amount"), target.get("achieved_amount"))
+	history = _block(lambda: _target_history(customer, company, invoices, day), [])
+	current = _current_from_history(history, day)
+	progress = current or {"target_amount": 0, "achieved": 0, "achievement_pct": 0, "tone": "neutral"}
+	gap = target_gap(progress.get("target_amount"), progress.get("achieved"))
 	orders = _block(lambda: _orders(customer, company), [])
 	deliveries = _block(lambda: _named("Delivery Note", {"customer": customer, "company": company, "docstatus": ["!=", 2]}, ["name", "posting_date", "status", "docstatus"]), [])
 	visits = _block(lambda: _named("Distributor Visit", {"distributor": customer}, ["name", "visit_date", "sales_person", "next_follow_up", "order_amount"], "visit_date desc"), [])
@@ -90,7 +92,9 @@ def distributor_home(customer, company=None) -> dict:
 			"target": gap["target"],
 			"achieved": gap["achieved"],
 			"gap": gap["gap"],
-			"percent": gap["percent"],
+			"percent": progress.get("achievement_pct") or 0,
+			"target_tone": progress.get("tone") or "neutral",
+			"target_source": progress.get("target_source") or current.get("status"),
 			"outstanding": credit["outstanding"],
 			"overdue": aged["overdue"],
 			"credit_limit": credit["limit"],
@@ -108,7 +112,7 @@ def distributor_home(customer, company=None) -> dict:
 		"rotation": rotation,
 		"orders": [_order_row(row) for row in orders],
 		"deliveries": [_doc_row(row, "posting_date", "status") for row in deliveries],
-		"targets": [target] if target.get("name") or target.get("target_amount") else [],
+		"targets": history,
 		"ledger": [_doc_row(row, "promised_date", "follow_up_status") for row in follows],
 		"stock": [statement] if statement else [],
 		"schemes": schemes,
@@ -285,15 +289,41 @@ def _block(fn, default):
 	return safe_block(run, default)
 
 
-def _target(customer, company, day) -> dict:
-	month = getdate(day).replace(day=1)
-	filters = {"customer": customer, "target_month": month}
-	if company and frappe.db.has_column("Customer Primary Target", "company"):
+def _target_history(customer, company, invoices, day) -> list:
+	"""Same Customer Primary Target rows as Overview, scored from submitted invoices."""
+	from melliflous_branding.distributors import target_history
+
+	if not frappe.db.table_exists("Customer Primary Target"):
+		return []
+	filters = {"customer": customer, "period_type": "Monthly"}
+	if company:
 		filters["company"] = company
-	rows = _named("Customer Primary Target", filters, ["name", "target_amount", "achieved_amount", "gap", "achievement_percent"], "modified desc", 1)
-	if not rows:
-		return {"name": "", "target_amount": 0, "achieved_amount": 0}
-	return rows[0]
+	rows = frappe.get_all(
+		"Customer Primary Target",
+		filters=filters,
+		fields=[
+			"name",
+			"target_amount",
+			"target_source",
+			"from_date",
+			"to_date",
+			"target_month",
+			"item_group",
+			"brand",
+			"period_type",
+		],
+		limit_page_length=200,
+		ignore_permissions=True,
+	)
+	return target_history(rows, invoices, day)
+
+
+def _current_from_history(history, day) -> dict:
+	start = getdate(day).replace(day=1).isoformat()
+	for row in history or []:
+		if str(row.get("from_date") or "")[:10] == start:
+			return row
+	return {}
 
 
 def _latest_statement(customer, company):

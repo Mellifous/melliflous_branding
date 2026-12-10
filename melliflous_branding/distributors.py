@@ -777,10 +777,113 @@ def month_target_progress(primary_mtd, target) -> dict:
 	name = clean_text(target.get("name")) or None
 	raw = target.get("target_amount")
 	if raw in (None, "") or float(raw or 0) <= 0:
-		return {"name": name, "target_amount": None, "achievement_pct": None, "tone": "neutral"}
+		return {"name": name, "target_amount": None, "achievement_pct": None, "tone": "neutral", "achieved": money(primary_mtd)}
 	amount = money(raw)
 	pct = round(float(primary_mtd or 0) / amount * 100, 2) if amount else None
-	return {"name": name, "target_amount": amount, "achievement_pct": pct, "tone": achievement_tone(pct)}
+	return {
+		"name": name,
+		"target_amount": amount,
+		"achievement_pct": pct,
+		"tone": achievement_tone(pct),
+		"achieved": money(primary_mtd),
+		"target_source": clean_text(target.get("target_source")) or None,
+	}
+
+
+def choose_month_target(rows, month_start) -> dict | None:
+	"""The target Overview shows for a month.
+
+	The form stores whatever day was picked in target_month. from_date is the
+	first of that month. Either date puts the row in the month. A target with
+	no item group and no brand wins over a filtered one.
+	"""
+	start = as_date(month_start)
+	if not start:
+		return None
+	start = start.replace(day=1)
+	matches = []
+	for row in rows or []:
+		if clean_text(row.get("period_type") or "Monthly") not in ("", "Monthly"):
+			continue
+		from_date = as_date(row.get("from_date"))
+		picked = as_date(row.get("target_month"))
+		in_month = (from_date and (from_date.year, from_date.month) == (start.year, start.month)) or (
+			picked and (picked.year, picked.month) == (start.year, start.month)
+		)
+		if in_month:
+			matches.append(row)
+	whole = [row for row in matches if not clean_text(row.get("item_group")) and not clean_text(row.get("brand"))]
+	chosen = (whole or matches)[:1]
+	if not chosen:
+		return None
+	row = chosen[0]
+	return {
+		"name": clean_text(row.get("name")),
+		"target_amount": row.get("target_amount"),
+		"target_source": clean_text(row.get("target_source")) or None,
+		"from_date": as_date(row.get("from_date")) or start,
+		"to_date": as_date(row.get("to_date")),
+		"recommended_amount": row.get("recommended_amount"),
+		"set_by": clean_text(row.get("set_by")) or None,
+		"set_on": row.get("set_on"),
+	}
+
+
+def primary_for_month(invoices, month_start) -> float:
+	"""Submitted Sales Invoice net for one calendar month. A credit note subtracts."""
+	start, end = month_bounds(month_start)
+	if not start:
+		return 0.0
+	total = 0.0
+	for row in invoices or []:
+		if int(row.get("docstatus") or 1) != 1:
+			continue
+		posted = as_date(row.get("posting_date"))
+		if not posted or posted < start or posted > end:
+			continue
+		raw = row.get("amount")
+		if raw in (None, ""):
+			raw = row.get("base_net_total")
+		if raw in (None, ""):
+			raw = row.get("net_total")
+		total += signed_amount(raw, row.get("is_return"))
+	return money(total)
+
+
+def target_history(rows, invoices, today) -> list:
+	"""Every monthly target, newest first, scored with the same helper as Overview."""
+	months = {}
+	for row in rows or []:
+		anchor = as_date(row.get("from_date")) or as_date(row.get("target_month"))
+		if not anchor:
+			continue
+		start = anchor.replace(day=1)
+		months.setdefault(start, []).append(row)
+	history = []
+	for start in sorted(months, reverse=True):
+		chosen = choose_month_target(months[start], start)
+		if not chosen:
+			continue
+		achieved = primary_for_month(invoices, start)
+		progress = month_target_progress(achieved, chosen)
+		history.append(
+			{
+				"name": chosen.get("name"),
+				"doctype": "Customer Primary Target",
+				"title": f"{MONTHS[start.month - 1]} {start.year}",
+				"date": start.isoformat(),
+				"status": chosen.get("target_source") or "Target",
+				"from_date": start.isoformat(),
+				"to_date": chosen.get("to_date").isoformat() if chosen.get("to_date") else "",
+				"target_amount": progress.get("target_amount"),
+				"achieved": progress.get("achieved"),
+				"achievement_pct": progress.get("achievement_pct"),
+				"tone": progress.get("tone"),
+				"percent": progress.get("achievement_pct"),
+				"detail": progress.get("target_amount"),
+			}
+		)
+	return history
 
 
 def secondary_from_lines(rows) -> dict:
@@ -827,13 +930,7 @@ def build_dashboard(bundle, today, growth_pct=GROWTH_DEFAULT, settings=None) -> 
 	sales_orders = [row for row in bundle.get("sales_orders") or [] if _in_company(row, company)]
 	draft_invoices = [row for row in bundle.get("draft_invoices") or [] if _in_company(row, company)]
 
-	primary = {}
-	for row in invoices:
-		posting = as_date(row.get("posting_date"))
-		if not posting or posting < window_start or posting > window_end:
-			continue
-		key = (posting.year, posting.month)
-		primary[key] = primary.get(key, 0) + signed_amount(row.get("amount"), row.get("is_return"))
+	primary = { (start.year, start.month): primary_for_month(invoices, start) for start in months }
 
 	secondary = {}
 	filed = set()

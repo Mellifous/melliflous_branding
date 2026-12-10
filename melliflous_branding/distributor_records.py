@@ -1079,25 +1079,14 @@ def _current_month_target(customer, company, start=None):
 			"customer": customer,
 			"company": company,
 			"period_type": "Monthly",
-			"from_date": start,
 		},
-		fields=fields,
-		limit_page_length=20,
+		fields=fields + ["from_date", "to_date", "target_month", "item_group", "brand"],
+		limit_page_length=200,
 		ignore_permissions=True,
 	)
-	whole = [row for row in rows if not row.item_group and not row.brand]
-	chosen = (whole or rows)[:1]
-	if not chosen:
-		return None
-	row = chosen[0]
-	return {
-		"name": row.name,
-		"target_amount": row.target_amount,
-		"target_source": row.get("target_source"),
-		"recommended_amount": row.get("recommended_amount"),
-		"set_by": row.get("set_by"),
-		"set_on": row.get("set_on"),
-	}
+	from melliflous_branding.distributors import choose_month_target
+
+	return choose_month_target(rows, start)
 
 
 @frappe.whitelist()
