@@ -1006,6 +1006,7 @@
 					options: "Customer",
 					fieldname: "distributor",
 					label: __("Distributor"),
+					ignore_user_permissions: 1,
 					change() {
 						schedule();
 					},

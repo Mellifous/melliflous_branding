@@ -37,6 +37,7 @@ from melliflous_branding.distributors import (
 	next_visit_due,
 	normalize_lines,
 	place_distributor_360_app,
+	profiles_for_board,
 	plan_target_save,
 	prefill_rows,
 	prepare_profile_values,
@@ -1015,6 +1016,31 @@ class TestDistributorBook(unittest.TestCase):
 		self.assertEqual(settings["issingle"], 1)
 		self.assertEqual(settings["fields"][0]["fieldname"], "growth_factor")
 		self.assertIn("melliflous_branding.patches.v0_7.ensure_target_source", (PACKAGE / "patches.txt").read_text())
+
+	def test_a_target_keeps_the_distributor_on_the_company_board(self):
+		company = "Melliflous International Multi Trade Pvt Ltd"
+		rows = profiles_for_board(
+			[
+				{"customer": "RAUSHAN JEE MASALA PISAI", "company": company, "customer_name": "Raushan"},
+				{"customer": "A J Enterprises", "company": "", "customer_name": "A J Enterprises"},
+				{"customer": "Anil Traders - 1", "company": "Some Other Co", "customer_name": "Anil"},
+				{"customer": "Other Book", "company": "Some Other Co", "customer_name": "Other"},
+				{"customer": "Unset Shop", "company": "", "customer_name": "Unset"},
+				{"customer": "Home Elsewhere", "company": "", "customer_name": "Home"},
+			],
+			{"Anil Traders - 1": company, "Other Book": "Some Other Co", "Home Elsewhere": "Some Other Co"},
+			{"Fourth Shop": "Fourth Shop"},
+			{"A J Enterprises", "Anil Traders - 1", "Fourth Shop"},
+			company,
+		)
+		names = [row["customer"] if isinstance(row, dict) else row.customer for row in rows]
+		self.assertEqual(
+			names,
+			["RAUSHAN JEE MASALA PISAI", "A J Enterprises", "Anil Traders - 1", "Unset Shop", "Fourth Shop"],
+		)
+		self.assertNotIn("Other Book", names)
+		self.assertNotIn("Home Elsewhere", names)
+		self.assertEqual(rows[-1]["company"], company)
 
 
 if __name__ == "__main__":

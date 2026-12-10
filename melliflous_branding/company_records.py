@@ -18,6 +18,7 @@ from melliflous_branding.companies import (
 	FLOOR_DOCTYPES,
 	has_floor_role,
 	sees_all_companies,
+	skips_company_filter,
 )
 
 CUSTOMER_COMPANY_FIELD = {
@@ -109,7 +110,7 @@ def doctype_condition(user, doctype) -> str:
 	if not field:
 		return ""
 	view = viewer(user)
-	if view["all"] or (has_floor_role(view["roles"]) and doctype in FLOOR_DOCTYPES):
+	if skips_company_filter(view["roles"], doctype, view["all"]):
 		return ""
 	if doctype == "Customer":
 		return _customer_condition(view["companies"])
@@ -161,11 +162,11 @@ def has_linked_company_permission(doc, ptype="read", user=None) -> bool:
 def named_allowed(doctype, name, user=None) -> bool:
 	if not name:
 		return True
-	if doctype in FLOOR_DOCTYPES and has_floor_role(viewer(user)["roles"]):
+	view = viewer(user)
+	if skips_company_filter(view["roles"], doctype, view["all"]):
 		return True
 	if doctype == "Customer":
 		return _named_customer(name, user)
-	view = viewer(user)
 	if view["all"]:
 		return True
 	field = COMPANY_FIELDS.get(doctype, "company")
@@ -178,7 +179,8 @@ def doc_company_allowed(doc, user=None, field="company") -> bool:
 	if not doc or isinstance(doc, str):
 		return True
 	doctype = doc.get("doctype") if hasattr(doc, "get") else ""
-	if doctype in FLOOR_DOCTYPES and has_floor_role(viewer(user)["roles"]):
+	view = viewer(user)
+	if skips_company_filter(view["roles"], doctype, view["all"]):
 		return True
 	if doctype == "Customer":
 		return _doc_customer(doc, user)
@@ -378,6 +380,7 @@ _FLOOR_RIGHTS = {
 	"read": 1,
 	"write": 1,
 	"create": 1,
+	"select": 1,
 	"report": 1,
 	"export": 1,
 	"print": 1,

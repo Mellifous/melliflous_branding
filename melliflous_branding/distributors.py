@@ -91,6 +91,62 @@ class DistributorError(ValueError):
 	"""A distributor record the user typed cannot be saved."""
 
 
+def belongs_on_company_board(profile_company, home_company, linked, company) -> bool:
+	"""True when this distributor is part of the selected company's board.
+
+	The profile company, the customer's home company, or a target or visit for
+	this company is enough. A distributor with no company at all still shows,
+	so a blank company field does not drop them off every board.
+	"""
+	company = clean_text(company)
+	if not company:
+		return True
+	if clean_text(profile_company) == company or clean_text(home_company) == company or linked:
+		return True
+	return not clean_text(profile_company) and not clean_text(home_company)
+
+
+def profiles_for_board(profiles, homes, names, linked, company) -> list:
+	"""The distributor rows for one company board.
+
+	`linked` is the customers who have a target or a visit for this company,
+	even when their profile names a different company or they have no profile.
+	"""
+	company = clean_text(company)
+	homes = homes or {}
+	names = names or {}
+	linked_names = {clean_text(name) for name in linked or [] if clean_text(name)}
+	chosen = []
+	seen = set()
+	for profile in profiles or []:
+		customer = clean_text(_field(profile, "customer") or _field(profile, "name"))
+		if not customer or customer in seen:
+			continue
+		if not belongs_on_company_board(
+			_field(profile, "company"),
+			homes.get(customer, ""),
+			customer in linked_names,
+			company,
+		):
+			continue
+		chosen.append(profile)
+		seen.add(customer)
+	for customer in linked_names:
+		if customer in seen:
+			continue
+		chosen.append(
+			{
+				"name": customer,
+				"customer": customer,
+				"customer_name": clean_text(names.get(customer)) or customer,
+				"company": company,
+				"is_active": 1,
+			}
+		)
+		seen.add(customer)
+	return chosen
+
+
 def _field(doc, name):
 	if isinstance(doc, dict):
 		return doc.get(name)

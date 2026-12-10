@@ -1,6 +1,7 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
 
+import json
 import unittest
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from melliflous_branding.companies import (
 	FLOOR_ROLE,
 	can_edit_distributor_profile,
 	has_floor_role,
+	skips_company_filter,
 )
 from melliflous_branding.distributors import can_open_distributor_360
 from melliflous_branding.vans import can_open_vans_360, van_access
@@ -40,6 +42,43 @@ class FloorAccessTests(unittest.TestCase):
 		self.assertEqual(FLOOR_EMAILS, ("anukumari@skgourmetspices.com", "priti@skgourmetspices.com"))
 		self.assertNotIn("System Manager", FLOOR_ROLE)
 		self.assertNotIn("HR Manager", FLOOR_ROLE)
+		for doctype in (
+			"Customer",
+			"Customer Primary Target",
+			"Distributor Profile",
+			"Distributor KYC",
+			"Distributor Visit",
+			"Van Beat",
+			"Beat Retailer",
+			"Trade Scheme",
+			"Scheme Claim",
+			"Distributor Complaint",
+			"Field Task",
+			"Distributor Stock Statement",
+			"Payment Follow-up",
+		):
+			self.assertIn(doctype, FLOOR_DOCTYPES)
+			self.assertTrue(skips_company_filter([FLOOR_ROLE], doctype, False))
+		self.assertFalse(skips_company_filter(["Sales User"], "Customer", False))
+		self.assertTrue(skips_company_filter(["Sales User"], "Customer", True))
+		floor_rights = rights.split("_FLOOR_RIGHTS = {", 1)[1].split("_COMPANY_RIGHTS", 1)[0]
+		self.assertIn('"read": 1', floor_rights)
+		self.assertIn('"write": 1', floor_rights)
+		self.assertIn('"create": 1', floor_rights)
+		self.assertIn('"select": 1', floor_rights)
+		self.assertIn('"delete": 0', floor_rights)
+		self.assertIn('"cancel": 0', floor_rights)
+		target = json.loads(
+			(Path(__file__).resolve().parents[1] / "melliflous_branding/doctype/customer_primary_target/customer_primary_target.json").read_text()
+		)
+		floor = next(row for row in target["permissions"] if row["role"] == FLOOR_ROLE)
+		self.assertEqual(floor["delete"], 0)
+		self.assertEqual(floor["cancel"], 0)
+		self.assertEqual(floor["create"], 1)
+		page = (Path(__file__).resolve().parents[1] / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		picker = page.split('fieldname: "distributor"', 1)[1].split("companyControl", 1)[0]
+		self.assertIn("ignore_user_permissions: 1", picker)
+		self.assertIn("melliflous_branding.patches.v0_30.ensure_floor_book", (Path(__file__).resolve().parents[1] / "patches.txt").read_text())
 
 	def test_sales_user_without_the_role_stays_limited(self):
 		roles = ["Sales User"]
