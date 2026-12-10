@@ -3187,7 +3187,7 @@
 		function pipelineColumn(column, data) {
 			const col = el("section", `pipe-col stage-${column.colour || "slate"}`);
 			const head = el("div", `pipe-head is-clickable stage-${column.colour || "slate"}`);
-			head.addEventListener("click", () => openStageList(column.key));
+			head.addEventListener("click", () => openStageList(column));
 			head.appendChild(el("span", "", column.label || ""));
 			head.appendChild(
 				el("span", "pipe-count", __("{0} · {1}", [String(column.count || 0), moneyText(column.total, data.currency)]))
@@ -3260,20 +3260,10 @@
 			return wrap;
 		}
 
-		function openStageList(stage) {
-			const company = selectedCompany();
-			const month = [monthStart(), todayText()];
-			const routes = {
-				none: ["Customer", {}],
-				quotation: ["Quotation", { company, transaction_date: ["Between", month] }],
-				sales_order: ["Sales Order", { company, transaction_date: ["Between", month] }],
-				invoiced: ["Sales Invoice", { company, docstatus: 1, posting_date: ["Between", month] }],
-				goods_ready: ["Delivery Note", { company, docstatus: ["<", 2], posting_date: ["Between", month] }],
-				dispatched: ["Delivery Note", { company, docstatus: 1, posting_date: ["Between", month] }],
-				payment: ["Payment Entry", { company, docstatus: 1, posting_date: ["Between", month] }],
-			};
-			const spec = routes[stage] || routes.none;
-			openList(spec[0], spec[1]);
+		function openStageList(column) {
+			const list = (column && column.list) || {};
+			if (!list.doctype) return;
+			openList(list.doctype, list.filters || {});
 		}
 
 		function orderTimeline(rows) {

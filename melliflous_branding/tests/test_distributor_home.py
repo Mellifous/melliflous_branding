@@ -135,6 +135,8 @@ class DistributorHomeTests(unittest.TestCase):
 		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
 		self.assertIn("openForm(card.order_doctype, card.order_no)", page)
 		self.assertIn("openStageList", page)
+		self.assertIn("column.list", page)
+		self.assertNotIn('transaction_date: ["Between", month]', page)
 		self.assertIn("Accounts Receivable", page)
 		self.assertIn('openList("Customer Primary Target"', page)
 		self.assertIn("is-clickable", page)

@@ -14,6 +14,7 @@ from melliflous_branding.pipeline import (
 	WATCHED_DOCTYPES,
 	apply_dispatch_cleaning,
 	build_pipeline,
+	column_list,
 	clean_dispatch_details,
 	delivery_note_draft,
 	derive_order,
@@ -400,6 +401,183 @@ class PipelineStageTests(unittest.TestCase):
 		sources = dispatch_sources([open_order], TODAY)
 		self.assertEqual(sources[0]["doctype"], "Sales Order")
 		self.assertEqual(sources[0]["name"], "SO-2")
+
+	def test_column_header_filters_match_the_cards(self):
+		today = date(2026, 12, 10)
+		board = build_pipeline(
+			[
+				{
+					"customer": "Raushan Jee",
+					"customer_name": "Raushan Jee",
+					"orders": [
+						order(
+							kind="quotation",
+							name="SKG-QTN-2611-006",
+							customer="Raushan Jee",
+							date="2026-11-21",
+							docstatus=0,
+							status="Draft",
+							amount=15250,
+						)
+					],
+				},
+				{
+					"customer": "Order Shop",
+					"customer_name": "Order Shop",
+					"orders": [
+						order(kind="quotation", name="QTN-OLDER", customer="Order Shop", date="2026-11-01", docstatus=0, status="Open", amount=100),
+						order(kind="sales_order", name="SO-NOV", customer="Order Shop", date="2026-11-15", status="To Deliver and Bill", amount=4000),
+					],
+				},
+				{
+					"customer": "Bill Shop",
+					"customer_name": "Bill Shop",
+					"orders": [
+						order(
+							kind="invoice",
+							name="SI-NOV",
+							customer="Bill Shop",
+							date="2026-11-20",
+							invoice_name="SI-NOV",
+							invoice_date="2026-11-20",
+							outstanding=500,
+							due_date="2026-12-20",
+							amount=500,
+						)
+					],
+				},
+				{
+					"customer": "Pack Shop",
+					"customer_name": "Pack Shop",
+					"orders": [
+						order(
+							kind="sales_order",
+							name="SO-PACK",
+							customer="Pack Shop",
+							date="2026-11-18",
+							billed=1,
+							invoice_name="SI-PACK",
+							invoice_date="2026-11-18",
+							outstanding=800,
+							due_date="2026-12-28",
+							goods_ready=1,
+							goods_ready_on="2026-11-19",
+							amount=800,
+						)
+					],
+				},
+				{
+					"customer": "Ship Shop",
+					"customer_name": "Ship Shop",
+					"orders": [
+						order(
+							kind="sales_order",
+							name="SO-SHIP",
+							customer="Ship Shop",
+							date="2026-11-10",
+							billed=1,
+							invoice_name="SI-SHIP",
+							invoice_date="2026-11-12",
+							outstanding=800,
+							due_date="2026-12-25",
+							dispatched=1,
+							dn_docstatus=1,
+							dn_name="DN-NOV",
+							dispatch_date="2026-11-18",
+							amount=900,
+						)
+					],
+				},
+				{
+					"customer": "Late Shop",
+					"customer_name": "Late Shop",
+					"orders": [
+						order(
+							kind="invoice",
+							name="SI-LATE",
+							customer="Late Shop",
+							date="2026-11-01",
+							invoice_name="SI-LATE",
+							invoice_date="2026-11-01",
+							outstanding=500,
+							due_date="2026-11-20",
+							dispatched=1,
+							dn_docstatus=1,
+							dn_name="DN-LATE",
+							dispatch_date="2026-11-02",
+							amount=500,
+						)
+					],
+				},
+				{"customer": "Quiet Co", "customer_name": "Quiet Co", "orders": []},
+				{
+					"customer": "Done Co",
+					"customer_name": "Done Co",
+					"orders": [
+						order(
+							kind="sales_order",
+							name="SO-DONE",
+							customer="Done Co",
+							date="2026-11-02",
+							billed=1,
+							invoice_name="SI-DONE",
+							invoice_date="2026-11-02",
+							outstanding=0,
+							dispatched=1,
+							dn_docstatus=1,
+							dn_name="DN-DONE",
+							dispatch_date="2026-11-03",
+							amount=100,
+						)
+					],
+				},
+			],
+			today,
+			date(2026, 12, 1),
+			date(2026, 12, 31),
+		)
+		columns = {row["key"]: row for row in board["stages"]}
+		self.assertEqual(self._listed(columns["quotation"]), ("Quotation", ["SKG-QTN-2611-006"]))
+		self.assertEqual(self._listed(columns["sales_order"]), ("Sales Order", ["SO-NOV"]))
+		self.assertEqual(self._listed(columns["invoiced"]), ("Sales Invoice", ["SI-NOV"]))
+		self.assertEqual(self._listed(columns["goods_ready"]), ("Sales Order", ["SO-PACK"]))
+		self.assertEqual(self._listed(columns["dispatched"]), ("Delivery Note", ["DN-NOV"]))
+		self.assertEqual(self._listed(columns["payment"]), ("Sales Invoice", ["SI-LATE"]))
+		self.assertEqual(columns["none"]["list"]["doctype"], "Customer")
+		self.assertEqual(set(self._listed(columns["none"])[1]), {"Quiet Co", "Done Co"})
+		self.assertNotIn("QTN-OLDER", self._listed(columns["quotation"])[1])
+		self.assertNotIn("DN-DONE", self._listed(columns["dispatched"])[1])
+		self.assertNotIn("SI-DONE", self._listed(columns["payment"])[1])
+		for column in board["stages"]:
+			self.assertNotIn("Between", str(column["list"]["filters"]))
+			self.assertNotIn("transaction_date", column["list"]["filters"])
+			self.assertNotIn("posting_date", column["list"]["filters"])
+			self.assertEqual(column["count"], len(self._listed(column)[1]))
+		page = (PACKAGE / "melliflous_branding" / "page" / "distributor_360" / "distributor_360.js").read_text()
+		self.assertIn("column.list", page)
+		self.assertNotIn('transaction_date: ["Between", month]', page)
+		empty = column_list([], "Quotation")
+		self.assertEqual(empty["doctype"], "Quotation")
+		self.assertEqual(empty["filters"]["name"], ["in", ["__none__"]])
+		quiet = build_pipeline(
+			[{"customer": "Only Quiet", "customer_name": "Only Quiet", "orders": []}],
+			today,
+			date(2026, 12, 1),
+			date(2026, 12, 31),
+		)
+		empty_columns = {row["key"]: row for row in quiet["stages"]}
+		self.assertEqual(empty_columns["quotation"]["list"]["doctype"], "Quotation")
+		self.assertEqual(empty_columns["quotation"]["list"]["filters"]["name"], ["in", ["__none__"]])
+		self.assertEqual(empty_columns["sales_order"]["list"]["doctype"], "Sales Order")
+		self.assertEqual(empty_columns["invoiced"]["list"]["doctype"], "Sales Invoice")
+		self.assertEqual(empty_columns["dispatched"]["list"]["doctype"], "Delivery Note")
+		self.assertEqual(empty_columns["payment"]["list"]["doctype"], "Sales Invoice")
+		self.assertEqual(self._listed(empty_columns["none"]), ("Customer", ["Only Quiet"]))
+
+	def _listed(self, column):
+		names = column["list"]["filters"]["name"]
+		self.assertEqual(names[0], "in")
+		return column["list"]["doctype"], [name for name in names[1] if name != "__none__"]
 
 	def test_the_card_the_hooks_and_the_colours_are_wired(self):
 		self.assertEqual(
