@@ -78,6 +78,17 @@ def ageing(rows, today) -> dict:
 	return buckets
 
 
+def credit_limit_for(rows, company) -> float:
+	"""Limit for this company from Customer Credit Limit rows. 0 when none is set."""
+	wanted = clean(company)
+	if not wanted:
+		return 0.0
+	for row in rows or []:
+		if clean(row.get("company")) == wanted:
+			return money(row.get("credit_limit"))
+	return 0.0
+
+
 def credit_position(outstanding, limit) -> dict:
 	outstanding = money(outstanding)
 	limit = money(limit)
@@ -86,8 +97,16 @@ def credit_position(outstanding, limit) -> dict:
 		"outstanding": outstanding,
 		"limit": limit,
 		"crossed": crossed,
-		"status": "Over limit" if crossed else "Within limit" if limit else "No limit",
+		"status": "Over limit" if crossed else "Within limit" if limit else "No limit set",
 	}
+
+
+def safe_block(fn, default):
+	"""One failed section must not take down the rest of the home."""
+	try:
+		return fn()
+	except Exception:
+		return default
 
 
 def month_growth(amounts) -> float | None:

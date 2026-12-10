@@ -12,15 +12,19 @@ from melliflous_branding.access import require_desk_user
 from melliflous_branding.companies import has_floor_role
 from melliflous_branding.distributor_home import (
 	ageing,
+	average_days,
 	beat_coverage,
 	can_settle_claim,
+	credit_limit_for,
 	credit_position,
 	month_growth,
 	rating,
+	safe_block,
 	stock_rotation,
 	target_gap,
-	average_days,
 )
+
+_EMPTY_AGEING = {"0_30": 0.0, "31_60": 0.0, "61_90": 0.0, "90_plus": 0.0, "total": 0.0, "overdue": 0.0}
 
 AREAS = (
 	"overview",
@@ -43,35 +47,38 @@ def distributor_home(customer, company=None) -> dict:
 	"""Summary strip and the twelve areas for one distributor."""
 	customer, company = _guard(customer, company)
 	day = getdate(today())
-	invoices = _invoices(customer, company)
+	invoices = _block(lambda: _invoices(customer, company), [])
 	outstanding_rows = [row for row in invoices if float(row.get("outstanding_amount") or 0) > 0]
-	aged = ageing(
-		[{"outstanding": row.outstanding_amount, "due_date": row.due_date, "posting_date": row.posting_date} for row in outstanding_rows],
-		day,
+	aged = _block(
+		lambda: ageing(
+			[{"outstanding": row.outstanding_amount, "due_date": row.due_date, "posting_date": row.posting_date} for row in outstanding_rows],
+			day,
+		),
+		dict(_EMPTY_AGEING),
 	)
-	limit = _credit_limit(customer, company)
-	credit = credit_position(aged["total"], limit)
-	months = _month_totals(invoices, day)
+	limit = _block(lambda: _credit_limit(customer, company), 0.0)
+	credit = credit_position(aged.get("total"), limit)
+	months = _block(lambda: _month_totals(invoices, day), [])
 	growth = month_growth(months)
-	pay_days = average_days(_payment_days(customer, company))
-	statement = _latest_statement(customer, company)
+	pay_days = _block(lambda: average_days(_payment_days(customer, company)), None)
+	statement = _block(lambda: _latest_statement(customer, company), None)
 	rotation = None
 	if statement:
 		rotation = stock_rotation(statement.get("opening_qty"), statement.get("receipt_qty"), statement.get("closing_qty"))
-	score = _score_settings()
+	score = _block(_score_settings, {})
 	grade = rating(growth, pay_days, rotation, score)
-	target = _target(customer, company, day)
+	target = _block(lambda: _target(customer, company, day), {"name": "", "target_amount": 0, "achieved_amount": 0})
 	gap = target_gap(target.get("target_amount"), target.get("achieved_amount"))
-	orders = _orders(customer, company)
-	deliveries = _named("Delivery Note", {"customer": customer, "company": company, "docstatus": ["!=", 2]}, ["name", "posting_date", "status", "docstatus"])
-	visits = _named("Distributor Visit", {"distributor": customer}, ["name", "visit_date", "sales_person", "next_follow_up", "order_amount"], "visit_date desc")
-	complaints = _named("Distributor Complaint", {"distributor": customer}, ["name", "subject", "status", "complaint_date"], "complaint_date desc")
-	tasks = _named("Field Task", {"distributor": customer}, ["name", "title", "status", "priority", "progress", "due_date", "assigned_to"], "modified desc")
-	follows = _named("Payment Follow-up", {"distributor": customer}, ["name", "promised_date", "amount", "utr", "follow_up_status", "note"], "promised_date desc")
-	claims = _named("Scheme Claim", {"distributor": customer}, ["name", "claim_type", "claim_status", "amount", "scheme", "settlement_ref"], "modified desc")
-	schemes = _schemes(customer)
-	beats = _beats(customer, company, day)
-	profile = _profile(customer)
+	orders = _block(lambda: _orders(customer, company), [])
+	deliveries = _block(lambda: _named("Delivery Note", {"customer": customer, "company": company, "docstatus": ["!=", 2]}, ["name", "posting_date", "status", "docstatus"]), [])
+	visits = _block(lambda: _named("Distributor Visit", {"distributor": customer}, ["name", "visit_date", "sales_person", "next_follow_up", "order_amount"], "visit_date desc"), [])
+	complaints = _block(lambda: _named("Distributor Complaint", {"distributor": customer}, ["name", "subject", "status", "complaint_date"], "complaint_date desc"), [])
+	tasks = _block(lambda: _named("Field Task", {"distributor": customer}, ["name", "title", "status", "priority", "progress", "due_date", "assigned_to"], "modified desc"), [])
+	follows = _block(lambda: _named("Payment Follow-up", {"distributor": customer}, ["name", "promised_date", "amount", "utr", "follow_up_status", "note"], "promised_date desc"), [])
+	claims = _block(lambda: _named("Scheme Claim", {"distributor": customer}, ["name", "claim_type", "claim_status", "amount", "scheme", "settlement_ref"], "modified desc"), [])
+	schemes = _block(lambda: _schemes(customer), [])
+	beats = _block(lambda: _beats(customer, company, day), [])
+	profile = _block(lambda: _profile(customer), {})
 	open_tasks = sum(1 for row in tasks if row.get("status") in ("Open", "In Progress"))
 	open_complaints = sum(1 for row in complaints if (row.get("status") or "Open") not in ("Closed", "Resolved"))
 	open_claims = sum(1 for row in claims if row.get("claim_status") in ("Draft", "Approved"))
@@ -255,15 +262,27 @@ def _payment_days(customer, company):
 
 
 def _credit_limit(customer, company) -> float:
-	if frappe.db.table_exists("Customer Credit Limit"):
-		filters = {"parent": customer}
-		if company:
-			filters["company"] = company
-		row = frappe.db.get_value("Customer Credit Limit", filters, "credit_limit")
-		if row:
-			return float(row)
-	value = frappe.db.get_value("Customer", customer, "credit_limit") if frappe.db.exists("Customer", customer) else 0
-	return float(value or 0)
+	"""ERPNext stores the limit on Customer Credit Limit, per company. No row means no limit."""
+	if not frappe.db.table_exists("Customer Credit Limit"):
+		return 0.0
+	rows = frappe.get_all(
+		"Customer Credit Limit",
+		filters={"parent": customer, "parenttype": "Customer", "company": company},
+		fields=["company", "credit_limit"],
+		limit_page_length=5,
+	)
+	return credit_limit_for(rows, company)
+
+
+def _block(fn, default):
+	def run():
+		try:
+			return fn()
+		except Exception:
+			frappe.logger("melliflous_branding").exception("Distributor home section failed")
+			raise
+
+	return safe_block(run, default)
 
 
 def _target(customer, company, day) -> dict:
