@@ -9,9 +9,11 @@ from melliflous_branding.distributor_home import (
 	beat_coverage,
 	can_settle_claim,
 	claim_status_error,
+	credit_limit_for,
 	credit_position,
 	month_growth,
 	rating,
+	safe_block,
 	stock_rotation,
 	target_gap,
 )
@@ -36,6 +38,24 @@ class DistributorHomeTests(unittest.TestCase):
 		self.assertTrue(buckets["overdue"] > 0)
 		self.assertTrue(credit_position(40, 30)["crossed"])
 		self.assertEqual(credit_position(10, 30)["status"], "Within limit")
+		self.assertEqual(credit_position(10, 0)["status"], "No limit set")
+
+	def test_credit_limit_comes_from_the_company_row_only(self):
+		company = "Melliflous International Multi Trade Pvt Ltd"
+		rows = [{"company": company, "credit_limit": 50000}, {"company": "Foods", "credit_limit": 10}]
+		self.assertEqual(credit_limit_for(rows, company), 50000)
+		self.assertEqual(credit_limit_for(rows, "Melliflous Foods (OPC) Pvt Ltd"), 0)
+		self.assertEqual(credit_limit_for([], company), 0)
+		self.assertEqual(credit_limit_for([{"company": company, "credit_limit": 0}], company), 0)
+
+		def missing_column():
+			raise RuntimeError("Unknown column 'credit_limit'")
+
+		self.assertEqual(safe_block(missing_column, []), [])
+		records = (PACKAGE / "distributor_home_records.py").read_text()
+		self.assertIn("Customer Credit Limit", records)
+		self.assertNotIn('get_value("Customer", customer, "credit_limit")', records)
+		self.assertIn("safe_block", records)
 		self.assertEqual(target_gap(100, 40), {"target": 100, "achieved": 40, "gap": 60, "percent": 40.0})
 
 	def test_scorecard_bands(self):
