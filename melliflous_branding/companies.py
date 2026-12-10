@@ -21,7 +21,10 @@ FLOOR_EMAILS = (
 	"priti@skgourmetspices.com",
 )
 FLOOR_DOCTYPES = (
+	"Customer",
+	"Customer Primary Target",
 	"Distributor Profile",
+	"Distributor KYC",
 	"Distributor Visit",
 	"Distributor Visit Stock",
 	"Distributor Stock Statement",
@@ -34,6 +37,7 @@ FLOOR_DOCTYPES = (
 	"Van Daily Report",
 	"Van Daily Report Item",
 	"Van Beat",
+	"Beat Retailer",
 	"Cash Transfer",
 	"Field Task",
 	"Payment Follow-up",
@@ -68,6 +72,17 @@ def clean(value) -> str:
 def has_floor_role(roles) -> bool:
 	"""The two 360 managers. Their book is not cut by owner, salesman, or company."""
 	return FLOOR_ROLE in {clean(role) for role in roles or []}
+
+
+def skips_company_filter(roles, doctype, sees_all=False) -> bool:
+	"""Administrator, System Manager, AJ, and the 360 managers are not company-filtered.
+
+	Distributor & Van Manager has no Company User Permission, on purpose, so she
+	can switch company. That must not turn the Customer search into an empty list.
+	"""
+	if sees_all:
+		return True
+	return has_floor_role(roles) and clean(doctype) in FLOOR_DOCTYPES
 
 
 def sees_all_companies(user, email, roles) -> bool:

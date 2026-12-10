@@ -1192,15 +1192,86 @@ def _target_audit_fields() -> list:
 
 
 def _visible_profiles(company):
+	"""Distributors for this company, not only profiles whose company field matches.
+
+	A Customer Primary Target or a visit for the company counts, and so does the
+	customer's home company. A profile with no company at all is kept. A profile
+	that belongs to another company, with no target and no visit here, stays off.
+	"""
+	from melliflous_branding.distributors import profiles_for_board
+
 	if not frappe.db.table_exists("Distributor Profile"):
 		return []
-	filters = {"company": company} if company else {}
-	return frappe.get_list(
+	profiles = frappe.get_list(
 		"Distributor Profile",
-		filters=filters,
 		fields=list(PROFILE_FIELDS),
 		limit_page_length=5000,
 	)
+	linked = _company_distributor_customers(company)
+	known = []
+	for row in profiles:
+		name = clean_text(row.get("customer") or row.get("name"))
+		if name:
+			known.append(name)
+	for name in linked:
+		if name not in known:
+			known.append(name)
+	details = _customer_details(known)
+	homes = {name: clean_text((details.get(name) or {}).get("custom_company")) for name in known}
+	labels = {name: clean_text((details.get(name) or {}).get("customer_name")) for name in known}
+	rows = profiles_for_board(profiles, homes, labels, linked, company)
+	return [frappe._dict(row) for row in rows]
+
+
+def _company_distributor_customers(company) -> set:
+	"""Customers with a target or a visit for this company."""
+	company = clean_text(company)
+	if not company:
+		return set()
+	found = set()
+	if frappe.db.table_exists("Customer Primary Target"):
+		for name in (
+			frappe.get_list(
+				"Customer Primary Target",
+				filters={"company": company},
+				pluck="customer",
+				limit_page_length=5000,
+			)
+			or []
+		):
+			if clean_text(name):
+				found.add(clean_text(name))
+	if frappe.db.table_exists("Distributor Visit") and frappe.db.has_column("Distributor Visit", "company"):
+		for name in (
+			frappe.get_list(
+				"Distributor Visit",
+				filters={"company": company},
+				pluck="distributor",
+				limit_page_length=5000,
+			)
+			or []
+		):
+			if clean_text(name):
+				found.add(clean_text(name))
+	return found
+
+
+def _customer_details(customers) -> dict:
+	if not customers or not frappe.db.table_exists("Customer"):
+		return {}
+	fields = ["name", "customer_name"]
+	if frappe.db.has_column("Customer", "custom_company"):
+		fields.append("custom_company")
+	found = {}
+	for chunk in _chunks(customers, 300):
+		for row in frappe.get_list(
+			"Customer",
+			filters={"name": ["in", chunk]},
+			fields=fields,
+			limit_page_length=len(chunk),
+		):
+			found[row.name] = row
+	return found
 
 
 @frappe.whitelist()

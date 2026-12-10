@@ -39,3 +39,4 @@ melliflous_branding.patches.v0_27.ensure_my_desk
 melliflous_branding.patches.v0_27.ensure_dispatch
 melliflous_branding.patches.v0_28.ensure_attendance_notes
 melliflous_branding.patches.v0_29.keep_distributor_home
+melliflous_branding.patches.v0_30.ensure_floor_book
