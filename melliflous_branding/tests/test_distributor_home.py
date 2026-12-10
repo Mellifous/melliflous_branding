@@ -131,6 +131,16 @@ class DistributorHomeTests(unittest.TestCase):
 		self.assertIn("target_history", home)
 		self.assertNotIn('"target_month": month', home)
 
+	def test_cards_and_lists_open_the_record(self):
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		self.assertIn("openForm(card.order_doctype, card.order_no)", page)
+		self.assertIn("openStageList", page)
+		self.assertIn("Accounts Receivable", page)
+		self.assertIn('openList("Customer Primary Target"', page)
+		self.assertIn("is-clickable", page)
+		self.assertIn('__("+ New")', page)
+		self.assertIn("melliflousDistributor360Reload", page)
+
 	def test_the_home_is_on_the_page_and_crm_is_not_required(self):
 		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
 		self.assertLess(page.index("Overview"), page.index("Orders & Dispatch"))
@@ -145,3 +155,52 @@ class DistributorHomeTests(unittest.TestCase):
 		self.assertNotIn('doctype == "CRM Lead"', (PACKAGE / "leads.py").read_text())
 		self.assertIn("v0_29.keep_distributor_home", (PACKAGE / "patches.txt").read_text())
 		self.assertIn("Payment Follow-up", (PACKAGE / "companies.py").read_text())
+
+
+class TargetShowsInMtdTests(unittest.TestCase):
+	def test_a_target_saved_on_any_day_of_the_month_is_the_mtd_figure(self):
+		try:
+			import frappe
+		except Exception:
+			self.skipTest("frappe is not installed")
+		if not getattr(getattr(frappe, "local", None), "site", None):
+			self.skipTest("no site")
+		if not frappe.db.exists("DocType", "Customer Primary Target"):
+			self.skipTest("Customer Primary Target is not installed")
+		from frappe.utils import getdate, today
+
+		from melliflous_branding.distributor_home_records import _target_history
+		from melliflous_branding.distributor_records import _current_month_target
+
+		company = frappe.db.get_value("Company", {}, "name")
+		if not company:
+			self.skipTest("no company")
+		customer = "MTD Click Shop"
+		if not frappe.db.exists("Customer", customer):
+			frappe.get_doc(
+				{"doctype": "Customer", "customer_name": customer, "customer_type": "Company", "customer_group": frappe.db.get_value("Customer Group", {}, "name") or "All Customer Groups", "territory": frappe.db.get_value("Territory", {}, "name") or "All Territories"}
+			).insert(ignore_permissions=True)
+		day = getdate(today())
+		for name in frappe.get_all("Customer Primary Target", filters={"customer": customer, "company": company}, pluck="name"):
+			frappe.delete_doc("Customer Primary Target", name, force=1, ignore_permissions=True)
+		doc = frappe.get_doc(
+			{
+				"doctype": "Customer Primary Target",
+				"customer": customer,
+				"company": company,
+				"period_type": "Monthly",
+				"target_month": day,
+				"target_amount": 200000,
+				"target_source": "Manual",
+			}
+		)
+		doc.insert(ignore_permissions=True)
+		self.assertEqual(str(doc.from_date)[:7], day.isoformat()[:7])
+		overview = _current_month_target(customer, company, day.replace(day=1))
+		history = _target_history(customer, company, [], day)
+		self.assertIsNotNone(overview)
+		self.assertEqual(overview["name"], doc.name)
+		self.assertEqual(float(overview["target_amount"]), 200000.0)
+		match = next(row for row in history if row["name"] == doc.name)
+		self.assertEqual(match["target_amount"], 200000.0)
+		self.assertEqual(match["doctype"], "Customer Primary Target")

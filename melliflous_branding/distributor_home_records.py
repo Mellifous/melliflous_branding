@@ -111,16 +111,16 @@ def distributor_home(customer, company=None) -> dict:
 		"pay_days": pay_days,
 		"rotation": rotation,
 		"orders": [_order_row(row) for row in orders],
-		"deliveries": [_doc_row(row, "posting_date", "status") for row in deliveries],
+		"deliveries": [_doc_row(row, "posting_date", "status", "Delivery Note") for row in deliveries],
 		"targets": history,
-		"ledger": [_doc_row(row, "promised_date", "follow_up_status") for row in follows],
-		"stock": [statement] if statement else [],
-		"schemes": schemes,
-		"claims": [_doc_row(row, "claim_type", "claim_status") for row in claims],
+		"ledger": [_doc_row(row, "promised_date", "follow_up_status", "Payment Follow-up") for row in follows],
+		"stock": [_stock_row(statement)] if statement else [],
+		"schemes": [_scheme_row(row) for row in schemes],
+		"claims": [_doc_row(row, "claim_type", "claim_status", "Scheme Claim") for row in claims],
 		"beats": beats,
-		"visits": [_doc_row(row, "visit_date", "sales_person") for row in visits],
-		"tasks": [_doc_row(row, "due_date", "status") for row in tasks],
-		"complaints": [_doc_row(row, "complaint_date", "status") for row in complaints],
+		"visits": [_doc_row(row, "visit_date", "sales_person", "Distributor Visit") for row in visits],
+		"tasks": [_doc_row(row, "due_date", "status", "Field Task") for row in tasks],
+		"complaints": [_doc_row(row, "complaint_date", "status", "Distributor Complaint") for row in complaints],
 		"documents": profile,
 		"scorecard": {
 			"rating": grade,
@@ -374,7 +374,7 @@ def _beats(customer, company, day):
 		if frappe.db.table_exists("Beat Retailer"):
 			retailers = frappe.get_all("Beat Retailer", filters={"parent": row.name}, pluck="retailer_name")
 		covered = beat_coverage(retailers, counters)
-		out.append({"name": row.name, "title": row.beat_name or row.name, "van": row.van or "", "weekday": row.weekday or "", "status": row.weekday or "Open", **covered})
+		out.append({"name": row.name, "doctype": "Van Beat", "title": row.beat_name or row.name, "van": row.van or "", "weekday": row.weekday or "", "status": row.weekday or "Open", **covered})
 	return out
 
 
@@ -417,14 +417,36 @@ def _order_row(row) -> dict:
 	return {"name": row.name, "date": str(row.transaction_date or ""), "title": row.name, "status": status, "detail": row.grand_total, "doctype": "Sales Order"}
 
 
-def _doc_row(row, date_field, status_field) -> dict:
+def _doc_row(row, date_field, status_field, doctype="") -> dict:
 	return {
 		"name": row.get("name"),
 		"date": str(row.get(date_field) or "")[:10],
 		"title": row.get("title") or row.get("subject") or row.get("scheme_name") or row.get("name"),
 		"status": row.get(status_field) or row.get("status") or "",
 		"detail": row.get("amount") or row.get("order_amount") or row.get("progress") or "",
-		"doctype": row.get("doctype") or "",
+		"doctype": doctype or row.get("doctype") or "",
+	}
+
+
+def _stock_row(row) -> dict:
+	draft = int(row.get("docstatus") or 0) == 0
+	return {
+		"name": row.get("name"),
+		"doctype": "Distributor Stock Statement",
+		"title": row.get("name"),
+		"date": str(row.get("from_date") or "")[:10],
+		"status": "Draft" if draft else "Submitted",
+	}
+
+
+def _scheme_row(row) -> dict:
+	return {
+		"name": row.get("name"),
+		"doctype": "Trade Scheme",
+		"title": row.get("scheme_name") or row.get("name"),
+		"date": str(row.get("from_date") or "")[:10],
+		"status": row.get("scheme_type") or "Open",
+		"detail": row.get("rate") or "",
 	}
 
 
