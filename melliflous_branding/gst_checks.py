@@ -26,6 +26,7 @@ from melliflous_branding.hsn_catalog import (
 	rate_conflict,
 	rates_label,
 )
+from melliflous_branding.invoices import exclusive_rate, is_classic_price_list, is_five_percent
 
 # Rule 138 of the CGST Rules: e-way bill when the consignment value exceeds Rs 50,000,
 # tax included. Bihar S.O. 14 dated 14 January 2019 raises that to Rs 1,00,000 when the
@@ -485,6 +486,189 @@ def _previous_month(posting, today) -> bool:
 	return posting.year == today.year and posting.month == today.month - 1
 
 
+def _same_uom(uom, stock_uom) -> bool:
+	left = " ".join(str(uom or "").split()).lower()
+	right = " ".join(str(stock_uom or "").split()).lower()
+	return bool(left and right and left == right)
+
+
+def rate_per_stock_uom(rate, conversion_factor, uom, stock_uom):
+	"""Selling rate in the stock UOM.
+
+	ERPNext stores `rate` per the row UOM and `valuation_rate` per the stock
+	UOM. `conversion_factor` is how many stock units one row unit contains,
+	so a BOR billed against Kg or PCS is divided by that factor.
+	"""
+	number = _number(rate)
+	if number is None:
+		return None
+	if _same_uom(uom, stock_uom):
+		return number
+	factor = _number(conversion_factor)
+	if factor is None or factor <= 0:
+		return number
+	return number / factor
+
+
+def _near(left, right) -> bool:
+	if left is None or right is None:
+		return False
+	scale = abs(right) if right else abs(left)
+	return abs(left - right) <= max(0.05, scale * 0.01)
+
+
+def _classic_line(price_list, item_code, item_name) -> tuple[bool, bool]:
+	classic_list = is_classic_price_list(price_list)
+	text = f"{item_code or ''} {item_name or ''}".casefold()
+	return classic_list, classic_list or "classic" in text
+
+
+def _classic_net(rate, list_rate, price_list, tax_percent):
+	"""Classic 5% lists store a GST-inclusive price.
+
+	A rate that matches the list figure is converted to the pre-GST amount.
+	A rate that already matches that pre-GST amount is left as it is, so a
+	valid Classic price is not divided twice and is not compared with a
+	Premium costing figure.
+	"""
+	if rate is None or not is_classic_price_list(price_list):
+		return rate, list_rate
+	if not is_five_percent(tax_percent) and tax_percent not in (None, ""):
+		return rate, list_rate
+	if not list_rate or list_rate < 0:
+		return rate, list_rate
+	list_net = exclusive_rate(list_rate, price_list, 5)
+	if list_rate and _near(rate, list_rate):
+		return exclusive_rate(rate, price_list, 5), list_net
+	if list_net and _near(rate, list_net):
+		return rate, list_net
+	if list_rate and list_net and list_net < rate <= list_rate + 0.001:
+		return exclusive_rate(rate, price_list, 5), list_net
+	return rate, list_net
+
+
+def _at_classic_list(net, list_net) -> bool:
+	if net is None or not list_net:
+		return False
+	return abs(net - list_net) <= max(1, abs(list_net) * 0.02)
+
+
+def _per(uom) -> str:
+	text = " ".join(str(uom or "").split())
+	return f" per {text}" if text else ""
+
+
+def _selling_price_issues(line, index, label, item_code, rate, price_list) -> list:
+	"""Below-cost and heavy-discount warnings, in one UOM, for this price list."""
+	price = _number(line.get("price_list_rate"))
+	valuation = _number(line.get("valuation_rate"))
+	uom = line.get("uom")
+	stock_uom = line.get("stock_uom")
+	classic_list, classic = _classic_line(price_list, item_code, line.get("item_name"))
+	net, list_net = _classic_net(rate, price, price_list, line.get("tax_rate"))
+	stock_net = rate_per_stock_uom(net, line.get("conversion_factor"), uom, stock_uom)
+	found = []
+	priced_at_list = classic_list and _at_classic_list(net, list_net)
+	if (
+		not priced_at_list
+		and stock_net is not None
+		and valuation
+		and valuation > 0
+		and stock_net < valuation - max(1, valuation * 0.01)
+	):
+		cost_uom = stock_uom or uom
+		if classic:
+			detail = f"Classic line. The rate is {rate:g}{_per(uom)}"
+			if stock_net is not None and not _same_uom(uom, stock_uom) and abs(stock_net - (net or rate)) > 0.001:
+				detail += f" ({stock_net:g}{_per(stock_uom)})"
+			detail += f" and the costing rate is {valuation:g}{_per(cost_uom)}."
+			if classic_list and price_list:
+				detail += f" Price list: {price_list}."
+			found.append(
+				_issue(
+					"rate_below_valuation",
+					"warning",
+					f"{label}: Classic rate is below costing",
+					detail,
+					"This is a Classic line. Check the Classic price before you save.",
+					item_code=item_code,
+					row=index,
+				)
+			)
+		else:
+			if stock_net is not None and not _same_uom(uom, stock_uom) and abs(stock_net - (net or rate)) > 0.001:
+				plain = (
+					f"The rate is {rate:g}{_per(uom)} ({stock_net:g}{_per(stock_uom)}) "
+					f"and the valuation rate is {valuation:g}{_per(stock_uom)}."
+				)
+			else:
+				plain = f"The rate is {rate:g} and the valuation rate is {valuation:g}."
+			found.append(
+				_issue(
+					"rate_below_valuation",
+					"warning",
+					f"{label}: rate is below valuation",
+					plain,
+					"Check the price before you save. Selling under cost may be a data entry slip.",
+					item_code=item_code,
+					row=index,
+				)
+			)
+	benchmark = list_net if classic_list else price
+	if net is not None and benchmark and benchmark > 0 and net < benchmark * (1 - PRICE_LIST_GAP):
+		if classic:
+			list_name = price_list or "Classic"
+			if classic_list and price and list_net and abs(price - list_net) > 0.001:
+				detail = (
+					f"The rate is {rate:g}{_per(uom)}. {list_name} is {price:g}{_per(uom)}, "
+					f"including 5% GST ({list_net:g} before GST), which is more than "
+					f"{int(PRICE_LIST_GAP * 100)}% higher."
+				)
+			else:
+				detail = (
+					f"The rate is {rate:g}. The {list_name} rate is {benchmark:g}, "
+					f"which is more than {int(PRICE_LIST_GAP * 100)}% higher."
+				)
+			found.append(
+				_issue(
+					"rate_below_price_list",
+					"warning",
+					(
+						f"{label}: Classic rate is well below the Classic price list"
+						if classic_list
+						else f"{label}: Classic rate is well below the price list"
+					),
+					detail,
+					"Confirm the Classic discount. A large gap is often the wrong price list or a missing zero.",
+					item_code=item_code,
+					row=index,
+				)
+			)
+		else:
+			found.append(
+				_issue(
+					"rate_below_price_list",
+					"warning",
+					f"{label}: rate is well below the price list",
+					f"The rate is {rate:g}. The price list rate is {price:g}, which is more than {int(PRICE_LIST_GAP * 100)}% higher.",
+					"Confirm the discount. A large gap is often the wrong price list or a missing zero.",
+					item_code=item_code,
+					row=index,
+				)
+			)
+	return found
+
+
+def warning_signature(issues) -> str:
+	"""Stable id for a warning set. Titles can change without looking like a new warning."""
+	parts = sorted(
+		f"{issue.get('code')}|{issue.get('item_code')}|{issue.get('row')}"
+		for issue in issues or []
+		if issue.get("severity") != "error"
+	)
+	return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+
 def review_document(payload) -> dict:
 	"""One list of issues for a selling or purchase document. Does not save anything."""
 	data = payload or {}
@@ -530,32 +714,16 @@ def review_document(payload) -> dict:
 		elif rate == 0:
 			issues.append(_issue("rate_zero", "warning", f"{label}: rate is zero", "This row adds no value.", "Enter the price list rate, or remove the row if it is not being billed.", item_code=item_code, row=index))
 		else:
-			valuation = _number(line.get("valuation_rate"))
-			price = _number(line.get("price_list_rate"))
-			if rate is not None and valuation and valuation > 0 and rate < valuation - max(1, valuation * 0.01):
-				issues.append(
-					_issue(
-						"rate_below_valuation",
-						"warning",
-						f"{label}: rate is below valuation",
-						f"The rate is {rate:g} and the valuation rate is {valuation:g}.",
-						"Check the price before you save. Selling under cost may be a data entry slip.",
-						item_code=item_code,
-						row=index,
-					)
+			issues.extend(
+				_selling_price_issues(
+					line,
+					index,
+					label,
+					item_code,
+					rate,
+					data.get("price_list") or data.get("selling_price_list") or "",
 				)
-			if rate is not None and price and price > 0 and rate < price * (1 - PRICE_LIST_GAP):
-				issues.append(
-					_issue(
-						"rate_below_price_list",
-						"warning",
-						f"{label}: rate is well below the price list",
-						f"The rate is {rate:g}. The price list rate is {price:g}, which is more than {int(PRICE_LIST_GAP * 100)}% higher.",
-						"Confirm the discount. A large gap is often the wrong price list or a missing zero.",
-						item_code=item_code,
-						row=index,
-					)
-				)
+			)
 		uom = " ".join(str(line.get("uom") or "").split()).lower()
 		stock_uom = " ".join(str(line.get("stock_uom") or "").split()).lower()
 		factor = _number(line.get("conversion_factor"))

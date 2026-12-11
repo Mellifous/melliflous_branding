@@ -14,6 +14,7 @@ from melliflous_branding.invoice_number import (
 	invoice_number_field_visibility,
 	plan_invoice,
 	series_prefix,
+	snapshot_rows,
 	validate_series_settings,
 )
 
@@ -221,6 +222,10 @@ class TestInvoiceNumber(unittest.TestCase):
 		script = (PACKAGE / "public" / "js" / "invoice_number.js").read_text()
 		self.assertIn("suggest_invoice_no", script)
 		self.assertIn("check_invoice_no", script)
+		self.assertIn("queueInvoiceCheck", script)
+		self.assertIn("_invoice_no_announced", script)
+		self.assertIn("melliflous_invoice_cache", records)
+		self.assertIn("snapshot_rows", records)
 		self.assertIn("posting_date", script)
 		self.assertIn("melliflous-invoice-no", script)
 		settings = json.loads(
@@ -235,6 +240,25 @@ class TestInvoiceNumber(unittest.TestCase):
 		)
 		self.assertEqual({row["fieldname"] for row in series["fields"]}, {"company", "prefix", "starting_number"})
 		self.assertIn("151", series["fields"][2]["description"])
+
+	def test_a_second_plan_reuses_the_series_scan(self):
+		calls = {"n": 0}
+
+		def load():
+			calls["n"] += 1
+			return [row("MIMT/0001", "2026-11-01", 1)]
+
+		cache = {}
+		key = ("series", "Melliflous", PREFIX)
+		first = snapshot_rows(cache, key, load)
+		second = snapshot_rows(cache, key, load)
+		self.assertEqual(first, second)
+		self.assertEqual(first[0]["name"], "MIMT/0001")
+		self.assertEqual(calls["n"], 1)
+		self.assertEqual(snapshot_rows(cache, ("deleted", "Melliflous", PREFIX), load)[0]["name"], "MIMT/0001")
+		self.assertEqual(calls["n"], 2)
+		self.assertEqual(snapshot_rows(None, key, load)[0]["name"], "MIMT/0001")
+		self.assertEqual(calls["n"], 3)
 
 	def test_invoice_no_stays_visible_when_no_prefix_is_configured(self):
 		shown = invoice_number_field_visibility()

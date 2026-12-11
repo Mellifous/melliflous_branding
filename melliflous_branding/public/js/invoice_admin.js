@@ -34,6 +34,20 @@ function melliflousInvoiceAdmin(frm) {
 	}
 }
 
+let deleteAllowed = null;
+function loadDeleteAllowed() {
+	// One call for the desk session. Form refresh used to ask again on every open.
+	if (deleteAllowed) return deleteAllowed;
+	deleteAllowed = frappe
+		.call({ method: "melliflous_branding.invoice_admin_records.may_delete_sales_invoice" })
+		.then((response) => !!(response && response.message && cint(response.message.allowed)))
+		.catch(() => {
+			deleteAllowed = null;
+			return false;
+		});
+	return deleteAllowed;
+}
+
 function showDeleteInvoiceButton(frm) {
 	// A saved draft or a cancelled invoice. The server, not boot, decides who sees it.
 	if (!frm.doc || frm.is_new()) return;
@@ -41,16 +55,15 @@ function showDeleteInvoiceButton(frm) {
 	if (status !== 0 && status !== 2) return;
 	const ticket = (frm._delete_invoice_ticket || 0) + 1;
 	frm._delete_invoice_ticket = ticket;
-	frappe
-		.call({ method: "melliflous_branding.invoice_admin_records.may_delete_sales_invoice" })
-		.then((response) => {
-			if (ticket !== frm._delete_invoice_ticket) return;
-			if (!frm.doc || cint(frm.doc.docstatus) !== status) return;
-			const allowed = response && response.message && cint(response.message.allowed);
-			if (!allowed) return;
-			const button = frm.add_custom_button(__("Delete Invoice"), () => deleteSalesInvoiceWithReason(frm));
-			if (button) button.addClass("btn-danger");
-		});
+	loadDeleteAllowed().then((allowed) => {
+		if (ticket !== frm._delete_invoice_ticket) return;
+		if (!frm.doc || cint(frm.doc.docstatus) !== status) return;
+		if (!allowed) return;
+		if (frm._delete_invoice_button) return;
+		const button = frm.add_custom_button(__("Delete Invoice"), () => deleteSalesInvoiceWithReason(frm));
+		frm._delete_invoice_button = true;
+		if (button) button.addClass("btn-danger");
+	});
 }
 
 function deleteSalesInvoiceWithReason(frm) {
@@ -243,18 +256,17 @@ function melliflousPaymentDelete(frm) {
 	if (!frm.doc || frm.is_new() || cint(frm.doc.docstatus) !== 2) return;
 	const ticket = (frm._delete_payment_ticket || 0) + 1;
 	frm._delete_payment_ticket = ticket;
-	frappe
-		.call({ method: "melliflous_branding.invoice_admin_records.may_delete_sales_invoice" })
-		.then((response) => {
-			if (ticket !== frm._delete_payment_ticket) return;
-			if (!frm.doc || cint(frm.doc.docstatus) !== 2) return;
-			const allowed = response && response.message && cint(response.message.allowed);
-			if (!allowed) return;
-			const button = frm.add_custom_button(__("Delete Payment"), () => {
-				askPaymentDeletionReason(frm.doc.name, () => frappe.set_route("List", "Payment Entry"));
-			});
-			if (button) button.addClass("btn-danger");
+	loadDeleteAllowed().then((allowed) => {
+		if (ticket !== frm._delete_payment_ticket) return;
+		if (!frm.doc || cint(frm.doc.docstatus) !== 2) return;
+		if (!allowed) return;
+		if (frm._delete_payment_button) return;
+		const button = frm.add_custom_button(__("Delete Payment"), () => {
+			askPaymentDeletionReason(frm.doc.name, () => frappe.set_route("List", "Payment Entry"));
 		});
+		frm._delete_payment_button = true;
+		if (button) button.addClass("btn-danger");
+	});
 }
 
 function askPaymentDeletionReason(name, done) {

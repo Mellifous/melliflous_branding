@@ -35,6 +35,7 @@ from melliflous_branding.invoice_number import (
 	invoice_number_field_visibility,
 	plan_invoice,
 	series_prefix,
+	snapshot_rows,
 	split_serial,
 )
 
@@ -270,7 +271,8 @@ def _plan(doc, chosen, current_name):
 		doc.get("is_return"),
 	)
 	_lock(company, prefix)
-	rows = _series_rows(company, prefix)
+	cache = _invoice_cache(doc)
+	rows = _series_rows(company, prefix, cache)
 	starting, digits = _start_and_digits(company, doc.get("naming_series"), when, doc.get("is_return"), prefix)
 	plan = plan_invoice(
 		prefix,
@@ -280,7 +282,7 @@ def _plan(doc, chosen, current_name):
 		digits=digits,
 		current_name=current_name,
 		chosen=chosen,
-		deleted=_deleted_numbers(company, prefix),
+		deleted=_deleted_numbers(company, prefix, cache),
 	)
 	return _apply_global_name(chosen, current_name, plan)
 
@@ -350,12 +352,37 @@ def _naming_options() -> list[str]:
 	return [clean(line) for line in str(options or "").split("\n") if clean(line)]
 
 
-def _deleted_numbers(company, prefix) -> list:
+def _invoice_cache(doc):
+	"""Per-document store so autoname and validate share one series scan."""
+	flags = getattr(doc, "flags", None)
+	if flags is None or not hasattr(flags, "get"):
+		return None
+	store = flags.get("melliflous_invoice_cache")
+	if isinstance(store, dict):
+		return store
+	store = {}
+	try:
+		flags["melliflous_invoice_cache"] = store
+	except Exception:
+		return None
+	return store
+
+
+def _deleted_numbers(company, prefix, cache=None) -> list:
 	"""Invoice names on the deletion log for this company and prefix.
 
 	A number that is saved again is no longer free, because the live invoice
 	row blocks that serial. The log row stays.
 	"""
+	key = ("deleted", company or "", prefix or "")
+
+	def load():
+		return _load_deleted_numbers(company, prefix)
+
+	return snapshot_rows(cache, key, load)
+
+
+def _load_deleted_numbers(company, prefix) -> list:
 	if not company or not frappe.db.table_exists("Invoice Deletion Log"):
 		return []
 	rows = frappe.get_all(
@@ -379,8 +406,17 @@ def _deleted_numbers(company, prefix) -> list:
 	return names
 
 
-def _series_rows(company, prefix) -> list:
+def _series_rows(company, prefix, cache=None) -> list:
 	"""Every Sales Invoice in this company and prefix: draft, submitted, and cancelled."""
+	key = ("series", company or "", prefix or "")
+
+	def load():
+		return _load_series_rows(company, prefix)
+
+	return snapshot_rows(cache, key, load)
+
+
+def _load_series_rows(company, prefix) -> list:
 	if not company or not frappe.db.table_exists("Sales Invoice"):
 		return []
 	if prefix:

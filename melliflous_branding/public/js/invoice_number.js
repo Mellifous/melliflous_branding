@@ -37,7 +37,7 @@ function onInvoiceContextChanged(frm) {
 		suggestInvoiceNumber(frm);
 		return;
 	}
-	if ((frm.doc.custom_invoice_no || "").trim()) checkInvoiceNumber(frm);
+	if ((frm.doc.custom_invoice_no || "").trim()) queueInvoiceCheck(frm);
 }
 
 function onInvoiceNumberChanged(frm) {
@@ -50,10 +50,20 @@ function onInvoiceNumberChanged(frm) {
 		return;
 	}
 	frm._invoice_no_edited = true;
-	checkInvoiceNumber(frm);
+	queueInvoiceCheck(frm);
+}
+
+function queueInvoiceCheck(frm) {
+	window.clearTimeout(frm._invoice_check_timer);
+	frm._invoice_check_timer = window.setTimeout(() => checkInvoiceNumber(frm), 350);
 }
 
 function suggestInvoiceNumber(frm) {
+	window.clearTimeout(frm._suggest_timer);
+	frm._suggest_timer = window.setTimeout(() => suggestInvoiceNumberNow(frm), 200);
+}
+
+function suggestInvoiceNumberNow(frm) {
 	if (!frm.doc.company) return;
 	frm._suggest_ticket = (frm._suggest_ticket || 0) + 1;
 	const ticket = frm._suggest_ticket;
@@ -106,8 +116,10 @@ function checkInvoiceNumber(frm) {
 			const message = (response && response.message) || {};
 			frm._invoice_no_check = message;
 			if (message.ok === false && message.message) {
-				frappe.msgprint({ title: __("Invoice number"), message: message.message, indicator: "red" });
+				announceInvoiceNumber(frm, message.message);
+				return;
 			}
+			frm._invoice_no_announced = null;
 		});
 }
 
@@ -156,12 +168,18 @@ function styleInvoiceNumber(frm) {
 	field.$input.attr("enterkeyhint", "done");
 }
 
+function announceInvoiceNumber(frm, message) {
+	if (!message || frm._invoice_no_announced === message) return;
+	frm._invoice_no_announced = message;
+	frappe.msgprint({ title: __("Invoice number"), message: message, indicator: "red" });
+}
+
 function blockBadInvoiceNumber(frm) {
 	const check = frm._invoice_no_check;
 	const value = (frm.doc.custom_invoice_no || "").trim();
 	if (!check || check.ok !== false || check.invoice_no !== value || !check.message) return;
-	frappe.msgprint({ title: __("Invoice number"), message: check.message, indicator: "red" });
 	frappe.validated = false;
+	announceInvoiceNumber(frm, check.message);
 }
 
 frappe.ui.form.on("Sales Invoice", {

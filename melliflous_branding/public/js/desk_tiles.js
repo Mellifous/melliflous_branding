@@ -98,11 +98,33 @@
 		timer = window.setTimeout(placeTiles, 50);
 	}
 
-	if (window.MutationObserver && document.body) {
-		new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+	let tilesObserver = null;
+	function watchTiles() {
+		if (tilesObserver) {
+			tilesObserver.disconnect();
+			tilesObserver = null;
+		}
+		if (!onQuickActions()) return;
+		const host = document.getElementById("page-Workspaces");
+		if (!host || !window.MutationObserver) {
+			schedule();
+			return;
+		}
+		tilesObserver = new MutationObserver(schedule);
+		tilesObserver.observe(host, { childList: true, subtree: true });
+		schedule();
 	}
+
+	function onRoute() {
+		watchTiles();
+	}
+
 	if (window.jQuery) {
-		window.jQuery(document).on("page-change", schedule);
+		window.jQuery(document).on("page-change", onRoute);
 	}
-	schedule();
+	if (window.frappe && frappe.router && frappe.router.on) {
+		frappe.router.on("change", onRoute);
+	}
+	onRoute();
+	window.setTimeout(onRoute, 300);
 })();

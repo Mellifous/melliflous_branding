@@ -2,7 +2,7 @@
 // Styles are injected here because app_include_css has stayed cached after deploys.
 // THEME_CSS is the same text as public/css/desk_theme.css.
 (function () {
-	const THEME_VERSION = "20261205a";
+	const THEME_VERSION = "20261211a";
 	const THEME_STYLE_ID = "melliflous-desk-theme";
 	const THEME_CSS = "/* Melliflous desk theme. Injected again from desk_theme.js because a cached\n   app_include_css file has shipped stale rules. Scoped to the desk. */\n\n:root {\n\t--melliflous-red: #c8102e;\n\t--melliflous-maroon: #7a0019;\n\t--melliflous-red-hover: #9b0c24;\n\t--melliflous-gold: #e4c56a;\n\t--melliflous-gold-deep: #a6842c;\n\t--melliflous-cream: #fbf6ee;\n\t--melliflous-cream-card: #fffaf3;\n\t--melliflous-ink: #1c1917;\n\t--melliflous-card: #fffaf3;\n\t--melliflous-line: #ead9c8;\n\t--melliflous-shadow: 0 1px 2px rgba(28, 25, 23, 0.05), 0 12px 28px rgba(122, 0, 25, 0.08);\n\t--melliflous-selling: #1f9d55;\n\t--melliflous-buying: #2f6fdb;\n\t--melliflous-stock: #0e8f8a;\n\t--melliflous-accounts: #7a45c4;\n\t--melliflous-hr: #e07a1f;\n\t--melliflous-crm: #d4538c;\n\t--melliflous-manufacturing: #d4a017;\n}\n\n[data-theme=\"dark\"] {\n\t--melliflous-ink: #f6efe9;\n\t--melliflous-card: #241418;\n\t--melliflous-cream: #140d0f;\n\t--melliflous-cream-card: #2a171c;\n\t--melliflous-line: #5c3038;\n\t--melliflous-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 28px rgba(0, 0, 0, 0.35);\n}\n\n/* Status pills. v16 draws .es-badge; older rows still use .indicator-pill.\n   Text sits on a light tint so it stays readable in both themes. */\nbody .es-badge[data-theme=\"gray\"],\nbody .es-badge[data-theme=\"grey\"],\nbody .indicator-pill.gray,\nbody .indicator-pill.grey,\nbody .indicator-pill.darkgrey,\nbody .indicator.gray,\nbody .indicator.grey {\n\t--c-fill: #e7e5e4;\n\t--c-fg: #44403c;\n\t--c-line: #d6d3d1;\n\tbackground: #e7e5e4;\n\tcolor: #44403c;\n}\n\nbody .es-badge[data-theme=\"blue\"],\nbody .es-badge[data-theme=\"light-blue\"],\nbody .indicator-pill.blue,\nbody .indicator-pill.light-blue,\nbody .indicator.blue {\n\t--c-fill: #dbeafe;\n\t--c-fg: #1e3a8a;\n\t--c-line: #bfdbfe;\n\tbackground: #dbeafe;\n\tcolor: #1e3a8a;\n}\n\nbody .es-badge[data-theme=\"amber\"],\nbody .es-badge[data-theme=\"orange\"],\nbody .es-badge[data-theme=\"yellow\"],\nbody .indicator-pill.orange,\nbody .indicator-pill.yellow,\nbody .indicator-pill.amber,\nbody .indicator.orange,\nbody .indicator.yellow {\n\t--c-fill: #fef3c7;\n\t--c-fg: #92400e;\n\t--c-line: #fde68a;\n\tbackground: #fef3c7;\n\tcolor: #92400e;\n}\n\nbody .es-badge[data-theme=\"red\"],\nbody .indicator-pill.red,\nbody .indicator.red {\n\t--c-fill: #fee2e2;\n\t--c-fg: #991b1b;\n\t--c-line: #fecaca;\n\tbackground: #fee2e2;\n\tcolor: #991b1b;\n}\n\nbody .es-badge[data-theme=\"green\"],\nbody .indicator-pill.green,\nbody .indicator.green {\n\t--c-fill: #dcfce7;\n\t--c-fg: #14532d;\n\t--c-line: #bbf7d0;\n\tbackground: #dcfce7;\n\tcolor: #14532d;\n}\n\nbody .es-badge[data-theme=\"purple\"],\nbody .es-badge[data-theme=\"violet\"],\nbody .indicator-pill.purple,\nbody .indicator-pill.violet,\nbody .indicator.purple {\n\t--c-fill: #ede9fe;\n\t--c-fg: #5b21b6;\n\t--c-line: #ddd6fe;\n\tbackground: #ede9fe;\n\tcolor: #5b21b6;\n}\n\n[data-theme=\"dark\"] body .es-badge[data-theme=\"gray\"],\n[data-theme=\"dark\"] body .es-badge[data-theme=\"grey\"],\n[data-theme=\"dark\"] body .indicator-pill.gray,\n[data-theme=\"dark\"] body .indicator-pill.grey,\n[data-theme=\"dark\"] body .indicator-pill.darkgrey {\n\t--c-fill: #44403c;\n\t--c-fg: #f5f5f4;\n\tbackground: #44403c;\n\tcolor: #f5f5f4;\n}\n\n[data-theme=\"dark\"] body .es-badge[data-theme=\"blue\"],\n[data-theme=\"dark\"] body .indicator-pill.blue {\n\t--c-fill: #1e3a8a;\n\t--c-fg: #dbeafe;\n\tbackground: #1e3a8a;\n\tcolor: #dbeafe;\n}\n\n[data-theme=\"dark\"] body .es-badge[data-theme=\"amber\"],\n[data-theme=\"dark\"] body .es-badge[data-theme=\"orange\"],\n[data-theme=\"dark\"] body .indicator-pill.orange,\n[data-theme=\"dark\"] body .indicator-pill.yellow {\n\t--c-fill: #78350f;\n\t--c-fg: #fde68a;\n\tbackground: #78350f;\n\tcolor: #fde68a;\n}\n\n[data-theme=\"dark\"] body .es-badge[data-theme=\"red\"],\n[data-theme=\"dark\"] body .indicator-pill.red {\n\t--c-fill: #7f1d1d;\n\t--c-fg: #fecaca;\n\tbackground: #7f1d1d;\n\tcolor: #fecaca;\n}\n\n[data-theme=\"dark\"] body .es-badge[data-theme=\"green\"],\n[data-theme=\"dark\"] body .indicator-pill.green {\n\t--c-fill: #14532d;\n\t--c-fg: #bbf7d0;\n\tbackground: #14532d;\n\tcolor: #bbf7d0;\n}\n\n[data-theme=\"dark\"] body .es-badge[data-theme=\"purple\"],\n[data-theme=\"dark\"] body .es-badge[data-theme=\"violet\"],\n[data-theme=\"dark\"] body .indicator-pill.purple {\n\t--c-fill: #4c1d95;\n\t--c-fg: #ddd6fe;\n\tbackground: #4c1d95;\n\tcolor: #ddd6fe;\n}\n\n/* Primary actions in the brand red. White on these reds clears WCAG AA. */\nbody .btn-primary,\nbody .btn-primary:focus,\nbody .btn-primary-dark {\n\tbackground-color: var(--melliflous-red);\n\tborder-color: var(--melliflous-red-hover);\n\tcolor: #fff;\n\tborder-radius: 10px;\n}\n\nbody .btn-primary:hover,\nbody .btn-primary-dark:hover {\n\tbackground-color: var(--melliflous-maroon);\n\tborder-color: var(--melliflous-maroon);\n\tcolor: #fff;\n}\n\nbody .btn-primary,\nbody .shortcut-widget-box,\nbody .number-widget-box,\nbody .melliflous-shortcut {\n\ttransition: box-shadow 160ms ease, background-color 160ms ease;\n}\n\nbody .melliflous-shortcut {\n\ttransition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease;\n}\n\nbody .melliflous-shortcut:hover {\n\ttransform: translateY(-1px);\n}\n\nbody .widget,\nbody .shortcut-widget-box,\nbody .number-widget-box,\nbody .widget.shortcut,\nbody .widget.number {\n\tborder-radius: 14px;\n\tbox-shadow: var(--melliflous-shadow);\n}\n\nbody .layout-main-section,\nbody .form-layout,\nbody .frappe-card {\n\tborder-radius: 16px;\n}\n\n/* Company and division sit in a quiet light bar. No red band. */\nbody .navbar,\nbody .desktop-navbar,\nbody.desktop-page .navbar-container {\n\tposition: relative;\n\tbackground: #f8f8f8;\n\tcolor: #1c1917;\n\tborder-bottom: 1px solid #e7e5e4;\n\tbox-shadow: none;\n}\n\nbody .navbar .nav-link,\nbody .navbar .navbar-brand,\nbody .navbar .btn-reset,\nbody.desktop-page .desktop-navbar a,\nbody.desktop-page .desktop-navbar .melliflous-simple-toggle {\n\tcolor: #1c1917;\n}\n\n[data-theme=\"dark\"] body .navbar,\n[data-theme=\"dark\"] body .desktop-navbar,\n[data-theme=\"dark\"] body.desktop-page .navbar-container {\n\tbackground: #1c1917;\n\tcolor: #f5f5f4;\n\tborder-bottom-color: #44403c;\n}\n\n[data-theme=\"dark\"] body .navbar .nav-link,\n[data-theme=\"dark\"] body .navbar .navbar-brand,\n[data-theme=\"dark\"] body .navbar .btn-reset,\n[data-theme=\"dark\"] body.desktop-page .desktop-navbar a,\n[data-theme=\"dark\"] body.desktop-page .desktop-navbar .melliflous-simple-toggle {\n\tcolor: #f5f5f4;\n}\n\nbody .body-sidebar,\nbody .standard-sidebar,\nbody .layout-side-section {\n\tbackground: #fff7f0;\n}\n\n[data-theme=\"dark\"] body .body-sidebar,\n[data-theme=\"dark\"] body .standard-sidebar,\n[data-theme=\"dark\"] body .layout-side-section {\n\tbackground: #2a1216;\n}\n\nbody .standard-sidebar-item.selected,\nbody .standard-sidebar-item.active,\nbody .sidebar-item.selected,\nbody .sidebar-item.active,\nbody .desk-sidebar-item.selected {\n\tbackground: rgba(200, 16, 46, 0.12);\n\tcolor: var(--melliflous-maroon);\n\tbox-shadow: inset 3px 0 0 var(--melliflous-red);\n\tborder-radius: 8px;\n}\n\n[data-theme=\"dark\"] body .standard-sidebar-item.selected,\n[data-theme=\"dark\"] body .standard-sidebar-item.active,\n[data-theme=\"dark\"] body .sidebar-item.selected {\n\tbackground: rgba(200, 16, 46, 0.28);\n\tcolor: #fecdd3;\n}\n\n/* Readable type on the lists and forms people use all day. */\nbody .frappe-list .list-row,\nbody .frappe-list .list-row-head,\nbody .list-row-col,\nbody .form-layout .control-label,\nbody .form-layout .form-control,\nbody .form-layout .like-disabled-input {\n\tfont-size: 15px;\n}\n\nbody .form-layout .form-control,\nbody .form-layout .like-disabled-input {\n\tborder-radius: 8px;\n}\n\nbody .no-result,\nbody .empty-state,\nbody .list-empty-state,\nbody .msg-box.no-result {\n\tborder: 1px dashed var(--melliflous-line);\n\tborder-radius: 16px;\n\tbackground: #fff7f6;\n\tcolor: var(--melliflous-ink);\n\tpadding: 28px 18px;\n}\n\n[data-theme=\"dark\"] body .no-result,\n[data-theme=\"dark\"] body .empty-state,\n[data-theme=\"dark\"] body .msg-box.no-result {\n\tbackground: #2a1216;\n\tcolor: #f5f5f4;\n}\n\n.melliflous-empty-note {\n\tmargin: 8px 0 0;\n\tcolor: #57534e;\n}\n\n[data-theme=\"dark\"] .melliflous-empty-note {\n\tcolor: #d6d3d1;\n}\n\n.melliflous-greeting {\n\tbox-sizing: border-box;\n\twidth: 100%;\n\tmax-width: 100%;\n\tmargin: 0 0 12px;\n\tpadding: 16px 18px;\n\tborder-radius: 18px;\n\tbackground:\n\t\tradial-gradient(120% 80% at 100% 0%, rgba(228, 197, 106, 0.35), transparent 46%),\n\t\tlinear-gradient(120deg, var(--melliflous-red) 0%, var(--melliflous-maroon) 100%);\n\tcolor: #fff;\n\tbox-shadow: var(--melliflous-shadow);\n}\n\n.melliflous-greeting-hello {\n\tmargin: 0;\n\tfont-size: 1.35rem;\n\tfont-weight: 700;\n\tline-height: 1.25;\n}\n\n.melliflous-greeting-date {\n\tmargin: 4px 0 0;\n\tfont-size: 0.95rem;\n\topacity: 0.92;\n}\n\n.melliflous-shortcuts {\n\tdisplay: grid;\n\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\tgap: 10px;\n\twidth: 100%;\n\tmax-width: 100%;\n\tmargin: 0 0 14px;\n\tbox-sizing: border-box;\n\tmin-width: 0;\n}\n\n.melliflous-shortcut {\n\tdisplay: flex;\n\tflex-direction: column;\n\talign-items: flex-start;\n\tjustify-content: space-between;\n\tgap: 10px;\n\tmin-width: 0;\n\tmin-height: 96px;\n\tpadding: 12px;\n\tborder: 0;\n\tborder-radius: 18px;\n\tbackground: linear-gradient(145deg, #e11d3a, #7a0019);\n\tcolor: #fff;\n\tfont-size: 0.95rem;\n\tfont-weight: 800;\n\tline-height: 1.2;\n\ttext-align: left;\n\ttext-decoration: none;\n\tbox-shadow: 0 10px 22px rgba(92, 0, 18, 0.16);\n\tcursor: pointer;\n\ttouch-action: manipulation;\n\tbox-sizing: border-box;\n}\n\n.melliflous-shortcut-icon {\n\tdisplay: flex;\n\talign-items: center;\n\tjustify-content: center;\n\twidth: 36px;\n\theight: 36px;\n\tborder-radius: 12px;\n\tbackground: rgba(255, 255, 255, 0.2);\n}\n\n.melliflous-shortcut-label {\n\tdisplay: block;\n\tmax-width: 100%;\n\toverflow-wrap: anywhere;\n}\n\n.melliflous-shortcut.tone-brand { background: linear-gradient(145deg, #e11d3a, #7a0019); }\n.melliflous-shortcut.tone-blue { background: linear-gradient(145deg, #3b82f6, #1e3a8a); }\n.melliflous-shortcut.tone-green { background: linear-gradient(145deg, #22c55e, #14532d); }\n.melliflous-shortcut.tone-teal { background: linear-gradient(145deg, #2dd4bf, #0f766e); }\n.melliflous-shortcut.tone-amber {\n\tbackground: linear-gradient(145deg, #f8e7b0, #d4a017);\n\tcolor: #1c1917;\n}\n.melliflous-shortcut.tone-maroon { background: linear-gradient(145deg, #be123c, #4c0519); }\n.melliflous-shortcut.tone-van { background: linear-gradient(145deg, #334155, #0f172a); }\n.melliflous-shortcut.tone-attendance { background: linear-gradient(145deg, #0f766e, #134e4a); }\n.melliflous-shortcut.tone-desk { background: linear-gradient(145deg, #1d4ed8, #1e1b4b); }\n.melliflous-shortcut-badge {\n\tdisplay: inline-block;\n\tmin-height: 22px;\n\tpadding: 2px 8px;\n\tborder-radius: 999px;\n\tbackground: rgba(255, 255, 255, 0.22);\n\tfont-size: 12px;\n\tfont-weight: 700;\n}\n.melliflous-invoicing-hidden { display: none !important; }\n\n.melliflous-shortcut.tone-amber .melliflous-shortcut-icon {\n\tbackground: rgba(28, 25, 23, 0.1);\n}\n\n.melliflous-shortcut:hover {\n\ttext-decoration: none;\n\tcolor: inherit;\n}\n\n@media (min-width: 768px) {\n\t.melliflous-shortcuts {\n\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t}\n}\n\n@media (min-width: 1100px) {\n\t.melliflous-shortcuts {\n\t\tgrid-template-columns: repeat(7, minmax(0, 1fr));\n\t}\n}\n\n.melliflous-simple-toggle {\n\tmargin-left: 8px;\n\tborder-radius: 999px;\n\tborder: 1px solid var(--melliflous-red);\n\tbackground: transparent;\n\tcolor: var(--melliflous-maroon);\n\tfont-weight: 700;\n\tmin-height: 32px;\n\tpadding: 0 12px;\n}\n\n[data-theme=\"dark\"] .melliflous-simple-toggle {\n\tcolor: #fecdd3;\n}\n\n.melliflous-simple-hidden {\n\tdisplay: none !important;\n}\n\nbody[data-melliflous-module=\"selling\"] .shortcut-widget-box,\nbody[data-melliflous-module=\"selling\"] .number-widget-box,\nbody[data-melliflous-module=\"selling\"] .widget.shortcut,\nbody[data-melliflous-module=\"selling\"] .widget.number {\n\tborder-left: 4px solid var(--melliflous-selling);\n}\n\nbody[data-melliflous-module=\"buying\"] .shortcut-widget-box,\nbody[data-melliflous-module=\"buying\"] .number-widget-box,\nbody[data-melliflous-module=\"buying\"] .widget.shortcut,\nbody[data-melliflous-module=\"buying\"] .widget.number {\n\tborder-left: 4px solid var(--melliflous-buying);\n}\n\nbody[data-melliflous-module=\"stock\"] .shortcut-widget-box,\nbody[data-melliflous-module=\"stock\"] .number-widget-box,\nbody[data-melliflous-module=\"stock\"] .widget.shortcut,\nbody[data-melliflous-module=\"stock\"] .widget.number {\n\tborder-left: 4px solid var(--melliflous-stock);\n}\n\nbody[data-melliflous-module=\"accounting\"] .shortcut-widget-box,\nbody[data-melliflous-module=\"accounting\"] .number-widget-box,\nbody[data-melliflous-module=\"accounting\"] .widget.shortcut,\nbody[data-melliflous-module=\"accounting\"] .widget.number,\nbody[data-melliflous-module=\"accounts\"] .shortcut-widget-box,\nbody[data-melliflous-module=\"accounts\"] .number-widget-box,\nbody[data-melliflous-module=\"accounts\"] .widget.shortcut,\nbody[data-melliflous-module=\"accounts\"] .widget.number {\n\tborder-left: 4px solid var(--melliflous-accounts);\n}\n\nbody[data-melliflous-module=\"hr\"] .shortcut-widget-box,\nbody[data-melliflous-module=\"hr\"] .number-widget-box,\nbody[data-melliflous-module=\"hr\"] .widget.shortcut,\nbody[data-melliflous-module=\"hr\"] .widget.number {\n\tborder-left: 4px solid var(--melliflous-hr);\n}\n\nbody[data-melliflous-module=\"crm\"] .shortcut-widget-box,\nbody[data-melliflous-module=\"crm\"] .number-widget-box,\nbody[data-melliflous-module=\"crm\"] .widget.shortcut,\nbody[data-melliflous-module=\"crm\"] .widget.number {\n\tborder-left: 4px solid var(--melliflous-crm);\n}\n\nbody[data-melliflous-module=\"manufacturing\"] .shortcut-widget-box,\nbody[data-melliflous-module=\"manufacturing\"] .number-widget-box,\nbody[data-melliflous-module=\"manufacturing\"] .widget.shortcut,\nbody[data-melliflous-module=\"manufacturing\"] .widget.number {\n\tborder-left: 4px solid var(--melliflous-manufacturing);\n}\n\n.melliflous-quick.melliflous-invoice .row-card {\n\tmargin-top: 12px;\n\tpadding: 12px;\n\tborder: 1px solid var(--melliflous-line);\n\tborder-radius: 14px;\n\tbackground: var(--melliflous-card);\n}\n\n.melliflous-invoice .totals {\n\tdisplay: grid;\n\tgrid-template-columns: repeat(4, 1fr);\n\tgap: 8px;\n\tmargin-top: 16px;\n}\n\n.melliflous-invoice .total {\n\tpadding: 12px;\n\tborder-radius: 12px;\n\tbackground: #fff7f6;\n\tborder-top: 4px solid var(--melliflous-red);\n}\n\n.melliflous-invoice .total .label {\n\tfont-size: 0.85rem;\n\tcolor: #57534e;\n}\n\n.melliflous-invoice .total .value {\n\tmargin-top: 4px;\n\tfont-size: 1.15rem;\n\tfont-weight: 800;\n}\n\n.melliflous-invoice .btn-row .btn {\n\tmin-height: 52px;\n\tfont-size: 1.05rem;\n}\n\n.melliflous-invoice .note {\n\tmargin-top: 8px;\n\tcolor: #57534e;\n}\n\n.melliflous-greeting svg,\n.melliflous-simple-toggle svg,\n.melliflous-invoice svg {\n\twidth: 18px;\n\theight: 18px;\n\tmax-width: 18px;\n\tmax-height: 18px;\n}\n\n.melliflous-shortcut-icon svg {\n\twidth: 20px;\n\theight: 20px;\n\tmax-width: 20px;\n\tmax-height: 20px;\n}\n\n@media (max-width: 720px) {\n\t.melliflous-invoice .totals {\n\t\tgrid-template-columns: 1fr 1fr;\n\t}\n\t.melliflous-greeting-hello {\n\t\tfont-size: 1.2rem;\n\t}\n}\n\n/* Home apps screen. The shortcut row and the icon grid are stacked, full width,\n   and the icons wrap so a phone never scrolls sideways. */\nbody.desktop-page .desktop-wrapper {\n\tmax-width: 100%;\n}\n\nbody.desktop-page .desktop-container {\n\tdisplay: flex !important;\n\tflex-direction: column !important;\n\talign-items: stretch !important;\n\tjustify-content: flex-start !important;\n\twidth: 100% !important;\n\tmax-width: 1120px;\n\tmargin: 0 auto;\n\tpadding: 16px 14px 96px;\n\tbox-sizing: border-box;\n}\n\nbody.desktop-page .desktop-container > .icons-container {\n\twidth: 100%;\n\tmin-width: 0;\n\tmargin-top: 4px !important;\n\tpadding: 0 !important;\n}\n\nbody.desktop-page .desktop-container > .icons-container > .icons {\n\tdisplay: grid !important;\n\twidth: 100%;\n\tgrid-template-columns: repeat(3, minmax(0, 1fr)) !important;\n\tgrid-template-rows: none !important;\n\tgap: 10px !important;\n\tjustify-items: stretch;\n}\n\nbody.desktop-page .desktop-container > .icons-container > .icons > .desktop-icon {\n\twidth: 100% !important;\n\theight: auto !important;\n\tmin-height: 112px;\n\tbox-sizing: border-box;\n\tpadding: 12px 8px;\n\tborder: 1px solid #f0e0d0;\n\tborder-radius: 18px;\n\tbackground: linear-gradient(180deg, #fffdf8, #fff4ea);\n\tbox-shadow: var(--melliflous-shadow);\n}\n\nbody.desktop-page .desktop-container .icon-caption {\n\theight: auto;\n\ttext-wrap: wrap;\n}\n\nbody.desktop-page .desktop-container .icon-title,\nbody.desktop-page .desktop-container a.icon-title {\n\tdisplay: block;\n\twhite-space: normal !important;\n\toverflow: visible;\n\ttext-overflow: unset;\n\toverflow-wrap: anywhere;\n\tline-height: 1.25;\n\tcolor: var(--melliflous-ink);\n}\n\n[data-theme=\"dark\"] body.desktop-page .desktop-container > .icons-container > .icons > .desktop-icon {\n\tbackground: #2a171c;\n\tborder-color: #5c3038;\n\tcolor: #fff5f5;\n}\n\n[data-theme=\"dark\"] body.desktop-page .desktop-container .icon-title,\n[data-theme=\"dark\"] body.desktop-page .desktop-container a.icon-title {\n\tcolor: #fff5f5;\n}\n\n@media (min-width: 700px) {\n\tbody.desktop-page .desktop-container > .icons-container > .icons {\n\t\tgrid-template-columns: repeat(auto-fill, minmax(132px, 1fr)) !important;\n\t}\n}\n\n/* Warm desk chrome: cream page, gold-edged cards, readable dark mode. */\nbody {\n\tbackground: var(--melliflous-cream);\n\tcolor: var(--melliflous-ink);\n}\n\nbody .page-head {\n\tbackground: linear-gradient(180deg, rgba(200, 16, 46, 0.07), transparent 80%);\n\tborder-bottom: 1px solid var(--melliflous-line);\n}\n\n[data-theme=\"dark\"] body .page-head {\n\tbackground: linear-gradient(180deg, rgba(200, 16, 46, 0.2), transparent 80%);\n}\n\nbody .layout-main-section,\nbody .form-layout,\nbody .frappe-card,\nbody .widget,\nbody .shortcut-widget-box,\nbody .number-widget-box {\n\tbackground: var(--melliflous-card);\n\tborder: 1px solid var(--melliflous-line);\n}\n\nbody .form-control,\nbody textarea.form-control,\nbody select.form-control,\nbody .like-disabled-input {\n\tborder-radius: 10px;\n\tborder-color: var(--melliflous-line);\n\tbackground: var(--melliflous-cream-card);\n\tcolor: var(--melliflous-ink);\n}\n\nbody .form-control:focus,\nbody select.form-control:focus,\nbody textarea.form-control:focus {\n\tborder-color: var(--melliflous-red);\n\tbox-shadow: 0 0 0 3px rgba(200, 16, 46, 0.16);\n}\n\nbody .btn-default,\nbody .btn-secondary {\n\tborder-radius: 10px;\n\tborder-color: var(--melliflous-gold-deep);\n\tbackground: var(--melliflous-cream-card);\n\tcolor: var(--melliflous-maroon);\n}\n\n[data-theme=\"dark\"] body .btn-default,\n[data-theme=\"dark\"] body .btn-secondary {\n\tcolor: #f6e7c1;\n\tbackground: #321c22;\n\tborder-color: var(--melliflous-gold-deep);\n}\n\nbody .list-row:hover,\nbody .frappe-list .list-row:hover {\n\tbackground: #fff6ee;\n}\n\n[data-theme=\"dark\"] body .list-row:hover,\n[data-theme=\"dark\"] body .frappe-list .list-row:hover {\n\tbackground: #3a2228;\n}\n\nbody .modal-content {\n\toverflow: visible;\n\tborder: 1px solid var(--melliflous-line);\n\tborder-radius: 18px;\n\tbackground: var(--melliflous-card);\n\tcolor: var(--melliflous-ink);\n\tbox-shadow: 0 24px 60px rgba(92, 0, 18, 0.22);\n}\n\nbody .modal-header {\n\tbackground: linear-gradient(90deg, #7a0019, #c8102e);\n\tcolor: #fffaf3;\n}\n\nbody .modal-header .btn,\nbody .modal-header .close,\nbody .modal-header .btn-modal-close {\n\tcolor: #fffaf3;\n}\n\nbody .number-widget-box,\nbody .widget.number {\n\tborder-top: 3px solid var(--melliflous-gold);\n\tbackground: linear-gradient(180deg, var(--melliflous-cream-card), var(--melliflous-card));\n}\n\nbody .standard-sidebar-item,\nbody .sidebar-item {\n\tborder-radius: 10px;\n}\n\nbody .melliflous-simple-toggle {\n\tmin-height: 36px;\n\tborder-color: #a8a29e;\n\tcolor: #1c1917;\n}\n\n@media (prefers-reduced-motion: reduce) {\n\tbody .btn-primary,\n\tbody .shortcut-widget-box,\n\tbody .number-widget-box,\n\tbody .melliflous-shortcut,\n\tbody .desktop-icon,\n\t.melliflous-sheet-panel {\n\t\ttransition: none;\n\t}\n\n\tbody .melliflous-shortcut:hover {\n\t\ttransform: none;\n\t}\n}\n\n/* Menus, link suggestions, and the sidebar. Ancestors above stay overflow\n   visible. These rules only size and stack the menus themselves. */\n.dropdown-menu,\n.awesomplete > ul,\n.popover,\n.filter-popover,\n.list-filter-popover {\n\tz-index: 2050;\n\tmax-width: calc(100vw - 16px);\n\tborder-radius: 14px;\n\tborder: 1px solid var(--melliflous-line);\n\tbackground: var(--melliflous-card);\n\tcolor: var(--melliflous-ink);\n\tbox-shadow: 0 16px 40px rgba(92, 0, 18, 0.18);\n}\n\n.dropdown-menu .dropdown-item,\n.dropdown-menu > li > a,\n.awesomplete > ul > li,\n.popover .dropdown-item {\n\tmin-height: 44px;\n\tdisplay: flex;\n\talign-items: center;\n\tpadding: 8px 14px;\n\tcolor: var(--melliflous-ink);\n\twhite-space: normal;\n}\n\n.dropdown-menu .dropdown-item:hover,\n.dropdown-menu > li > a:hover,\n.awesomplete > ul > li:hover,\n.awesomplete > ul > li[aria-selected=\"true\"],\n.awesomplete mark {\n\tbackground: rgba(200, 16, 46, 0.1);\n\tcolor: var(--melliflous-maroon);\n}\n\n[data-theme=\"dark\"] .dropdown-menu,\n[data-theme=\"dark\"] .awesomplete > ul,\n[data-theme=\"dark\"] .popover,\n[data-theme=\"dark\"] .filter-popover {\n\tbackground: #2a171c;\n\tcolor: #fff5f5;\n\tborder-color: #5c3038;\n}\n\n[data-theme=\"dark\"] .dropdown-menu .dropdown-item,\n[data-theme=\"dark\"] .dropdown-menu > li > a,\n[data-theme=\"dark\"] .awesomplete > ul > li {\n\tcolor: #fff5f5;\n}\n\n[data-theme=\"dark\"] .dropdown-menu .dropdown-item:hover,\n[data-theme=\"dark\"] .awesomplete > ul > li:hover,\n[data-theme=\"dark\"] .awesomplete > ul > li[aria-selected=\"true\"] {\n\tbackground: #4a2030;\n\tcolor: #fff5f5;\n}\n\n@media (max-width: 900px) {\n\t.dropdown-menu,\n\t.awesomplete > ul,\n\t.popover,\n\t.filter-popover,\n\t.list-filter-popover {\n\t\tmax-height: min(60dvh, calc(100dvh - 7.5rem));\n\t\toverflow-y: auto;\n\t\t-webkit-overflow-scrolling: touch;\n\t\toverscroll-behavior: contain;\n\t}\n\n\tbody .page-head .sidebar-toggle-btn {\n\t\topacity: 1 !important;\n\t\tvisibility: visible !important;\n\t\tposition: relative !important;\n\t\tright: auto !important;\n\t\tbottom: auto !important;\n\t\twidth: 44px !important;\n\t\theight: 44px !important;\n\t\tmin-width: 44px;\n\t\tmin-height: 44px;\n\t\tborder-radius: 12px;\n\t}\n\n\tbody .standard-sidebar-item,\n\tbody .sidebar-item,\n\tbody .desk-sidebar .sidebar-item a {\n\t\tmin-height: 44px;\n\t}\n}\n";
 
@@ -132,12 +132,45 @@
 		"time sheets": true,
 		timesheets: true,
 		"loyalty points": true,
-		"additional discount": true,
-		"e-way bill": true,
-		"eway bill": true,
-		"transporter info": true,
+		payments: true,
+		"payment schedule": true,
+		advances: true,
+		"advance payments": true,
+		"sales partner": true,
+		commission: true,
+		"accounting details": true,
 		"deductions or loss": true,
 	};
+
+	// Kept open on the standard Sales Invoice. Price List lives in Currency and Price List.
+	const OPEN_SECTIONS = {
+		customer: true,
+		"currency and price list": true,
+		items: true,
+		"items and taxes": true,
+		taxes: true,
+		"taxes and charges": true,
+		"additional discount": true,
+		discount: true,
+		"e-way bill": true,
+		"eway bill": true,
+		"e-waybill": true,
+		"e-waybill details": true,
+		"transporter info": true,
+		"transport details": true,
+	};
+
+	const RARE_TABS = {
+		payments: true,
+		"address and contact": true,
+		"address & contact": true,
+		terms: true,
+		"terms and conditions": true,
+		"more info": true,
+		"more information": true,
+	};
+
+	const BILLING_COLUMNS = ["item_code", "qty", "uom", "batch_no", "rate", "amount"];
 
 	const DAILY_FORMS = { "Sales Invoice": true, Quotation: true, "Payment Entry": true };
 
@@ -235,6 +268,21 @@
 		}
 		const tag = document.getElementById(THEME_STYLE_ID);
 		if (tag) tag.dataset.version = THEME_VERSION;
+		retireLinkedTheme();
+	}
+
+	function retireLinkedTheme() {
+		// The same rules are injected above. Leave the linked file in place for a
+		// stale cache, but don't match every rule twice while typing an invoice.
+		const tag = document.getElementById(THEME_STYLE_ID);
+		if (!tag || !tag.textContent) return;
+		document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
+			const href = link.getAttribute("href") || "";
+			if (href.indexOf("/css/desk_theme.css") === -1) return;
+			if (link.dataset.melliflousRetired === "1") return;
+			link.disabled = true;
+			link.dataset.melliflousRetired = "1";
+		});
 	}
 
 	function recolorIndicator(result, doc, doctype) {
@@ -557,7 +605,11 @@
 
 	function hideInvoicing() {
 		const hide = !invoicingToolsOn();
-		document.querySelectorAll("a, button, .standard-sidebar-item, .sidebar-item, .shortcut-widget").forEach((node) => {
+		document
+			.querySelectorAll(
+				"a[href*='invoice'], .standard-sidebar-item, .sidebar-item, .shortcut-widget, .widget.shortcut, .link-item"
+			)
+			.forEach((node) => {
 			if (node.closest && node.closest("#melliflous-shortcuts")) return;
 			const href = node.getAttribute && (node.getAttribute("href") || "");
 			const link = (node.getAttribute && (node.getAttribute("data-link") || node.getAttribute("data-name"))) || "";
@@ -769,11 +821,63 @@
 		}
 		if (frm.__melliflous_collapsed || !frm.layout || !frm.layout.sections) return;
 		frm.__melliflous_collapsed = true;
+		const sales = frm.doctype === "Sales Invoice";
 		frm.layout.sections.forEach((section) => {
 			const label = fold(section.df && section.df.label);
-			if (!label || !RARE_SECTIONS[label]) return;
-			if (typeof section.collapse === "function") section.collapse(true);
+			if (!label) return;
+			if (sales && OPEN_SECTIONS[label]) {
+				setSectionOpen(section, true);
+				return;
+			}
+			if (!RARE_SECTIONS[label]) return;
+			setSectionOpen(section, false);
 		});
+		if (sales) tidySalesInvoice(frm);
+	}
+
+	function setSectionOpen(section, open) {
+		if (section && typeof section.collapse === "function") section.collapse(!open);
+	}
+
+	function tidySalesInvoice(frm) {
+		showBillingColumns(frm);
+		const jq = window.jQuery;
+		const wrapper = frm.$wrapper;
+		if (!jq || !wrapper || !wrapper.find) return;
+		const links = wrapper.find(".form-tabs .nav-link, .form-tab-list .nav-link");
+		links.each(function () {
+			const label = fold(jq(this).text());
+			if (!RARE_TABS[label]) return;
+			jq(this).closest("li, .nav-item").addClass("melliflous-simple-hidden");
+		});
+		if (!links.length || wrapper.find(".melliflous-more-tabs").length) return;
+		if (!wrapper.find(".form-tabs .melliflous-simple-hidden, .form-tab-list .melliflous-simple-hidden").length) return;
+		const more = jq("<button type='button' class='btn btn-link melliflous-more-tabs'></button>");
+		more.text(typeof __ === "function" ? __("More") : "More");
+		more.on("click", function () {
+			wrapper.find(".melliflous-simple-hidden").removeClass("melliflous-simple-hidden");
+			more.remove();
+		});
+		const bar = wrapper.find(".form-tabs, .form-tab-list").first();
+		if (bar.length) bar.append(more);
+	}
+
+	function showBillingColumns(frm) {
+		const field = frm.get_field && frm.get_field("items");
+		const grid = field && field.grid;
+		if (!grid) return;
+		BILLING_COLUMNS.forEach((fieldname) => {
+			const df = (grid.docfields || []).find((row) => row.fieldname === fieldname);
+			if (df) df.in_list_view = 1;
+			if (window.frappe && frappe.meta && grid.doctype && frappe.meta.get_docfield) {
+				const meta = frappe.meta.get_docfield(grid.doctype, fieldname);
+				if (meta) meta.in_list_view = 1;
+			}
+		});
+		if (frm.__melliflous_cols) return;
+		frm.__melliflous_cols = true;
+		grid.visible_columns = null;
+		if (typeof grid.refresh === "function") grid.refresh();
 	}
 
 	function installFormHook() {
@@ -892,34 +996,41 @@
 		}
 	}
 
+	function menuTrigger(target) {
+		if (!target || !target.closest) return false;
+		return !!target.closest(
+			".awesomplete, .dropdown, .link-field, .popover, .filter-popover, [data-toggle='dropdown'], [data-bs-toggle='dropdown']"
+		);
+	}
+
 	function installMenuClamp() {
 		if (installMenuClamp.done || !document.body) return;
 		installMenuClamp.done = true;
-		const later = () => window.setTimeout(clampMenus, 0);
-		document.addEventListener("click", later, true);
-		document.addEventListener("focusin", later, true);
-		document.addEventListener("keyup", later, true);
+		const later = () => window.requestAnimationFrame(clampMenus);
+		document.addEventListener(
+			"click",
+			(event) => {
+				if (menuTrigger(event.target)) later();
+			},
+			true
+		);
+		document.addEventListener(
+			"focusin",
+			(event) => {
+				if (menuTrigger(event.target)) later();
+			},
+			true
+		);
 		document.addEventListener("awesomplete-open", later, true);
 		document.addEventListener("shown.bs.dropdown", clampMenus, true);
 		window.addEventListener("resize", clampMenus);
-		window.addEventListener("scroll", clampMenus, true);
-		if (window.MutationObserver) {
-			let frame = 0;
-			const observer = new MutationObserver(() => {
-				if (frame || menuLock) return;
-				frame = window.requestAnimationFrame(() => {
-					frame = 0;
-					clampMenus();
-				});
-			});
-			observer.observe(document.body, {
-				subtree: true,
-				childList: true,
-				attributes: true,
-				attributeFilter: ["class", "hidden", "style", "aria-expanded"],
-			});
-		}
-		clampMenus();
+		window.addEventListener(
+			"scroll",
+			() => {
+				if (document.querySelector("[data-melliflous-clamped='1']")) clampMenus();
+			},
+			true
+		);
 	}
 
 	function refresh() {
@@ -939,13 +1050,20 @@
 		friendlifyEmpty();
 	}
 
+	let refreshTimer = 0;
+	function scheduleRefresh() {
+		// page-change and the router both fire for one navigation. Run the DOM pass once.
+		window.clearTimeout(refreshTimer);
+		refreshTimer = window.setTimeout(refresh, 40);
+	}
+
 	function start() {
 		refresh();
 		if (window.jQuery) {
-			jQuery(document).on("page-change.melliflous-desk desktop_screen.melliflous-desk", refresh);
+			jQuery(document).on("page-change.melliflous-desk desktop_screen.melliflous-desk", scheduleRefresh);
 		}
-		if (window.frappe && frappe.router && frappe.router.on) frappe.router.on("change", refresh);
-		[50, 300, 1000].forEach((ms) => window.setTimeout(refresh, ms));
+		if (window.frappe && frappe.router && frappe.router.on) frappe.router.on("change", scheduleRefresh);
+		window.setTimeout(refresh, 300);
 	}
 
 	window.melliflous_desk = { statusColour, simpleActive, refresh, clampMenus, COMPANY };

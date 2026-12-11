@@ -8,6 +8,8 @@ It does not read or write Item, and it does not turn on e-invoice or e-way bill.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
 import frappe
@@ -17,6 +19,7 @@ from melliflous_branding.gst_checks import (
 	issue_fingerprint,
 	review_document,
 	review_item,
+	warning_signature,
 )
 from melliflous_branding.hsn_catalog import clean_hsn, fixture_records
 
@@ -42,7 +45,7 @@ def validate_item(doc, method=None):
 def validate_document(doc, method=None):
 	if _skipped(doc):
 		return
-	_surface(doc, review_document(build_payload(doc)))
+	_surface(doc, _cached_review(build_payload(doc)))
 
 
 def _skipped(doc) -> bool:
@@ -58,7 +61,7 @@ def _surface(doc, result):
 		)
 	if not result["warnings"]:
 		return
-	if _acked(doc.doctype, result["fingerprint"]):
+	if _warning_already_shown(doc.doctype, result):
 		return
 	frappe.msgprint(
 		_html(result["warnings"]),
@@ -88,6 +91,62 @@ def _acked(doctype, fingerprint) -> bool:
 	return frappe.cache.get_value(_ack_key(doctype, fingerprint)) == "1"
 
 
+def _sig_key(fingerprint) -> str:
+	return f"melliflous-hsn-sig:{fingerprint}"
+
+
+def _warning_already_shown(doctype, result) -> bool:
+	"""The desk dialog already listed these warnings and the user chose Save anyway."""
+	fingerprint = result.get("fingerprint") or ""
+	if _acked(doctype, fingerprint):
+		return True
+	signature = warning_signature(result.get("warnings"))
+	if not signature:
+		return False
+	acked = frappe.cache.get_value(_ack_key(doctype, "sig"))
+	return bool(acked and acked == signature)
+
+
+def _remember_signature(result) -> None:
+	fingerprint = (result or {}).get("fingerprint") or ""
+	if not fingerprint:
+		return
+	try:
+		frappe.cache.set_value(
+			_sig_key(fingerprint),
+			warning_signature(result.get("warnings")),
+			expires_in_sec=180,
+		)
+	except Exception:
+		return
+
+
+def _cached_review(payload) -> dict:
+	"""Reuse the review the desk just ran, so save does not scan templates again."""
+	try:
+		raw = json.dumps(payload or {}, sort_keys=True, default=_json_default)
+		key = "melliflous-hsn-doc:" + hashlib.sha256(raw.encode()).hexdigest()[:24]
+		cached = frappe.cache.get_value(key)
+		if isinstance(cached, dict) and "issues" in cached:
+			return cached
+	except Exception:
+		key = ""
+		cached = None
+	result = review_document(payload)
+	if key:
+		try:
+			frappe.cache.set_value(key, result, expires_in_sec=90)
+		except Exception:
+			pass
+	return result
+
+
+def _json_default(value):
+	if isinstance(value, set):
+		return sorted(value)
+	return str(value)
+
+
 def _pack(result) -> dict:
 	issues = result["issues"]
 	errors = [issue for issue in issues if issue["severity"] == "error"]
@@ -113,6 +172,9 @@ def acknowledge(fingerprint, doctype):
 	_desk_user()
 	if fingerprint and doctype:
 		frappe.cache.set_value(_ack_key(doctype, fingerprint), "1", expires_in_sec=120)
+		signature = frappe.cache.get_value(_sig_key(fingerprint))
+		if signature:
+			frappe.cache.set_value(_ack_key(doctype, "sig"), signature, expires_in_sec=120)
 	return {"ok": True}
 
 
@@ -129,8 +191,9 @@ def check_item(item):
 @frappe.whitelist()
 def check_document(doc):
 	_desk_user()
-	result = review_document(build_payload(_parse(doc)))
+	result = _cached_review(build_payload(_parse(doc)))
 	result["suggestion"] = None
+	_remember_signature(result)
 	return result
 
 
@@ -395,6 +458,7 @@ def build_payload(doc) -> dict:
 		"has_address": bool(address_name),
 		"grand_total": _first(doc, "grand_total", "rounded_total") or 0,
 		"ewaybill": _first(doc, "ewaybill", "e_waybill", "eway_bill_no"),
+		"price_list": _first(doc, "selling_price_list", "buying_price_list", "price_list") or "",
 		"items": items,
 		"tax_heads": [
 			f"{_get(tax, 'account_head') or ''} {_get(tax, 'description') or ''}"
@@ -422,6 +486,21 @@ def known_hsn_codes():
 
 
 def _template_rates() -> dict:
+	try:
+		cached = frappe.cache.get_value("melliflous-tax-templates")
+		if isinstance(cached, dict):
+			return cached
+	except Exception:
+		cached = None
+	rates = _load_template_rates()
+	try:
+		frappe.cache.set_value("melliflous-tax-templates", rates, expires_in_sec=120)
+	except Exception:
+		pass
+	return rates
+
+
+def _load_template_rates() -> dict:
 	if not frappe.db.table_exists("Item Tax Template"):
 		return {}
 	details = {}

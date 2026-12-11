@@ -330,6 +330,28 @@ class TestDeskFiles(unittest.TestCase):
 		self.assertIn("min-height: 44px", css)
 		self.assertIn("Payment Received", script)
 		self.assertIn("Stock Balance", script)
+		self.assertIn("scheduleRefresh", script)
+		self.assertIn("retireLinkedTheme", script)
+		self.assertIn("melliflous-more-tabs", script)
+		self.assertIn("currency and price list", script)
+		self.assertIn('"batch_no"', script)
+		self.assertNotIn('addEventListener("keyup"', script)
+		self.assertNotIn("attributeFilter", script)
+		tiles = (PUBLIC / "js" / "desk_tiles.js").read_text()
+		self.assertNotIn("observe(document.body", tiles)
+		quick = (PUBLIC / "js" / "quick_actions.js").read_text()
+		self.assertNotIn("observe(document.body", quick)
+		settings = json.loads(
+			(
+				PACKAGE
+				/ "melliflous_branding"
+				/ "doctype"
+				/ "melliflous_settings"
+				/ "melliflous_settings.json"
+			).read_text()
+		)
+		bulk = next(row for row in settings["fields"] if row["fieldname"] == "show_bulk_and_quick_invoice")
+		self.assertEqual(bulk["default"], "0")
 
 	def test_hooks_bust_the_cache_and_load_the_theme(self):
 		joined = "\n".join(hooks.app_include_js)
