@@ -13,8 +13,10 @@ from melliflous_branding.gst_checks import (
 	format_issues,
 	gstin_check_digit,
 	issue_fingerprint,
+	rate_per_stock_uom,
 	review_document,
 	review_item,
+	warning_signature,
 	state_code_from_text,
 )
 from melliflous_branding.hsn_catalog import (
@@ -335,6 +337,112 @@ class TestDocumentReview(unittest.TestCase):
 		)
 		self.assertNotIn("gstin_missing", _codes(lead))
 
+	def test_bor_is_compared_with_costing_in_the_stock_uom(self):
+		self.assertEqual(rate_per_stock_uom(20, 0.05, "BOR", "Kg"), 400)
+		self.assertEqual(rate_per_stock_uom(50, 10, "BOR", "PCS"), 5)
+		self.assertEqual(rate_per_stock_uom(80, 10, "Kg", "Kg"), 80)
+		bor = review_document(
+			_invoice(
+				items=[
+					_line(
+						uom="BOR",
+						stock_uom="Kg",
+						conversion_factor=0.05,
+						rate=20,
+						price_list_rate=20,
+						valuation_rate=100,
+					)
+				]
+			)
+		)
+		self.assertNotIn("rate_below_valuation", _codes(bor))
+		self.assertNotIn("uom_mismatch", _codes(bor))
+		under = review_document(
+			_invoice(
+				items=[
+					_line(
+						uom="BOR",
+						stock_uom="PCS",
+						conversion_factor=10,
+						rate=50,
+						price_list_rate=50,
+						valuation_rate=20,
+					)
+				]
+			)
+		)
+		self.assertIn("rate_below_valuation", _codes(under))
+		self.assertIn("per PCS", format_issues(under["issues"]))
+
+	def test_classic_list_price_is_not_a_premium_cost_alarm(self):
+		priced = review_document(
+			_invoice(
+				price_list="Classic Distributor",
+				items=[
+					_line(
+						item_code="CLASSIC-JEERA",
+						item_name="Classic Cumin",
+						uom="BOR",
+						stock_uom="Kg",
+						conversion_factor=0.05,
+						rate=21,
+						price_list_rate=21,
+						tax_rate=5,
+						valuation_rate=450,
+					)
+				],
+			)
+		)
+		self.assertNotIn("rate_below_valuation", _codes(priced))
+		self.assertNotIn("rate_below_price_list", _codes(priced))
+		exclusive = review_document(
+			_invoice(
+				price_list="Classic MRP",
+				items=[_line(rate=100, price_list_rate=105, tax_rate=5, valuation_rate=150)],
+			)
+		)
+		self.assertNotIn("rate_below_valuation", _codes(exclusive))
+		retailer = review_document(
+			_invoice(
+				price_list="Classic Retailer",
+				items=[_line(item_name="Classic Haldi", rate=210, price_list_rate=210, tax_rate=5, valuation_rate=250)],
+			)
+		)
+		self.assertNotIn("rate_below_valuation", _codes(retailer))
+		discounted = review_document(
+			_invoice(
+				price_list="Classic Distributor",
+				items=[
+					_line(
+						item_name="Classic Haldi",
+						uom="BOR",
+						stock_uom="PCS",
+						conversion_factor=20,
+						rate=40,
+						price_list_rate=210,
+						tax_rate=5,
+						valuation_rate=8,
+					)
+				],
+			)
+		)
+		self.assertIn("rate_below_valuation", _codes(discounted))
+		self.assertIn("rate_below_price_list", _codes(discounted))
+		text = format_issues(discounted["issues"])
+		self.assertIn("Classic", text)
+		self.assertIn("Classic Distributor", text)
+		named = review_document(
+			_invoice(
+				price_list="Standard Selling",
+				items=[_line(item_name="Classic Pepper", rate=70, valuation_rate=100, price_list_rate=100)],
+			)
+		)
+		self.assertIn("rate_below_valuation", _codes(named))
+		self.assertIn("Classic", format_issues(named["issues"]))
+		same = warning_signature(discounted["warnings"])
+		relabelled = [dict(issue, title="renamed") for issue in discounted["warnings"]]
+		self.assertEqual(same, warning_signature(relabelled))
+
 
 class TestWiring(unittest.TestCase):
 	def test_hooks_add_the_guard_without_removing_invoice_admin(self):
@@ -342,8 +450,8 @@ class TestWiring(unittest.TestCase):
 		self.assertIn("invoice_admin_records.guard_rename", hooks)
 		self.assertIn("invoice_number_records.validate_invoice_number", hooks)
 		self.assertIn("recipe_records.guard_recipe_stock", hooks)
-		self.assertIn("20261205a", hooks)
-		self.assertIn("20261127hsn", hooks)
+		self.assertIn("20261211a", hooks)
+		self.assertIn("20261211hsn", hooks)
 		self.assertIn("hsn_records.validate_item", hooks)
 		self.assertIn("hsn_records.validate_document", hooks)
 		self.assertIn("hsn_guard.js", hooks)

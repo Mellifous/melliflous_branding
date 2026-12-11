@@ -850,11 +850,31 @@ window.melliflous_quick = (function () {
 		/* private browsing */
 	}
 
+	let deskObserver = null;
+	function watchDeskPages() {
+		scheduleDeskPages();
+		if (deskObserver) {
+			deskObserver.disconnect();
+			deskObserver = null;
+		}
+		if (!window.MutationObserver) return;
+		const route = (window.frappe && frappe.get_route && frappe.get_route()) || [];
+		const watching = onQuickHome() || route[0] === "team-files";
+		if (!watching) return;
+		const host =
+			document.getElementById("page-Workspaces") ||
+			document.getElementById("page-team-files") ||
+			null;
+		if (!host) return;
+		deskObserver = new MutationObserver(scheduleDeskPages);
+		deskObserver.observe(host, { childList: true, subtree: true });
+	}
+
 	if (window.frappe && frappe.router && frappe.router.on) {
-		frappe.router.on("change", scheduleDeskPages);
+		frappe.router.on("change", watchDeskPages);
 	}
 	if (window.jQuery) {
-		window.jQuery(document).on("page-change", scheduleDeskPages);
+		window.jQuery(document).on("page-change", watchDeskPages);
 	}
 	document.addEventListener(
 		"click",
@@ -868,13 +888,8 @@ window.melliflous_quick = (function () {
 		},
 		true
 	);
-	if (window.MutationObserver && document.body) {
-		new MutationObserver(scheduleDeskPages).observe(document.body, {
-			childList: true,
-			subtree: true,
-		});
-	}
-	scheduleDeskPages();
+	watchDeskPages();
+	window.setTimeout(watchDeskPages, 300);
 
 	return { mountTeam, mountTasks, mountLead, mountFiles };
 })();

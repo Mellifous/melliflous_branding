@@ -626,3 +626,17 @@ def _no_fit_warning(day, floor_row, ceiling_row) -> str:
 			"leaves no free number before it. Please change the date."
 		)
 	return f"No free invoice number fits {when}. Please change the date."
+
+
+def snapshot_rows(cache, key, load):
+	"""Return rows for `key`, calling `load` once.
+
+	A Sales Invoice save plans the number twice (autoname, then validate).
+	The series scan is the slow part, so the second call reuses the first.
+	"""
+	if cache is not None and key in cache:
+		return cache[key]
+	rows = load()
+	if cache is not None:
+		cache[key] = rows
+	return rows

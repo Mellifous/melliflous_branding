@@ -27,7 +27,7 @@ add_to_apps_screen = [
 # The query is bumped when the desk theme changes. The theme is also injected
 # from desk_theme.js, because a cached app_include_css file has shipped stale
 # rules after a deploy. No bench build is required.
-DESK_ASSET_VERSION = "20261205a"
+DESK_ASSET_VERSION = "20261211a"
 app_include_css = [
 	f"/assets/melliflous_branding/css/melliflous_branding.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/desk_theme.css?v={DESK_ASSET_VERSION}",
@@ -43,7 +43,7 @@ app_include_js = [
 	f"/assets/melliflous_branding/js/attendance_panel.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/dispatch.js?v={DESK_ASSET_VERSION}",
 	# HSN warnings. Own file so the desk theme and invoice naming stay untouched.
-	"/assets/melliflous_branding/js/hsn_guard.js?v=20261127hsn",
+	"/assets/melliflous_branding/js/hsn_guard.js?v=20261211hsn",
 ]
 
 # Desk boot. sessions.get calls extend_bootinfo on every boot, including a

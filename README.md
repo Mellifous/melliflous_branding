@@ -301,7 +301,7 @@ What it warns about:
 | Tax template | The item tax rate is not the GST rate for that HSN. |
 | Tax type | IGST on a supply inside the company's state, or CGST/SGST on a supply to another state. A Bihar to Bihar supply is CGST and SGST. |
 | GSTIN | Missing on a registered or company customer, wrong check digit, or the state code does not match the billing address. |
-| Rate | Zero, below valuation, or more than 20% under the price list rate. |
+| Rate | Zero, below costing after converting the row UOM to the stock UOM, or more than 20% under the price list. Classic Distributor, Classic Retailer, and Classic MRP prices include 5% GST; a line billed at that Classic rate is not a below-cost warning. A Classic line that does warn is labelled Classic. |
 | Quantity | Zero, or the same item on two rows. Negative quantity or rate blocks the save. |
 | Date | In the future, or in an earlier GST month (monthly GSTR-1 is due on the 11th). |
 | E-way bill | Total above Rs 50,000, or above Rs 1,00,000 when the supply starts and ends in Bihar, and no e-way bill number. Quotation and Sales Order are not checked. |
