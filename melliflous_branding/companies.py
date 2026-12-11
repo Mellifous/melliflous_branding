@@ -4,8 +4,8 @@
 
 Administrator, System Manager, and AJ see every company. Everyone else sees
 only the companies named on their User Permission rows. No row means no
-company data. A customer is shared only when an extra company is listed on
-that customer.
+company data. A customer, item, or supplier is shared only when an extra
+company is listed on that record. A blank home company stays with the admins.
 """
 
 from __future__ import annotations
@@ -54,6 +54,8 @@ COMPANY_FIELDS = {
 	"Quotation": "company",
 	"Payment Entry": "company",
 	"Customer": "custom_company",
+	"Item": "custom_company",
+	"Supplier": "custom_company",
 	"Distributor Profile": "company",
 	"Distributor Visit": "company",
 	"Distributor Stock Statement": "company",
@@ -62,6 +64,12 @@ COMPANY_FIELDS = {
 	"Van Daily Report": "company",
 	"Cash Transfer": "company",
 	"Van Beat": "company",
+}
+# Home company plus the child table of extra companies. The same pair on each.
+SHARE_CHILDREN = {
+	"Customer": "Customer Company",
+	"Item": "Item Company",
+	"Supplier": "Supplier Company",
 }
 
 
@@ -167,6 +175,7 @@ def access_grid(users, companies, permissions) -> dict:
 					"ticks": {},
 					"default": "",
 					"edit_distributors": False,
+					"note": access_note(True, {}),
 				}
 			)
 			continue
@@ -185,6 +194,7 @@ def access_grid(users, companies, permissions) -> dict:
 				"ticks": ticks,
 				"default": chosen,
 				"edit_distributors": edit,
+				"note": access_note(False, ticks),
 			}
 		)
 	rows.sort(key=lambda row: (row["locked"], row["label"].casefold()))
@@ -235,6 +245,71 @@ def company_allowed(company, companies, sees_all) -> bool:
 	if not wanted:
 		return False
 	return wanted in set(company_names(companies))
+
+
+def access_note(locked, ticks) -> str:
+	"""One line under a Company Access row."""
+	if locked:
+		return "All companies"
+	if not any((ticks or {}).values()):
+		return "No company yet. This person will see nothing until a company is ticked."
+	return "Sees only the ticked companies. The first ticked company is the default."
+
+
+def plan_permission_save(companies, held, wanted, locked=False) -> dict:
+	"""What one Save does for one person.
+
+	The first ticked company, in column order, is the default. A locked account
+	is never given a Company User Permission. A company that is not a column is
+	ignored. Unticking deletes. A new user with no ticks stays with none.
+	"""
+	columns = company_names(companies)
+	have = company_names(held)
+	if locked:
+		return {"creates": [], "deletes": [], "kept": [], "default": "", "refused": True}
+	chosen = [name for name in columns if name in set(company_names(wanted))]
+	chosen_set = set(chosen)
+	have_set = set(have)
+	default = chosen[0] if chosen else ""
+	return {
+		"creates": [
+			{"company": name, "is_default": 1 if name == default else 0, "apply_to_all_doctypes": 1}
+			for name in chosen
+			if name not in have_set
+		],
+		"deletes": [name for name in have if name not in chosen_set],
+		"kept": [name for name in chosen if name in have_set],
+		"default": default,
+		"refused": False,
+	}
+
+
+def plan_blank_companies(rows, company) -> dict:
+	"""Fill a blank home company. A company already set is left alone.
+
+	`company` is the MIMT company name. When it is blank, nothing is filled in.
+	"""
+	company = clean(company)
+	assigned = {}
+	already = []
+	skipped = []
+	for row in rows or []:
+		if isinstance(row, dict):
+			name = clean(row.get("name"))
+			current = clean(row.get("current"))
+		else:
+			name = clean(row)
+			current = ""
+		if not name:
+			continue
+		if current:
+			already.append(name)
+			continue
+		if not company:
+			skipped.append(name)
+			continue
+		assigned[name] = company
+	return {"set": assigned, "already": already, "skipped": skipped}
 
 
 def customer_visible(home, shared, companies, sees_all) -> bool:

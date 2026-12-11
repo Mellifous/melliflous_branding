@@ -31,6 +31,7 @@ def run_post_migrate():
 		("Simple desk", _simple_desk),
 		("Customer fields", _customer_fields),
 		("Customer company", _customer_company),
+		("Item and supplier companies", _master_companies),
 		("Company access", _company_access),
 		("Invoice admin", _invoice_admin),
 		("Invoice numbers", _invoice_numbers),
@@ -92,6 +93,12 @@ def _customer_company():
 	from melliflous_branding.company_records import ensure_customer_company
 
 	ensure_customer_company()
+
+
+def _master_companies():
+	from melliflous_branding.company_records import ensure_master_company_fields
+
+	ensure_master_company_fields()
 
 
 def _company_access():

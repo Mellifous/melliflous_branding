@@ -27,7 +27,7 @@ add_to_apps_screen = [
 # The query is bumped when the desk theme changes. The theme is also injected
 # from desk_theme.js, because a cached app_include_css file has shipped stale
 # rules after a deploy. No bench build is required.
-DESK_ASSET_VERSION = "20261205a"
+DESK_ASSET_VERSION = "20261211a"
 app_include_css = [
 	f"/assets/melliflous_branding/css/melliflous_branding.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/desk_theme.css?v={DESK_ASSET_VERSION}",
@@ -159,7 +159,11 @@ doc_events = {
 		"validate": [
 			"melliflous_branding.division_records.apply_division",
 			"melliflous_branding.hsn_records.validate_item",
+			"melliflous_branding.company_records.prepare_item_company",
 		]
+	},
+	"Supplier": {
+		"validate": "melliflous_branding.company_records.prepare_supplier_company",
 	},
 	"Purchase Order": {"validate": "melliflous_branding.division_records.apply_division"},
 	"Stock Entry": {"validate": "melliflous_branding.recipe_records.guard_recipe_stock"},
@@ -176,6 +180,8 @@ doc_events = {
 
 doctype_js = {
 	"Customer": "public/js/customer.js",
+	"Item": "public/js/company_master.js",
+	"Supplier": "public/js/company_master.js",
 	"Sales Invoice": [
 		"public/js/invoice_admin.js",
 		"public/js/invoice_number.js",
@@ -219,6 +225,8 @@ scheduler_events = {
 
 permission_query_conditions = {
 	"Customer": "melliflous_branding.company_records.customer_permission_query",
+	"Item": "melliflous_branding.company_records.item_permission_query",
+	"Supplier": "melliflous_branding.company_records.supplier_permission_query",
 	"Sales Invoice": "melliflous_branding.card_access_records.invoice_permission_query",
 	"Sales Order": "melliflous_branding.card_access_records.sales_order_permission_query",
 	"Quotation": "melliflous_branding.card_access_records.quotation_permission_query",
@@ -243,6 +251,8 @@ permission_query_conditions = {
 
 has_permission = {
 	"Customer": "melliflous_branding.company_records.has_customer_permission",
+	"Item": "melliflous_branding.company_records.has_item_permission",
+	"Supplier": "melliflous_branding.company_records.has_supplier_permission",
 	"Sales Invoice": "melliflous_branding.card_access_records.has_invoice_permission",
 	"Sales Order": "melliflous_branding.card_access_records.has_sales_order_permission",
 	"Quotation": "melliflous_branding.card_access_records.has_quotation_permission",

@@ -13,6 +13,8 @@ from melliflous_branding.companies import (
 	access_grid,
 	account_is_locked,
 	clean,
+	company_names,
+	plan_permission_save,
 	sees_all_companies,
 	tick_action,
 )
@@ -43,6 +45,28 @@ def ensure_company_access_link() -> None:
 def company_access():
 	"""Users, companies, and the ticks AJ has already saved."""
 	_require_admin()
+	return _grid()
+
+
+@frappe.whitelist()
+def save_company_access(ticks=None):
+	"""One Save. Each ticked company becomes a User Permission. The first is the default.
+
+	System Manager and Administrator are skipped. A person left with no tick
+	loses every Company permission and starts from none.
+	"""
+	_require_admin()
+	wanted = _parse_ticks(ticks)
+	current = _grid()
+	companies = current["companies"]
+	by_user = {row["user"]: row for row in current["rows"]}
+	for user, chosen in wanted.items():
+		row = by_user.get(user)
+		if not row or row.get("locked"):
+			continue
+		_refuse_locked(user)
+		held = [company for company, on in (row.get("ticks") or {}).items() if on]
+		_apply_plan(user, plan_permission_save(companies, held, chosen, locked=False))
 	return _grid()
 
 
@@ -222,3 +246,59 @@ def _company_permissions(user):
 
 def _flag(value) -> bool:
 	return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_ticks(ticks) -> dict:
+	data = frappe.parse_json(ticks) if isinstance(ticks, str) else ticks
+	found = {}
+	if isinstance(data, dict):
+		pairs = data.items()
+	elif isinstance(data, list):
+		pairs = []
+		for row in data:
+			if isinstance(row, dict):
+				pairs.append((row.get("user"), row.get("companies") or row.get("ticks")))
+	else:
+		return found
+	for user, companies in pairs:
+		name = clean(user)
+		if not name:
+			continue
+		if isinstance(companies, dict):
+			companies = [company for company, on in companies.items() if _flag(on)]
+		found[name] = company_names(companies)
+	return found
+
+
+def _apply_plan(user, plan) -> None:
+	if plan.get("refused"):
+		return
+	for company in plan["deletes"]:
+		for name in _permission_names(user, company):
+			frappe.delete_doc("User Permission", name, ignore_permissions=True, force=1)
+	existing = {clean(row.for_value) for row in _company_permissions(user)}
+	for spec in plan["creates"]:
+		if spec["company"] in existing:
+			continue
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": user,
+				"allow": "Company",
+				"for_value": spec["company"],
+				"apply_to_all_doctypes": 1,
+				"is_default": spec["is_default"],
+			}
+		).insert(ignore_permissions=True)
+	default = plan["default"]
+	for row in _company_permissions(user):
+		frappe.db.set_value(
+			"User Permission",
+			row.name,
+			"is_default",
+			1 if clean(row.for_value) == default else 0,
+			update_modified=False,
+		)
+		frappe.db.set_value("User Permission", row.name, "apply_to_all_doctypes", 1, update_modified=False)
+	if frappe.db.exists("User", user):
+		frappe.defaults.set_user_default("company", default or "", user)

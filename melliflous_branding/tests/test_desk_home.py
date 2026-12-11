@@ -105,7 +105,7 @@ class DeskHomeTests(unittest.TestCase):
 		self.assertIn("save_meeting", page)
 		self.assertIn("desk_home_records.has_desk_note_permission", hooks)
 		self.assertIn("desk_home_records.meeting_query", hooks)
-		self.assertIn("20261205a", hooks)
+		self.assertIn("20261211a", hooks)
 
 
 if __name__ == "__main__":

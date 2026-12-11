@@ -1,4 +1,4 @@
-// Company Access. One grid: desk users by company. AJ only.
+// Company Access. One grid: desk users by company. System Manager only. One Save.
 frappe.pages["company-access"] = frappe.pages["company-access"] || {};
 frappe.pages["company-access"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({
@@ -15,6 +15,8 @@ frappe.pages["company-access"].on_page_load = function (wrapper) {
 	page.main.append(root);
 	root.innerHTML = '<p class="hint">' + __("Loading…") + "</p>";
 
+	page.set_primary_action(__("Save"), () => store());
+
 	function load() {
 		frappe
 			.call({ method: "melliflous_branding.company_access_records.company_access" })
@@ -27,6 +29,12 @@ frappe.pages["company-access"].on_page_load = function (wrapper) {
 
 	function draw(data) {
 		root.innerHTML = "";
+		const intro = document.createElement("p");
+		intro.className = "hint";
+		intro.textContent = __(
+			"Tick the companies each person may see, then Save. The first ticked company is their default. A new person starts with no company."
+		);
+		root.appendChild(intro);
 		const missing = data.missing || [];
 		if (missing.length) {
 			const banner = document.createElement("p");
@@ -36,83 +44,106 @@ frappe.pages["company-access"].on_page_load = function (wrapper) {
 			]);
 			root.appendChild(banner);
 		}
-		(data.rows || []).forEach((row) => root.appendChild(userCard(data.companies || [], row)));
+		root.appendChild(grid(data.companies || [], data.rows || []));
 		if (!(data.rows || []).length) {
 			root.appendChild(note(__("No desk users yet.")));
 		}
 	}
 
-	function userCard(companies, row) {
-		const card = document.createElement("section");
-		card.className = "user";
-		const title = document.createElement("h2");
-		title.textContent = row.label || row.user;
-		card.appendChild(title);
-		if (row.email) card.appendChild(line(row.email, "email"));
-		if (row.locked) {
-			card.appendChild(line(__("All companies"), "locked"));
-			return card;
-		}
-		const ticks = document.createElement("div");
-		ticks.className = "ticks";
-		companies.forEach((company) => {
-			const label = document.createElement("label");
-			label.className = "tick";
-			const box = document.createElement("input");
-			box.type = "checkbox";
-			box.checked = !!(row.ticks && row.ticks[company]);
-			box.addEventListener("change", () =>
-				save("set_company_access", { user: row.user, company: company, allow: box.checked ? 1 : 0 })
-			);
-			label.appendChild(box);
-			label.appendChild(document.createTextNode(company));
-			ticks.appendChild(label);
-		});
-		card.appendChild(ticks);
-		const picker = document.createElement("label");
-		picker.className = "default";
-		picker.appendChild(document.createTextNode(__("Default company")));
-		const select = document.createElement("select");
-		select.appendChild(new Option(__("No default"), ""));
-		companies.forEach((company) => {
-			if (row.ticks && row.ticks[company]) select.appendChild(new Option(company, company));
-		});
-		select.value = row.default || "";
-		select.addEventListener("change", () =>
-			save("set_company_default", { user: row.user, company: select.value })
-		);
-		picker.appendChild(select);
-		card.appendChild(picker);
-		const edit = document.createElement("label");
-		edit.className = "tick";
-		const editor = document.createElement("input");
-		editor.type = "checkbox";
-		editor.checked = !!row.edit_distributors;
-		editor.addEventListener("change", () =>
-			save("set_distributor_editor", { user: row.user, allow: editor.checked ? 1 : 0 })
-		);
-		edit.appendChild(editor);
-		edit.appendChild(document.createTextNode(__("Edit distributors")));
-		card.appendChild(edit);
-		return card;
+	function grid(companies, rows) {
+		const wrap = document.createElement("div");
+		wrap.className = "grid-wrap";
+		const table = document.createElement("table");
+		const head = document.createElement("tr");
+		head.appendChild(cell("th", __("Person")));
+		companies.forEach((company) => head.appendChild(cell("th", company)));
+		head.appendChild(cell("th", __("Note")));
+		const thead = document.createElement("thead");
+		thead.appendChild(head);
+		table.appendChild(thead);
+		const body = document.createElement("tbody");
+		rows.forEach((row) => body.appendChild(userRow(companies, row)));
+		table.appendChild(body);
+		wrap.appendChild(table);
+		return wrap;
 	}
 
-	function save(method, args) {
-		root.querySelectorAll("input, select").forEach((node) => {
+	function userRow(companies, row) {
+		const tr = document.createElement("tr");
+		const who = document.createElement("th");
+		who.textContent = row.label || row.user;
+		if (row.email) {
+			const email = document.createElement("div");
+			email.className = "email";
+			email.textContent = row.email;
+			who.appendChild(email);
+		}
+		tr.appendChild(who);
+		if (row.locked) {
+			const locked = document.createElement("td");
+			locked.colSpan = companies.length || 1;
+			locked.className = "locked";
+			locked.textContent = __("All companies");
+			tr.appendChild(locked);
+		} else {
+			tr.setAttribute("data-user", row.user);
+			companies.forEach((company) => {
+				const td = document.createElement("td");
+				const label = document.createElement("label");
+				label.className = "tick";
+				const box = document.createElement("input");
+				box.type = "checkbox";
+				box.value = company;
+				box.checked = !!(row.ticks && row.ticks[company]);
+				label.appendChild(box);
+				td.appendChild(label);
+				tr.appendChild(td);
+			});
+		}
+		const noteCell = document.createElement("td");
+		noteCell.className = "note";
+		noteCell.textContent = row.note || (row.locked ? __("All companies") : "");
+		tr.appendChild(noteCell);
+		return tr;
+	}
+
+	function store() {
+		const ticks = {};
+		root.querySelectorAll("tr[data-user]").forEach((row) => {
+			const chosen = [];
+			row.querySelectorAll("input[type=checkbox]:checked").forEach((box) => chosen.push(box.value));
+			ticks[row.getAttribute("data-user")] = chosen;
+		});
+		setSaving(true);
+		root.querySelectorAll("input").forEach((node) => {
 			node.disabled = true;
 		});
 		frappe
-			.call({ method: "melliflous_branding.company_access_records." + method, args: args })
-			.then((response) => draw(response.message || {}))
+			.call({
+				method: "melliflous_branding.company_access_records.save_company_access",
+				args: { ticks: JSON.stringify(ticks) },
+			})
+			.then((response) => {
+				setSaving(false);
+				draw(response.message || {});
+				frappe.show_alert({ message: __("Saved"), indicator: "green" });
+			})
 			.catch((error) => {
+				setSaving(false);
 				frappe.msgprint(errorText(error));
 				load();
 			});
 	}
 
-	function line(text, kind) {
-		const node = document.createElement("p");
-		node.className = kind;
+	function setSaving(busy) {
+		const button = page.btn_primary;
+		if (!button) return;
+		if (button.prop) button.prop("disabled", busy);
+		else button.disabled = busy;
+	}
+
+	function cell(tag, text) {
+		const node = document.createElement(tag);
 		node.textContent = text;
 		return node;
 	}
@@ -142,7 +173,7 @@ frappe.pages["company-access"].on_page_load = function (wrapper) {
 };
 
 const PAGE_STYLE = `
-.company-access { color: #1c1917; max-width: 52rem; }
+.company-access { color: #1c1917; max-width: 72rem; }
 .company-access .warn {
 	margin: 0 0 12px;
 	padding: 12px 14px;
@@ -151,35 +182,25 @@ const PAGE_STYLE = `
 	background: #fff4e5;
 }
 .company-access .hint { color: #57534e; }
-.company-access .user {
-	margin-top: 12px;
-	padding: 14px;
-	border: 1px solid #e7e5e4;
-	border-radius: 14px;
-	background: #fff;
+.company-access .grid-wrap { overflow-x: auto; margin-top: 12px; }
+.company-access table { width: 100%; border-collapse: collapse; background: #fff; }
+.company-access th, .company-access td {
+	padding: 8px 10px;
+	border-bottom: 1px solid #e7e5e4;
+	text-align: left;
+	vertical-align: middle;
 }
-.company-access h2 { margin: 0; font-size: 1.05rem; }
-.company-access .email { margin: 2px 0 8px; color: #57534e; }
+.company-access thead th { font-size: 0.9rem; }
+.company-access .email { margin-top: 2px; color: #57534e; font-weight: 400; }
 .company-access .locked { font-weight: 700; }
-.company-access .ticks { display: flex; flex-wrap: wrap; gap: 8px; }
-.company-access .tick, .company-access .default {
+.company-access .note { color: #57534e; min-width: 14rem; }
+.company-access .tick {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	justify-content: center;
+	min-width: 44px;
 	min-height: 44px;
-	margin: 8px 8px 0 0;
-	padding: 0 12px;
-	border-radius: 10px;
-	background: #f8f8f8;
 	cursor: pointer;
-}
-.company-access .default { display: flex; width: 100%; }
-.company-access select {
-	flex: 1;
-	min-height: 44px;
-	font-size: 16px;
-	background: transparent;
-	border: 0;
 }
 .company-access input[type="checkbox"] { width: 22px; height: 22px; }
 `;
