@@ -63,7 +63,18 @@
 		wrap.style.margin = "8px 16px 16px";
 		wrap.appendChild(tile("/raven", __("Team Chat"), __("Message the team"), "#1f4d3a"));
 		wrap.appendChild(tile("/desk/team-files", __("Team Files"), __("Share a file"), "#0e8f8a"));
+		if (canOpenCompanyAccess()) {
+			wrap.appendChild(
+				tile("/desk/company-access", __("Company Access"), __("Who sees which company"), "#7a0019")
+			);
+		}
 		return wrap;
+	}
+
+	function canOpenCompanyAccess() {
+		const user = window.frappe && frappe.session && frappe.session.user;
+		if (user === "Administrator") return true;
+		return !!(window.frappe && frappe.user && frappe.user.has_role && frappe.user.has_role("System Manager"));
 	}
 
 	function hideShortcutRows(body) {

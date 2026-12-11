@@ -209,7 +209,7 @@ class TestInvoiceNumber(unittest.TestCase):
 		self.assertIn("HSN Category Map", hooks)
 		self.assertIn("melliflous_branding.patches.v0_12.ensure_invoice_numbers", (PACKAGE / "patches.txt").read_text())
 		self.assertIn("ensure_invoice_numbers", (PACKAGE / "install.py").read_text())
-		self.assertEqual((PACKAGE / "__init__.py").read_text().strip(), '__version__ = "0.9.2"')
+		self.assertEqual((PACKAGE / "__init__.py").read_text().strip(), '__version__ = "0.9.3"')
 		self.assertIn("melliflous_branding.patches.v0_13.show_invoice_number", (PACKAGE / "patches.txt").read_text())
 		records = (PACKAGE / "invoice_number_records.py").read_text()
 		self.assertIn("for update", records)

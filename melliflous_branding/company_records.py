@@ -9,18 +9,20 @@ from frappe import _
 
 from melliflous_branding.companies import (
 	COMPANY_FIELDS,
+	SHARE_CHILDREN,
 	clean,
 	company_allowed,
 	company_in_sql,
 	company_names,
 	customer_visible,
-	plan_customer_companies,
-	FLOOR_DOCTYPES,
 	floor_customer_permission,
 	has_floor_role,
+	plan_blank_companies,
+	plan_customer_companies,
 	sees_all_companies,
 	skips_company_filter,
 )
+from melliflous_branding.divisions import MIMT_COMPANY
 
 CUSTOMER_COMPANY_FIELD = {
 	"fieldname": "custom_company",
@@ -43,6 +45,54 @@ CUSTOMER_SHARE_FIELD = {
 	"options": "Customer Company",
 	"insert_after": "custom_company",
 	"description": "Extra companies. Leave this empty unless the customer is shared.",
+}
+ITEM_COMPANY_FIELD = {
+	"fieldname": "custom_company",
+	"label": "Company",
+	"fieldtype": "Link",
+	"options": "Company",
+	"insert_after": "item_name",
+	"in_standard_filter": 1,
+	"in_list_view": 1,
+	"ignore_user_permissions": 1,
+	"description": (
+		"Home company. People of that company can see this item. "
+		"Add a row under Also visible to when another company should see the same item."
+	),
+}
+ITEM_SHARE_FIELD = {
+	"fieldname": "custom_also_companies",
+	"label": "Also visible to",
+	"fieldtype": "Table",
+	"options": "Item Company",
+	"insert_after": "custom_company",
+	"description": "Extra companies. Leave this empty unless the item is shared.",
+}
+SUPPLIER_COMPANY_FIELD = {
+	"fieldname": "custom_company",
+	"label": "Company",
+	"fieldtype": "Link",
+	"options": "Company",
+	"insert_after": "supplier_name",
+	"in_standard_filter": 1,
+	"in_list_view": 1,
+	"ignore_user_permissions": 1,
+	"description": (
+		"Home company. People of that company can see this supplier. "
+		"Add a row under Also visible to when another company should see the same supplier."
+	),
+}
+SUPPLIER_SHARE_FIELD = {
+	"fieldname": "custom_also_companies",
+	"label": "Also visible to",
+	"fieldtype": "Table",
+	"options": "Supplier Company",
+	"insert_after": "custom_company",
+	"description": "Extra companies. Leave this empty unless the supplier is shared.",
+}
+MASTER_COMPANY_FIELDS = {
+	"Item": (ITEM_COMPANY_FIELD, ITEM_SHARE_FIELD),
+	"Supplier": (SUPPLIER_COMPANY_FIELD, SUPPLIER_SHARE_FIELD),
 }
 
 
@@ -112,7 +162,7 @@ def assert_customer_visible(customer, user=None) -> None:
 	home = ""
 	if frappe.db.has_column("Customer", "custom_company"):
 		home = frappe.db.get_value("Customer", customer, "custom_company")
-	shared = _shared_companies(customer)
+	shared = _shared_companies("Customer", customer)
 	if not customer_visible(home, shared, view["companies"], False):
 		frappe.throw(_("You cannot open this customer."), frappe.PermissionError)
 
@@ -124,8 +174,8 @@ def doctype_condition(user, doctype) -> str:
 	view = viewer(user)
 	if skips_company_filter(view["roles"], doctype, view["all"]):
 		return ""
-	if doctype == "Customer":
-		return _customer_condition(view["companies"])
+	if doctype in SHARE_CHILDREN:
+		return _master_condition(doctype, SHARE_CHILDREN[doctype], view["companies"])
 	if not view["companies"]:
 		return "1=0"
 	column = f"`tab{doctype}`.`{field}`"
@@ -136,6 +186,14 @@ def doctype_condition(user, doctype) -> str:
 
 def customer_permission_query(user=None) -> str:
 	return doctype_condition(user, "Customer")
+
+
+def item_permission_query(user=None) -> str:
+	return doctype_condition(user, "Item")
+
+
+def supplier_permission_query(user=None) -> str:
+	return doctype_condition(user, "Supplier")
 
 
 def sales_invoice_permission_query(user=None) -> str:
@@ -167,8 +225,26 @@ def has_customer_permission(doc, ptype="read", user=None) -> bool:
 	if floor is not None:
 		return floor
 	if isinstance(doc, str):
-		return _named_customer(doc, user)
-	return _doc_customer(doc, user)
+		return _named_master("Customer", doc, user)
+	return _doc_master(doc, user, "Customer")
+
+
+def has_item_permission(doc, ptype="read", user=None) -> bool:
+	"""Item. A blank home company is visible only to Administrator, System Manager, and AJ."""
+	return _has_shared_permission(doc, user, "Item")
+
+
+def has_supplier_permission(doc, ptype="read", user=None) -> bool:
+	"""Supplier. Same rule as Item."""
+	return _has_shared_permission(doc, user, "Supplier")
+
+
+def _has_shared_permission(doc, user, doctype) -> bool:
+	if not doc:
+		return True
+	if isinstance(doc, str):
+		return _named_master(doctype, doc, user)
+	return _doc_master(doc, user, doctype)
 
 
 def has_linked_company_permission(doc, ptype="read", user=None) -> bool:
@@ -186,8 +262,8 @@ def named_allowed(doctype, name, user=None) -> bool:
 	view = viewer(user)
 	if skips_company_filter(view["roles"], doctype, view["all"]):
 		return True
-	if doctype == "Customer":
-		return _named_customer(name, user)
+	if doctype in SHARE_CHILDREN:
+		return _named_master(doctype, name, user)
 	if view["all"]:
 		return True
 	field = COMPANY_FIELDS.get(doctype, "company")
@@ -203,8 +279,8 @@ def doc_company_allowed(doc, user=None, field="company") -> bool:
 	view = viewer(user)
 	if skips_company_filter(view["roles"], doctype, view["all"]):
 		return True
-	if doctype == "Customer":
-		return _doc_customer(doc, user)
+	if doctype in SHARE_CHILDREN:
+		return _doc_master(doc, user, doctype)
 	return _doc_company(doc, user, field)
 
 
@@ -227,18 +303,32 @@ def list_rows(doctype, **kwargs):
 
 def prepare_customer_company(doc, method=None) -> None:
 	"""New customers take the user's default company. A blank company is refused on create."""
+	_prepare_master_company(doc, "Customer", "customer")
+
+
+def prepare_item_company(doc, method=None) -> None:
+	"""New items take the user's default company. A blank company is refused on create."""
+	_prepare_master_company(doc, "Item", "item")
+
+
+def prepare_supplier_company(doc, method=None) -> None:
+	"""New suppliers take the user's default company. A blank company is refused on create."""
+	_prepare_master_company(doc, "Supplier", "supplier")
+
+
+def _prepare_master_company(doc, doctype, label) -> None:
 	if not hasattr(doc, "set"):
 		return
-	if not frappe.db.has_column("Customer", "custom_company") and doc.is_new():
+	if not frappe.db.has_column(doctype, "custom_company") and doc.is_new():
 		return
 	if doc.is_new() and not clean(doc.get("custom_company")):
 		doc.custom_company = clean(frappe.defaults.get_user_default("company"))
 	if doc.is_new() and not clean(doc.get("custom_company")):
-		frappe.throw(_("Pick a company for this customer."))
-	if not doc.is_new() and doc.name and frappe.db.has_column("Customer", "custom_company"):
-		previous = frappe.db.get_value("Customer", doc.name, "custom_company")
+		frappe.throw(_("Pick a company for this {0}.").format(label))
+	if not doc.is_new() and doc.name and frappe.db.has_column(doctype, "custom_company"):
+		previous = frappe.db.get_value(doctype, doc.name, "custom_company")
 		if previous and not clean(doc.get("custom_company")):
-			frappe.throw(_("Pick a company for this customer."))
+			frappe.throw(_("Pick a company for this {0}.").format(label))
 
 
 def ensure_customer_company() -> dict:
@@ -300,6 +390,81 @@ def _ensure_fields() -> None:
 	create_custom_fields({"Customer": [dict(CUSTOMER_COMPANY_FIELD), dict(CUSTOMER_SHARE_FIELD)]}, update=True)
 
 
+def ensure_master_company_fields() -> None:
+	"""Item and Supplier home company, plus the Also visible to tables. Safe to run again."""
+	_import_share_children()
+	if not frappe.db.exists("DocType", "Custom Field"):
+		return
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	payload = {}
+	for doctype, fields in MASTER_COMPANY_FIELDS.items():
+		child = SHARE_CHILDREN.get(doctype)
+		if not child or not frappe.db.exists("DocType", doctype) or not frappe.db.exists("DocType", child):
+			continue
+		payload[doctype] = [dict(field) for field in fields]
+	if payload:
+		create_custom_fields(payload, update=True)
+
+
+def backfill_mimt_home_companies() -> dict:
+	"""Set a blank home company to MIMT. A company already filled in is left alone.
+
+	Current items, suppliers, and customers with no company are MIMT. Run once
+	from the patch. A later blank stays blank so an admin-only record can exist.
+	"""
+	company = resolve_mimt_company()
+	result = {"company": company, "set": {}}
+	if not company:
+		frappe.logger("melliflous_branding").info("MIMT was not found. Home companies were left blank.")
+		return result
+	for doctype in ("Item", "Supplier", "Customer"):
+		names = _blank_home_names(doctype)
+		plan = plan_blank_companies([{"name": name, "current": ""} for name in names], company)
+		if plan["set"] and frappe.db.has_column(doctype, "custom_company"):
+			frappe.db.sql(
+				f"update `tab{doctype}` set custom_company = %s where ifnull(custom_company, '') = ''",
+				company,
+			)
+		result["set"][doctype] = sorted(plan["set"])
+	return result
+
+
+def resolve_mimt_company() -> str:
+	"""The MIMT company on this site. Blank when that company is not installed."""
+	if frappe.db.exists("DocType", "Company") and frappe.db.exists("Company", MIMT_COMPANY):
+		return MIMT_COMPANY
+	if frappe.db.exists("DocType", "Company") and frappe.db.has_column("Company", "abbr"):
+		found = frappe.db.get_value("Company", {"abbr": "MIMT"}, "name")
+		if found:
+			return found
+	return ""
+
+
+def _import_share_children() -> None:
+	import os
+
+	from frappe.modules.import_file import import_file_by_path
+
+	module = os.path.join(frappe.get_app_path("melliflous_branding"), "melliflous_branding", "doctype")
+	for folder, name in (("item_company", "Item Company"), ("supplier_company", "Supplier Company")):
+		if frappe.db.exists("DocType", name):
+			continue
+		path = os.path.join(module, folder, f"{folder}.json")
+		if os.path.exists(path):
+			import_file_by_path(path, force=True, ignore_version=True)
+
+
+def _blank_home_names(doctype) -> list:
+	if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, "custom_company"):
+		return []
+	rows = frappe.db.sql(
+		f"select name from `tab{doctype}` where ifnull(custom_company, '') = ''",
+		as_dict=True,
+	)
+	return [row.name for row in rows or []]
+
+
 def _write_report(plan) -> None:
 	lines = ["Customers whose company was filled in:"]
 	if plan["set"]:
@@ -334,15 +499,21 @@ def _write_report(plan) -> None:
 
 
 def _customer_condition(companies) -> str:
-	if not companies or not frappe.db.has_column("Customer", "custom_company"):
+	return _master_condition("Customer", "Customer Company", companies)
+
+
+def _master_condition(doctype, child, companies) -> str:
+	"""Home company, or a row on the Also visible to table. Blank matches nobody."""
+	if doctype not in SHARE_CHILDREN or not companies or not frappe.db.has_column(doctype, "custom_company"):
 		return "1=0"
-	home = _in("`tabCustomer`.custom_company", companies)
-	if not frappe.db.table_exists("Customer Company"):
+	home = _in(f"`tab{doctype}`.custom_company", companies)
+	if not child or not frappe.db.table_exists(child):
 		return home
-	shared = _in("`tabCustomer Company`.company", companies)
+	shared = _in(f"`tab{child}`.company", companies)
+	parenttype = frappe.db.escape(doctype)
 	return (
-		f"({home} or `tabCustomer`.name in ("
-		f"select parent from `tabCustomer Company` where parenttype = 'Customer' and {shared}))"
+		f"({home} or `tab{doctype}`.name in ("
+		f"select parent from `tab{child}` where parenttype = {parenttype} and {shared}))"
 	)
 
 
@@ -353,32 +524,33 @@ def _in(column, values) -> str:
 	return f"{column} in ({escaped})"
 
 
-def _shared_companies(customer) -> list:
-	if not customer or not frappe.db.table_exists("Customer Company"):
+def _shared_companies(doctype, name) -> list:
+	child = SHARE_CHILDREN.get(doctype)
+	if not name or not child or not frappe.db.table_exists(child):
 		return []
 	return frappe.db.sql(
-		"""
-		select company from `tabCustomer Company`
-		where parent = %s and parenttype = 'Customer' and ifnull(company, '') != ''
+		f"""
+		select company from `tab{child}`
+		where parent = %s and parenttype = %s and ifnull(company, '') != ''
 		""",
-		customer,
+		(name, doctype),
 		as_dict=True,
 	)
 
 
-def _named_customer(name, user) -> bool:
+def _named_master(doctype, name, user) -> bool:
 	view = viewer(user)
 	if view["all"]:
 		return True
-	if not frappe.db.exists("Customer", name):
+	if doctype not in SHARE_CHILDREN or not frappe.db.exists(doctype, name):
 		return False
 	home = ""
-	if frappe.db.has_column("Customer", "custom_company"):
-		home = frappe.db.get_value("Customer", name, "custom_company")
-	return customer_visible(home, _shared_companies(name), view["companies"], False)
+	if frappe.db.has_column(doctype, "custom_company"):
+		home = frappe.db.get_value(doctype, name, "custom_company")
+	return customer_visible(home, _shared_companies(doctype, name), view["companies"], False)
 
 
-def _doc_customer(doc, user) -> bool:
+def _doc_master(doc, user, doctype) -> bool:
 	view = viewer(user)
 	if view["all"]:
 		return True
@@ -386,7 +558,7 @@ def _doc_customer(doc, user) -> bool:
 	for row in doc.get("custom_also_companies") or []:
 		shared.append(row.get("company") if hasattr(row, "get") else row)
 	if not shared and doc.get("name") and not doc.get("__islocal"):
-		shared = _shared_companies(doc.get("name"))
+		shared = _shared_companies(doctype, doc.get("name"))
 	return customer_visible(doc.get("custom_company"), shared, view["companies"], False)
 
 

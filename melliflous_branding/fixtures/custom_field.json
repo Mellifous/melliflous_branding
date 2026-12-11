@@ -113,5 +113,59 @@
   "description": "This is the invoice number on the bill and on GST. Letters, numbers, / and - only, up to 16 characters.",
   "module": "Melliflous Branding",
   "name": "Sales Invoice-custom_invoice_no"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Item",
+  "fieldname": "custom_company",
+  "fieldtype": "Link",
+  "label": "Company",
+  "options": "Company",
+  "insert_after": "item_name",
+  "in_standard_filter": 1,
+  "in_list_view": 1,
+  "ignore_user_permissions": 1,
+  "description": "Home company. People of that company can see this item. Add a row under Also visible to when another company should see the same item.",
+  "module": "Melliflous Branding",
+  "name": "Item-custom_company"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Item",
+  "fieldname": "custom_also_companies",
+  "fieldtype": "Table",
+  "label": "Also visible to",
+  "options": "Item Company",
+  "insert_after": "custom_company",
+  "description": "Extra companies. Leave this empty unless the item is shared.",
+  "module": "Melliflous Branding",
+  "name": "Item-custom_also_companies"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Supplier",
+  "fieldname": "custom_company",
+  "fieldtype": "Link",
+  "label": "Company",
+  "options": "Company",
+  "insert_after": "supplier_name",
+  "in_standard_filter": 1,
+  "in_list_view": 1,
+  "ignore_user_permissions": 1,
+  "description": "Home company. People of that company can see this supplier. Add a row under Also visible to when another company should see the same supplier.",
+  "module": "Melliflous Branding",
+  "name": "Supplier-custom_company"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Supplier",
+  "fieldname": "custom_also_companies",
+  "fieldtype": "Table",
+  "label": "Also visible to",
+  "options": "Supplier Company",
+  "insert_after": "custom_company",
+  "description": "Extra companies. Leave this empty unless the supplier is shared.",
+  "module": "Melliflous Branding",
+  "name": "Supplier-custom_also_companies"
  }
 ]

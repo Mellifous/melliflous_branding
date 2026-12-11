@@ -1,7 +1,9 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
 
+import json
 import unittest
+from pathlib import Path
 
 from melliflous_branding.companies import (
 	access_grid,
@@ -10,11 +12,14 @@ from melliflous_branding.companies import (
 	company_allowed,
 	company_in_sql,
 	customer_visible,
+	plan_blank_companies,
 	plan_customer_companies,
+	plan_permission_save,
 	sees_all_companies,
 	tick_action,
 	without_company_access,
 )
+from melliflous_branding.divisions import MIMT_COMPANY
 
 
 class TestCompanySeparation(unittest.TestCase):
@@ -84,6 +89,9 @@ class TestCompanySeparation(unittest.TestCase):
 		self.assertEqual(priti["ticks"], {"Foods": True, "Spices": False})
 		self.assertEqual(priti["default"], "Foods")
 		self.assertTrue(priti["edit_distributors"])
+		self.assertEqual(locked["note"], "All companies")
+		self.assertIn("will see nothing", next(row for row in grid["rows"] if row["label"] == "Anu")["note"])
+		self.assertIn("first ticked", priti["note"])
 		self.assertEqual(
 			without_company_access(
 				[{"link_to": "company-access", "label": "Company Access"}, {"link_to": "vans-360"}],
@@ -92,15 +100,82 @@ class TestCompanySeparation(unittest.TestCase):
 			[{"link_to": "vans-360"}],
 		)
 		self.assertEqual(len(without_company_access([{"link_to": "company-access"}], True)), 1)
-		from pathlib import Path
-
 		package = Path(__file__).resolve().parents[1]
 		sidebar = (package / "melliflous_branding/sidebar/melliflous_branding/melliflous_branding.json").read_text()
 		self.assertEqual(sidebar.count("company-access"), 1)
 		page = (package / "melliflous_branding/page/company_access/company_access.js").read_text()
-		self.assertIn("set_company_access", page)
-		self.assertIn("set_distributor_editor", page)
+		self.assertIn("save_company_access", page)
+		self.assertIn("Save", page)
+		self.assertNotIn("set_distributor_editor", page)
 		self.assertIn("min-height: 44px", page)
 		self.assertIn("All companies", page)
 		self.assertIn("will see nothing", page)
 		self.assertNotIn("company-access", (package / "hooks.py").read_text().split("add_to_apps_screen", 1)[1].split("DESK_ASSET_VERSION", 1)[0])
+
+	def test_one_save_defaults_the_first_tick_and_blank_rows_become_mimt(self):
+		self.assertFalse(customer_visible("", [], ["Foods"], False))
+		self.assertTrue(customer_visible("", ["Foods"], ["Foods"], False))
+		self.assertTrue(customer_visible("Foods", [], [], True))
+		plan = plan_permission_save(["Foods", "Spices"], ["Spices"], ["Spices", "Foods"], False)
+		self.assertEqual(plan["default"], "Foods")
+		self.assertEqual(
+			plan["creates"],
+			[{"company": "Foods", "is_default": 1, "apply_to_all_doctypes": 1}],
+		)
+		self.assertEqual(plan["deletes"], [])
+		self.assertEqual(plan["kept"], ["Spices"])
+		only = plan_permission_save(["Foods", "Spices"], [], ["Spices"], False)
+		self.assertEqual(only["default"], "Spices")
+		self.assertEqual(only["creates"][0]["apply_to_all_doctypes"], 1)
+		self.assertEqual(only["creates"][0]["is_default"], 1)
+		cleared = plan_permission_save(["Foods"], ["Foods"], [], False)
+		self.assertEqual(cleared["deletes"], ["Foods"])
+		self.assertEqual(cleared["default"], "")
+		fresh = plan_permission_save(["Foods", "Spices"], [], [], False)
+		self.assertEqual(fresh["creates"], [])
+		self.assertEqual(fresh["default"], "")
+		locked = plan_permission_save(["Foods"], [], ["Foods"], True)
+		self.assertTrue(locked["refused"])
+		self.assertEqual(locked["creates"], [])
+		filled = plan_blank_companies(
+			[{"name": "Item A", "current": ""}, {"name": "Item B", "current": "Foods"}, {"name": "Item C", "current": "  "}],
+			MIMT_COMPANY,
+		)
+		self.assertEqual(filled["set"], {"Item A": MIMT_COMPANY, "Item C": MIMT_COMPANY})
+		self.assertEqual(filled["already"], ["Item B"])
+		self.assertEqual(plan_blank_companies([{"name": "Item A", "current": ""}], "")["skipped"], ["Item A"])
+		package = Path(__file__).resolve().parents[1]
+		hooks = (package / "hooks.py").read_text()
+		self.assertIn("company_records.item_permission_query", hooks)
+		self.assertIn("company_records.has_item_permission", hooks)
+		self.assertIn("company_records.supplier_permission_query", hooks)
+		self.assertIn("company_records.has_supplier_permission", hooks)
+		self.assertIn("company_records.prepare_item_company", hooks)
+		self.assertIn("company_records.prepare_supplier_company", hooks)
+		self.assertIn("public/js/company_master.js", hooks)
+		fixture = json.loads((package / "fixtures" / "custom_field.json").read_text())
+		by_name = {row["name"]: row for row in fixture}
+		self.assertEqual(by_name["Item-custom_company"]["ignore_user_permissions"], 1)
+		self.assertEqual(by_name["Item-custom_company"]["options"], "Company")
+		self.assertEqual(by_name["Item-custom_also_companies"]["options"], "Item Company")
+		self.assertEqual(by_name["Supplier-custom_company"]["insert_after"], "supplier_name")
+		self.assertEqual(by_name["Supplier-custom_also_companies"]["options"], "Supplier Company")
+		for folder, title in (("item_company", "Item Company"), ("supplier_company", "Supplier Company")):
+			child = json.loads((package / "melliflous_branding" / "doctype" / folder / f"{folder}.json").read_text())
+			self.assertEqual(child["istable"], 1)
+			self.assertEqual(child["name"], title)
+			company = next(field for field in child["fields"] if field["fieldname"] == "company")
+			self.assertEqual(company["reqd"], 1)
+		patches = (package / "patches.txt").read_text()
+		self.assertIn("melliflous_branding.patches.v0_31.ensure_master_companies", patches)
+		self.assertIn("backfill_mimt_home_companies", (package / "patches" / "v0_31" / "ensure_master_companies.py").read_text())
+		self.assertIn("ensure_master_company_fields", (package / "install.py").read_text())
+		self.assertIn('ifnull(custom_company, \'\') = \'\'', (package / "company_records.py").read_text())
+		theme = (package / "public" / "js" / "desk_theme.js").read_text()
+		tiles = (package / "public" / "js" / "desk_tiles.js").read_text()
+		self.assertIn("/desk/company-access", theme)
+		self.assertIn("Company Access", theme)
+		self.assertIn("System Manager", theme)
+		self.assertIn("/desk/company-access", tiles)
+		self.assertIn("System Manager", tiles)
+		self.assertNotIn("Distributor 360", tiles)
