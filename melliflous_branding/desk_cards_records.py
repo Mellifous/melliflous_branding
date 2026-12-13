@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-import frappe
-
 from melliflous_branding.desk_cards import (
 	LANDING_CARDS,
 	is_legacy_home_icon,
@@ -13,34 +11,50 @@ from melliflous_branding.desk_cards import (
 	legacy_home_updates,
 )
 
+# Desktop Icon.link_type on Frappe v16. "Page" and "Workspace" fail insert.
+DESK_ICON_LINK_TYPES = ("Workspace Sidebar", "External")
+
 
 def ensure_landing_cards() -> None:
 	"""Safe to run more than once. Missing Desktop Icon on an older bench is a no-op."""
+	import frappe
+
 	hide_legacy_home_workspace()
 	if not frappe.db.table_exists("Desktop Icon"):
 		return
 	fields = _fieldnames("Desktop Icon")
 	if "label" not in fields:
 		return
-	listed = [field for field in ("name", "label", "link", "link_to", "hidden") if field in fields or field == "name"]
+	listed = [
+		field
+		for field in ("name", "label", "link", "link_to", "link_type", "hidden")
+		if field in fields or field == "name"
+	]
 	existing = frappe.get_all("Desktop Icon", fields=listed, limit=0)
 	by_label = {}
+	changed = False
 	for row in existing:
 		by_label.setdefault(_fold(row.label), row)
 		if is_legacy_home_icon(row) and "hidden" in fields and not int(row.hidden or 0):
 			frappe.db.set_value("Desktop Icon", row.name, "hidden", 1, update_modified=False)
+			changed = True
 	for index, card in enumerate(LANDING_CARDS, start=1):
 		current = by_label.get(_fold(card["label"]))
-		payload = _icon_payload(card, fields, index)
 		if current:
-			_fill_missing(current.name, payload, fields)
+			if _fill_missing(current.name, card, fields):
+				changed = True
 			continue
-		doc = frappe.get_doc(payload)
+		doc = frappe.get_doc(landing_icon_payload(card, fields, index))
 		doc.flags.ignore_permissions = True
 		doc.insert(ignore_permissions=True)
+		changed = True
+	if changed:
+		_clear_icon_cache()
 
 
 def hide_legacy_home_workspace() -> None:
+	import frappe
+
 	if not frappe.db.table_exists("Workspace"):
 		return
 	rows = frappe.get_all("Workspace", fields=["name", "label", "is_hidden"], limit=0)
@@ -51,18 +65,34 @@ def hide_legacy_home_workspace() -> None:
 			frappe.db.set_value("Workspace", row.name, "is_hidden", 1, update_modified=False)
 
 
-def _icon_payload(card, fields, index) -> dict:
+def desk_icon_link(route) -> str:
+	"""Desk path a card opens. A bare route is joined onto the origin and does not resolve."""
+	slug = str(route or "").strip().strip("/")
+	if not slug:
+		return ""
+	return "/desk/" + slug
+
+
+def landing_icon_payload(card, fields, index) -> dict:
+	"""Values doc.insert() accepts on a Frappe v16 Desktop Icon.
+
+	Distributor 360 and the other app cards are stored as External with a
+	/desk/... link. link_to stays unset: it is a Dynamic Link of link_type,
+	and External is not a DocType. Workspace Sidebar would look for a sidebar
+	document Frappe no longer keeps, so that insert only passes with
+	ignore_links. The icon grid prefixes the site origin onto this relative
+	link and then opens http hrefs in a new tab. command_home.js cancels that
+	and routes in the same tab.
+	"""
 	payload = {"doctype": "Desktop Icon", "label": card["label"]}
 	if "icon_type" in fields:
 		payload["icon_type"] = "Link"
 	if "link_type" in fields:
-		payload["link_type"] = card["link_type"]
-	if "link_to" in fields:
-		payload["link_to"] = card["link_to"]
+		payload["link_type"] = "External"
 	if "link" in fields:
-		payload["link"] = card["route"]
+		payload["link"] = desk_icon_link(card.get("route"))
 	if "icon" in fields:
-		payload["icon"] = card["icon"]
+		payload["icon"] = card.get("icon")
 	if "hidden" in fields:
 		payload["hidden"] = 0
 	if "standard" in fields:
@@ -72,23 +102,66 @@ def _icon_payload(card, fields, index) -> dict:
 	return payload
 
 
-def _fill_missing(name, payload, fields) -> None:
-	"""A card that already exists still needs a route, or a phone tap does nothing."""
-	current = frappe.db.get_value("Desktop Icon", name, [field for field in ("link", "link_to", "link_type", "hidden") if field in fields], as_dict=True) or {}
+def landing_icon_updates(current, card, fields) -> dict:
+	"""Fix a card that is already saved.
+
+	Page and Workspace are not legal link types, so they become External with
+	/desk/<route>, and link_to is cleared before the next save. A Workspace
+	Sidebar row Frappe already seeded (Selling, Stock, and the rest) stays.
+	"""
+	current = current or {}
 	updates = {}
-	if "link" in fields and not _fold(current.get("link")):
-		updates["link"] = payload.get("link")
-	if "link_to" in fields and not _fold(current.get("link_to")):
-		updates["link_to"] = payload.get("link_to")
-	if "link_type" in fields and not _fold(current.get("link_type")):
-		updates["link_type"] = payload.get("link_type")
+	current_type = " ".join(str(current.get("link_type") or "").split())
+	route = str(card.get("route") or "").strip().strip("/")
+	invalid = "link_type" in fields and current_type not in DESK_ICON_LINK_TYPES
+	if invalid:
+		updates["link_type"] = "External"
+	bare = _external_link_is_bare(current_type, current.get("link"), route)
+	if "link" in fields and (invalid or bare):
+		updates["link"] = desk_icon_link(route)
+	if "link_to" in fields and updates.get("link_type") == "External" and current.get("link_to"):
+		updates["link_to"] = None
 	if "hidden" in fields and int(current.get("hidden") or 0):
 		updates["hidden"] = 0
+	return updates
+
+
+def _external_link_is_bare(link_type, link, route) -> bool:
+	if link_type != "External":
+		return False
+	text = str(link or "").strip()
+	if not text:
+		return True
+	return text in {route, "/" + route, "desk/" + route}
+
+
+def _fill_missing(name, card, fields) -> bool:
+	"""A card that already exists still needs a route, or a phone tap does nothing."""
+	import frappe
+
+	wanted = [field for field in ("link", "link_to", "link_type", "hidden") if field in fields]
+	if not wanted:
+		return False
+	current = frappe.db.get_value("Desktop Icon", name, wanted, as_dict=True) or {}
+	updates = landing_icon_updates(current, card, fields)
 	for field, value in updates.items():
 		frappe.db.set_value("Desktop Icon", name, field, value, update_modified=False)
+	return bool(updates)
+
+
+def _clear_icon_cache() -> None:
+	import frappe
+
+	try:
+		frappe.cache.delete_key("desktop_icons")
+		frappe.cache.delete_key("bootinfo")
+	except Exception:
+		return
 
 
 def _fieldnames(doctype) -> set:
+	import frappe
+
 	try:
 		return {field.fieldname for field in frappe.get_meta(doctype).fields}
 	except Exception:

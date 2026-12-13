@@ -9,6 +9,7 @@ from pathlib import Path
 from melliflous_branding import hooks
 from melliflous_branding.desk import filter_desktop_icons, filter_legacy_home
 from melliflous_branding.desk_cards import LANDING_CARDS, LANDING_REDIRECTS, legacy_home_updates
+from melliflous_branding.desk_cards_records import landing_icon_payload, landing_icon_updates
 from melliflous_branding.desk_ux import amount_sql_is_usable, chart_day, effective_total_sql, sales_chart
 from melliflous_branding.distributors import build_dashboard
 from melliflous_branding.sales_sync import (
@@ -264,6 +265,48 @@ class LandingCardTests(unittest.TestCase):
 		self.assertIn("command_home.js", "\n".join(hooks.app_include_js))
 		page = json.loads((PACKAGE / "melliflous_branding/page/command_home/command_home.json").read_text())
 		self.assertEqual(page["name"], "command-home")
+
+	def test_desktop_icons_use_frappe_v16_link_types(self):
+		"""Page is not a Desktop Icon link type. Insert and a later save both reject it."""
+		allowed = ("Workspace Sidebar", "External")
+		fields = {"icon_type", "link_type", "link_to", "link", "icon", "hidden", "standard", "idx"}
+		for index, card in enumerate(LANDING_CARDS, start=1):
+			payload = landing_icon_payload(card, fields, index)
+			self.assertIn(payload["link_type"], allowed)
+			self.assertNotEqual(payload["link_type"], "Page")
+			self.assertNotIn("link_to", payload)
+			self.assertEqual(payload["link"], "/desk/" + card["route"])
+			saved = {
+				"link_type": card["link_type"],
+				"link": card["route"],
+				"link_to": card["link_to"],
+				"hidden": 0,
+			}
+			saved.update(landing_icon_updates(saved, card, fields))
+			self.assertIn(saved["link_type"], allowed)
+			self.assertNotEqual(saved["link_type"], "Page")
+			self.assertEqual(saved["link"], "/desk/" + card["route"])
+			self.assertFalse(saved.get("link_to"))
+		command = landing_icon_payload(LANDING_CARDS[0], fields, 1)
+		self.assertEqual(command["label"], "Command Home")
+		self.assertEqual(command["link_type"], "External")
+		self.assertEqual(command["link"], "/desk/command-home")
+		selling = next(card for card in LANDING_CARDS if card["label"] == "Selling")
+		kept = landing_icon_updates(
+			{"link_type": "Workspace Sidebar", "link_to": "Selling", "link": "", "hidden": 0},
+			selling,
+			fields,
+		)
+		self.assertNotIn("link_type", kept)
+		self.assertNotIn("link_to", kept)
+		script = (PACKAGE / "public/js/command_home.js").read_text()
+		self.assertIn('removeAttribute("target")', script)
+		self.assertIn('"/desk/" + route', script)
+		self.assertIn("parentElement", script)
+		self.assertNotIn('set_route("command-home")', script)
+		records = (PACKAGE / "desk_cards_records.py").read_text()
+		self.assertNotIn('card["link_type"]', records)
+		self.assertNotIn("card['link_to']", records)
 
 
 if __name__ == "__main__":
