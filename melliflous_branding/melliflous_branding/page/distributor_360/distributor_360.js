@@ -1583,6 +1583,16 @@
 			frappe.set_route("bulk-invoice");
 		}
 
+		function openKhata(customer) {
+			if (!customer || !frappe.set_route) return;
+			frappe.route_options = {
+				party: customer,
+				party_type: "Customer",
+				company: selectedCompany() || (state && state.company) || "",
+			};
+			frappe.set_route("parties-khata");
+		}
+
 		function openPayment(card) {
 			const customer =
 				(card && card.customer) || (state && state.customer) || selectedDistributor();
@@ -2025,6 +2035,9 @@
 			}
 			if (canReceivePayment()) {
 				cardActions.appendChild(pill(__("Receive payment"), "visit", () => openPayment(data)));
+			}
+			if (data.customer) {
+				cardActions.appendChild(pill(__("Khata"), "visit", () => openKhata(data.customer)));
 			}
 			if (data.can_dispatch) {
 				cardActions.appendChild(pill(__("Dispatch"), "stock", () => openDispatch(data.dispatch_sources || [])));
@@ -3211,19 +3224,21 @@
 			const box = el("article", `pipe-card ${tone}`.trim());
 			if (card.customer) box.setAttribute("data-task-distributor", card.customer);
 			box.style.borderLeftColor = card.hex || "#64748b";
-			box.classList.add("is-clickable");
-			box.addEventListener("click", () => {
-				if (card.order_doctype && card.order_no) openForm(card.order_doctype, card.order_no);
-				else if (card.customer) openForm("Customer", card.customer);
-			});
 			const title = el("div", "pipe-name", card.customer_name || card.customer || "");
+			title.style.cursor = "pointer";
+			title.addEventListener("click", (event) => {
+				event.stopPropagation();
+				if (card.customer) openKhata(card.customer);
+			});
 			if (card.stuck) {
 				const badge = el("span", "pipe-stuck", __("Stuck"));
 				badge.title = card.stuck_reason || "";
 				title.appendChild(badge);
 			}
+			const count = Number(card.document_count || (card.documents || card.orders || []).length || 0);
+			if (count > 1) title.appendChild(el("span", "pipe-count", String(count)));
 			box.appendChild(title);
-			const bits = [card.order_no || "", moneyText(card.amount, data.currency), __("{0} days in stage", [String(card.days || 0)])];
+			const bits = [moneyText(card.amount, data.currency)];
 			if (card.payment_status === "part_paid") bits.push(__("Part paid"));
 			if (card.payment_status === "overdue") bits.push(__("Overdue"));
 			if (card.payment_status === "paid") bits.push(__("Paid"));
@@ -3231,25 +3246,100 @@
 			box.appendChild(el("div", "pipe-meta", bits.filter(Boolean).join(" · ")));
 			box.appendChild(pipeBar(__("Primary"), card.primary));
 			box.appendChild(pipeBar(__("Secondary"), card.secondary));
-			(card.orders || []).forEach((order) => {
-				const nested = el("div", `pipe-order stage-${order.colour || "slate"}`);
-				nested.addEventListener("click", (event) => {
-					event.stopPropagation();
-					if (order.doctype && order.name) frappe.set_route("Form", order.doctype, order.name);
+			const docs = card.documents && card.documents.length ? card.documents : card.orders || [];
+			if (!docs.length && card.order_no) {
+				docs.push({
+					doctype: card.order_doctype,
+					name: card.order_no,
+					stage: card.stage,
+					stage_label: card.stage_label,
+					amount: card.amount,
+					days: card.days,
+					stuck: card.stuck,
+					colour: card.colour,
 				});
-				const orderBits = [order.stage_label, order.name, moneyText(order.amount, data.currency), __("{0}d", [String(order.days || 0)])];
-				if (order.stuck) orderBits.push(__("Stuck"));
-				nested.appendChild(el("div", "pipe-meta", orderBits.filter(Boolean).join(" · ")));
-				box.appendChild(nested);
+			}
+			docs.forEach((order) => box.appendChild(pipelineDocument(card, order, data)));
+			return box;
+		}
+
+		function pipelineDocument(card, order, data) {
+			const row = el("div", `pipe-order stage-${order.colour || "slate"}`);
+			row.addEventListener("click", (event) => {
+				event.stopPropagation();
+				if (order.doctype && order.name) openForm(order.doctype, order.name);
+				else openForm(card.order_doctype, card.order_no);
 			});
-			if (data.can_dispatch && ["sales_order", "invoiced", "goods_ready"].includes(card.stage)) {
+			const orderBits = [order.stage_label, order.name, moneyText(order.amount, data.currency), __("{0}d", [String(order.days || 0)])];
+			if (order.stuck) orderBits.push(__("Stuck"));
+			row.appendChild(el("div", "pipe-meta", orderBits.filter(Boolean).join(" · ")));
+			const actions = el("div", "pipe-actions");
+			actions.addEventListener("click", (event) => event.stopPropagation());
+			const next = pill(__("Next"), "target", (event) => {
+				event.stopPropagation();
+				moveStage(card, order, "");
+			});
+			next.style.minHeight = "44px";
+			actions.appendChild(next);
+			if (order.stuck || card.stuck) {
+				const clear = pill(__("Clear stuck"), "visit", (event) => {
+					event.stopPropagation();
+					moveStage(card, order, "clear");
+				});
+				clear.style.minHeight = "44px";
+				actions.appendChild(clear);
+			}
+			actions.appendChild(stageSelect(card, order, data));
+			if (data.can_dispatch && ["sales_order", "invoiced", "goods_ready"].includes(order.stage || card.stage)) {
 				const button = pill(__("Dispatch"), "stock", (event) => {
 					event.stopPropagation();
-					openDispatch([{ doctype: card.order_doctype, name: card.order_no, label: card.order_no }]);
+					openDispatch([{ doctype: order.doctype, name: order.name, label: order.name }]);
 				});
-				box.appendChild(button);
+				button.style.minHeight = "44px";
+				actions.appendChild(button);
 			}
-			return box;
+			row.appendChild(actions);
+			return row;
+		}
+
+		function stageSelect(card, order, data) {
+			const select = el("select", "pipe-move");
+			select.style.minHeight = "44px";
+			select.appendChild(optionNode("", __("Move to…")));
+			(data.stages || []).forEach((column) => {
+				if (!column.key || column.key === "none") return;
+				select.appendChild(optionNode(column.key, column.label));
+			});
+			select.addEventListener("click", (event) => event.stopPropagation());
+			select.addEventListener("change", (event) => {
+				event.stopPropagation();
+				const target = select.value;
+				select.value = "";
+				if (target) moveStage(card, order, target);
+			});
+			return select;
+		}
+
+		function moveStage(card, order, target) {
+			const doctype = (order && order.doctype) || card.order_doctype;
+			const name = (order && order.name) || card.order_no;
+			if (!doctype || !name) return;
+			frappe.call({
+				method: "melliflous_branding.pipeline_records.make_pipeline_move",
+				args: { source_doctype: doctype, source_name: name, target: target || "" },
+				callback(response) {
+					const message = (response && response.message) || {};
+					if (message.action === "receive_payment") openPayment(card);
+					else if (message.created && message.created.name) {
+						show(__("Draft {0} {1}", [message.created.doctype, message.created.name]));
+					} else if (message.created && message.created.error) {
+						show(message.created.error, true);
+					} else if (message.target_label) {
+						show(__("Moved to {0}", [message.target_label]));
+					}
+					loadPipeline();
+				},
+			});
 		}
 
 		function pipeBar(label, progress) {

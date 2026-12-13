@@ -20,7 +20,10 @@ from melliflous_branding.pipeline import (
 	derive_order,
 	dispatch_caption,
 	dispatch_sources,
+	documents_for_order,
+	next_stage,
 	order_timeline,
+	stage_transition,
 	progress_tone,
 	secondary_figures,
 	target_progress,
@@ -73,7 +76,24 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertEqual(invoiced["stage"], "invoiced")
 		self.assertEqual(invoiced["colour"], "indigo")
 		self.assertEqual(invoiced["hex"], "#4f46e5")
-		self.assertTrue(invoiced["stuck"])
+		self.assertFalse(invoiced["stuck"])
+		lingering = derive_order(
+			order(
+				kind="sales_order",
+				name="SO-LINGER",
+				date="2026-11-01",
+				status="To Deliver",
+				billed=1,
+				invoice_name="SI-LINGER",
+				invoice_date="2026-11-01",
+				invoice_amount=1000,
+				outstanding=1000,
+				due_date="2026-12-20",
+			),
+			TODAY,
+		)
+		self.assertEqual(lingering["stage"], "invoiced")
+		self.assertTrue(lingering["stuck"])
 
 		ready = derive_order(
 			order(
@@ -225,10 +245,12 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertEqual([row["key"] for row in board["stages"]], [row["key"] for row in STAGES])
 		self.assertEqual(columns["quotation"]["count"], 1)
 		self.assertEqual(columns["quotation"]["total"], 2500)
-		self.assertEqual(columns["invoiced"]["count"], 0)
+		self.assertEqual(columns["invoiced"]["count"], 1)
+		self.assertEqual(columns["invoiced"]["total"], 1000)
 		card = columns["quotation"]["cards"][0]
 		self.assertEqual(card["order_no"], "QTN-9")
-		self.assertEqual(len(card["orders"]), 2)
+		self.assertEqual(card["documents"][0]["name"], "QTN-9")
+		self.assertEqual(columns["invoiced"]["cards"][0]["documents"][0]["name"], "SO-1")
 		self.assertEqual(card["primary"]["tone"], "red")
 		self.assertEqual(card["primary"]["pct"], 45.0)
 		self.assertEqual(card["secondary"]["tone"], "green")
@@ -537,7 +559,7 @@ class PipelineStageTests(unittest.TestCase):
 			date(2026, 12, 31),
 		)
 		columns = {row["key"]: row for row in board["stages"]}
-		self.assertEqual(self._listed(columns["quotation"]), ("Quotation", ["SKG-QTN-2611-006"]))
+		self.assertEqual(self._listed(columns["quotation"]), ("Quotation", ["QTN-OLDER", "SKG-QTN-2611-006"]))
 		self.assertEqual(self._listed(columns["sales_order"]), ("Sales Order", ["SO-NOV"]))
 		self.assertEqual(self._listed(columns["invoiced"]), ("Sales Invoice", ["SI-NOV"]))
 		self.assertEqual(self._listed(columns["goods_ready"]), ("Sales Order", ["SO-PACK"]))
@@ -545,7 +567,7 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertEqual(self._listed(columns["payment"]), ("Sales Invoice", ["SI-LATE"]))
 		self.assertEqual(columns["none"]["list"]["doctype"], "Customer")
 		self.assertEqual(set(self._listed(columns["none"])[1]), {"Quiet Co", "Done Co"})
-		self.assertNotIn("QTN-OLDER", self._listed(columns["quotation"])[1])
+		self.assertIn("QTN-OLDER", self._listed(columns["quotation"])[1])
 		self.assertNotIn("DN-DONE", self._listed(columns["dispatched"])[1])
 		self.assertNotIn("SI-DONE", self._listed(columns["payment"])[1])
 		for column in board["stages"]:
@@ -579,6 +601,102 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertEqual(names[0], "in")
 		return column["list"]["doctype"], [name for name in names[1] if name != "__none__"]
 
+	def test_every_invoice_quotation_and_order_is_counted(self):
+		board = build_pipeline(
+			[
+				{
+					"customer": "Anil Traders",
+					"customer_name": "Anil Traders",
+					"orders": [
+						order(kind="quotation", name="QTN-1", customer="Anil Traders", date="2026-12-01", docstatus=0, status="Open", amount=100),
+						order(kind="quotation", name="QTN-2", customer="Anil Traders", date="2026-12-02", docstatus=0, status="Draft", amount=200),
+						order(kind="sales_order", name="SO-1", customer="Anil Traders", date="2026-12-01", status="To Bill", amount=50),
+						order(kind="sales_order", name="SO-2", customer="Anil Traders", date="2026-12-03", status="To Bill", amount=70),
+						order(
+							kind="sales_order",
+							name="SO-BILLED",
+							customer="Anil Traders",
+							date="2026-12-01",
+							status="To Deliver",
+							amount=6000,
+							per_billed=100,
+							invoices=[
+								{"name": "SI-1", "date": "2026-12-01", "amount": 1000, "outstanding": 1000, "paid": 0, "due_date": "2026-12-20"},
+								{"name": "SI-2", "date": "2026-12-02", "amount": 2000, "outstanding": 0, "paid": 2000},
+								{"name": "SI-3", "date": "2026-12-03", "amount": 3000, "outstanding": 3000, "paid": 0, "due_date": "2026-12-28"},
+							],
+						),
+					],
+				}
+			],
+			TODAY,
+			*MONTH,
+		)
+		columns = {row["key"]: row for row in board["stages"]}
+		self.assertEqual(columns["quotation"]["count"], 2)
+		self.assertEqual(columns["quotation"]["total"], 300)
+		self.assertEqual(set(self._listed(columns["quotation"])[1]), {"QTN-1", "QTN-2"})
+		self.assertEqual(columns["sales_order"]["count"], 2)
+		self.assertEqual(set(self._listed(columns["sales_order"])[1]), {"SO-1", "SO-2"})
+		self.assertNotIn("SO-BILLED", self._listed(columns["sales_order"])[1])
+		self.assertEqual(columns["invoiced"]["count"], 2)
+		self.assertEqual(columns["invoiced"]["total"], 4000)
+		self.assertEqual(set(self._listed(columns["invoiced"])[1]), {"SI-1", "SI-3"})
+		self.assertEqual(columns["payment"]["count"], 1)
+		self.assertEqual(self._listed(columns["payment"]), ("Sales Invoice", ["SI-2"]))
+		self.assertFalse(columns["payment"]["cards"][0]["stuck"])
+		self.assertEqual(len(documents_for_order(board and order(kind="invoice", name="SI-X", date="2026-12-01"), TODAY)), 1)
+		paid = derive_order(
+			order(
+				kind="invoice",
+				name="SI-ANIL",
+				date="2026-11-20",
+				invoice_name="SI-ANIL",
+				invoice_date="2026-11-20",
+				outstanding=0,
+				paid=4000,
+				amount=4000,
+			),
+			TODAY,
+		)
+		self.assertEqual(paid["stage"], "payment")
+		self.assertEqual(paid["payment_status"], "paid")
+		self.assertTrue(paid["complete"])
+		self.assertFalse(paid["stuck"])
+		self.assertEqual(next_stage("invoiced"), "goods_ready")
+		self.assertEqual(next_stage("payment"), "payment")
+		drafted = stage_transition(
+			{"doctype": "Quotation", "name": "QTN-1", "stage": "quotation", "customer": "Anil Traders", "company": "Foods"},
+			"",
+			TODAY,
+		)
+		self.assertEqual(drafted["target"], "sales_order")
+		self.assertEqual(drafted["create"], "Sales Order")
+		self.assertEqual(drafted["docstatus"], 0)
+		self.assertEqual(drafted["fields"]["custom_pipeline_stage"], "sales_order")
+		cleared = stage_transition({"doctype": "Sales Invoice", "name": "SI-1", "stage": "invoiced", "outstanding": 1000}, "clear", TODAY)
+		self.assertEqual(cleared["target"], "invoiced")
+		self.assertEqual(cleared["create"], "")
+		self.assertEqual(cleared["fields"]["custom_pipeline_stage_on"], "2026-12-01")
+		advanced = derive_order(
+			order(
+				kind="invoice",
+				name="SI-OLD",
+				date="2026-11-01",
+				invoice_date="2026-11-01",
+				outstanding=800,
+				pipeline_stage="goods_ready",
+				pipeline_stage_on="2026-12-01",
+			),
+			TODAY,
+		)
+		self.assertEqual(advanced["stage"], "goods_ready")
+		self.assertFalse(advanced["stuck"])
+		records = (PACKAGE / "pipeline_records.py").read_text()
+		self.assertIn("def make_pipeline_move", records)
+		self.assertIn("stage_transition", records)
+		self.assertNotIn(".submit(", records)
+
 	def test_the_card_the_hooks_and_the_colours_are_wired(self):
 		self.assertEqual(
 			match_request("", "melliflous_branding.pipeline_records.distributor_pipeline"),
@@ -602,6 +720,10 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertIn("Create & Edit", records)
 		self.assertIn("distributor_pipeline", page)
 		self.assertIn("make_dispatch_note", page)
+		self.assertIn("make_pipeline_move", page)
+		self.assertIn("Clear stuck", page)
+		self.assertIn("parties-khata", page)
+		self.assertIn("Next", page)
 		self.assertIn("Order timeline", page)
 		self.assertIn("#64748b", page)
 		self.assertIn("#2563eb", page)

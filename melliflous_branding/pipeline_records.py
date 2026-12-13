@@ -17,6 +17,8 @@ from melliflous_branding.pipeline import (
 	DETAIL_TO_FIELD,
 	DISPATCH_FIELD_DEFS,
 	GOODS_READY_FIELD,
+	PIPELINE_STAGE_FIELD,
+	PIPELINE_STAGE_ON_FIELD,
 	WATCHED_DOCTYPES,
 	apply_dispatch_cleaning,
 	build_pipeline,
@@ -27,6 +29,7 @@ from melliflous_branding.pipeline import (
 	money,
 	order_timeline,
 	secondary_figures,
+	stage_transition,
 )
 from melliflous_branding.targets import as_date, clean_text, month_bounds
 
@@ -49,8 +52,26 @@ def ensure_dispatch_fields() -> None:
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 	specs = {}
+	stage_fields = [dict(PIPELINE_STAGE_FIELD), dict(PIPELINE_STAGE_ON_FIELD)]
+	for doctype, anchor in (
+		("Quotation", "party_name"),
+		("Sales Order", "customer"),
+		("Sales Invoice", "customer"),
+	):
+		if not frappe.db.table_exists(doctype):
+			continue
+		rows = []
+		for field in stage_fields:
+			spec = dict(field)
+			spec["insert_after"] = anchor
+			rows.append(spec)
+		if doctype == "Sales Invoice":
+			ready = dict(GOODS_READY_FIELD)
+			ready["insert_after"] = "customer"
+			rows.append(ready)
+		specs[doctype] = rows
 	if frappe.db.table_exists("Sales Order"):
-		specs["Sales Order"] = [dict(GOODS_READY_FIELD)]
+		specs["Sales Order"] = [dict(GOODS_READY_FIELD)] + specs.get("Sales Order", [])
 	if frappe.db.table_exists("Delivery Note"):
 		specs["Delivery Note"] = [dict(row) for row in DISPATCH_FIELD_DEFS]
 	if specs:
@@ -59,7 +80,7 @@ def ensure_dispatch_fields() -> None:
 
 @frappe.whitelist()
 def distributor_pipeline(company=None, territory=None, month=None, stage=None):
-	"""The All distributors board. One box in the column of the latest open order."""
+	"""The All distributors board. Every open quotation, order, and invoice is counted."""
 	from melliflous_branding.company_records import refuse_company
 	from melliflous_branding.distributor_records import _require_360, _visible_profiles
 	from melliflous_branding.target_records import company_currency
@@ -165,6 +186,118 @@ def make_dispatch_note(source_doctype, source_name, details=None):
 	if int(note.docstatus or 0) != 0:
 		frappe.throw(_("The delivery note was not left as a draft."))
 	return {"doctype": "Delivery Note", "name": note.name, "docstatus": 0}
+
+
+@frappe.whitelist()
+def make_pipeline_move(source_doctype, source_name, target=None):
+	"""Move one document to another pipeline stage and draft the next record.
+
+	The source is not submitted again. A new Sales Order, Sales Invoice, or
+	Delivery Note is left as a draft. Payments opens the receive-payment dialog.
+	"""
+	from melliflous_branding.company_records import assert_customer_visible, refuse_company
+	from melliflous_branding.distributor_records import _require_360
+
+	user = _require_360()
+	if not _may_dispatch(user):
+		frappe.throw(_("Moving a stage needs Create & Edit on Distributor 360."), frappe.PermissionError)
+	source_doctype = clean_text(source_doctype)
+	source_name = clean_text(source_name)
+	if source_doctype not in {"Quotation", "Sales Order", "Sales Invoice"}:
+		frappe.throw(_("Move a quotation, sales order, or sales invoice."))
+	if not source_name or not frappe.db.exists(source_doctype, source_name):
+		frappe.throw(_("That document was not found."))
+	source = frappe.get_doc(source_doctype, source_name)
+	if int(source.docstatus or 0) == 2:
+		frappe.throw(_("This document is cancelled."))
+	refuse_company(getattr(source, "company", None), user)
+	customer = source.get("customer") or (source.get("party_name") if source_doctype == "Quotation" else "")
+	if customer:
+		assert_customer_visible(customer, user)
+	current = clean_text(source.get("custom_pipeline_stage"))
+	if not current:
+		current = {"Quotation": "quotation", "Sales Order": "sales_order", "Sales Invoice": "invoiced"}[source_doctype]
+	try:
+		plan = stage_transition(
+			{
+				"doctype": source_doctype,
+				"name": source.name,
+				"stage": current,
+				"customer": customer,
+				"company": source.get("company"),
+				"outstanding": source.get("outstanding_amount"),
+			},
+			target,
+			getdate(frappe.utils.today()),
+		)
+	except ValueError as exc:
+		frappe.throw(str(exc))
+	# Submitted invoices are not writable. The stage marker is the only field
+	# updated here, and only after the Distributor 360 edit check above.
+	source.flags.ignore_permissions = True
+	for field, value in plan["fields"].items():
+		if source.meta.get_field(field):
+			source.db_set(field, value, update_modified=True)
+	source.flags.ignore_permissions = False
+	created = _draft_next(source, plan["create"], user)
+	return {
+		"target": plan["target"],
+		"target_label": plan["target_label"],
+		"action": plan["action"],
+		"customer": plan["customer"],
+		"company": plan["company"],
+		"outstanding": plan["outstanding"],
+		"created": created,
+		"docstatus": 0,
+	}
+
+
+def _draft_next(source, create, user):
+	if not create:
+		return None
+	if not frappe.has_permission(create, "create", user=user):
+		return {"doctype": create, "name": "", "docstatus": 0, "error": f"You cannot create a {create}."}
+	try:
+		if create == "Delivery Note":
+			if int(source.docstatus or 0) != 1:
+				return {"doctype": create, "name": "", "docstatus": 0, "error": "Submit the order before a delivery note."}
+			note = _mapped_note(source)
+			note.docstatus = 0
+			note.flags.ignore_permissions = False
+			note.insert()
+			return {"doctype": "Delivery Note", "name": note.name, "docstatus": 0}
+		mapped = _mapped_selling(source, create)
+		if mapped is None:
+			return {"doctype": create, "name": "", "docstatus": 0, "error": f"Could not draft a {create}."}
+		mapped.docstatus = 0
+		mapped.flags.ignore_permissions = False
+		mapped.insert()
+		if int(mapped.docstatus or 0) != 0:
+			frappe.throw(_("The next document was not left as a draft."))
+		return {"doctype": create, "name": mapped.name, "docstatus": 0}
+	except Exception as exc:
+		frappe.log_error(title="Pipeline stage move")
+		return {"doctype": create, "name": "", "docstatus": 0, "error": clean_text(getattr(exc, "message", None) or exc)}
+
+
+def _mapped_selling(source, create):
+	mapper = None
+	try:
+		if create == "Sales Order" and source.doctype == "Quotation":
+			from erpnext.selling.doctype.quotation.quotation import make_sales_order as mapper
+		elif create == "Sales Invoice" and source.doctype == "Sales Order":
+			from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as mapper
+		elif create == "Sales Invoice" and source.doctype == "Quotation":
+			from erpnext.selling.doctype.quotation.quotation import make_sales_invoice as mapper
+	except Exception:
+		mapper = None
+	if not mapper:
+		return None
+	mapped = mapper(source.name)
+	if isinstance(mapped, dict):
+		mapped = frappe.get_doc(mapped)
+	mapped.docstatus = 0
+	return mapped
 
 
 def _may_dispatch(user=None) -> bool:
@@ -281,6 +414,25 @@ def _sales_order_fact(order, invoices, notes, picks) -> dict:
 		"dn_name": (note or {}).get("name") or "",
 		"dispatch_date": (note or {}).get("dispatch_date") or (note or {}).get("posting_date"),
 		"vehicle": (note or {}).get("vehicle") or "",
+		"pipeline_stage": order.get("pipeline_stage") or "",
+		"pipeline_stage_on": order.get("pipeline_stage_on"),
+		"invoices": [
+			{
+				"name": row.get("name"),
+				"date": row.get("posting_date"),
+				"amount": row.get("amount"),
+				"outstanding": row.get("outstanding"),
+				"paid": max(0.0, money(row.get("grand") or row.get("amount")) - money(row.get("outstanding"))),
+				"due_date": row.get("due_date"),
+				"status": row.get("status"),
+				"docstatus": row.get("docstatus") or 1,
+				"pipeline_stage": row.get("pipeline_stage") or "",
+				"pipeline_stage_on": row.get("pipeline_stage_on"),
+				"goods_ready": row.get("goods_ready"),
+				"dispatched": 0,
+			}
+			for row in billed_rows
+		],
 	}
 
 
@@ -305,13 +457,15 @@ def _invoice_fact(invoice, notes) -> dict:
 		"outstanding": outstanding,
 		"paid": max(0.0, grand - outstanding),
 		"due_date": invoice.get("due_date"),
-		"goods_ready": bool(note) or any(flag_row(row, "goods_ready") for row in drafts),
+		"goods_ready": bool(note) or flag_row(invoice, "goods_ready") or any(flag_row(row, "goods_ready") for row in drafts),
 		"goods_ready_on": (note or {}).get("posting_date"),
 		"dispatched": bool(note),
 		"dn_docstatus": int((note or {}).get("docstatus") or 0),
 		"dn_name": (note or {}).get("name") or "",
 		"dispatch_date": (note or {}).get("dispatch_date") or (note or {}).get("posting_date"),
 		"vehicle": (note or {}).get("vehicle") or "",
+		"pipeline_stage": invoice.get("pipeline_stage") or "",
+		"pipeline_stage_on": invoice.get("pipeline_stage_on"),
 	}
 
 
@@ -324,6 +478,8 @@ def _quotation_fact(quote) -> dict:
 		"amount": quote.get("amount"),
 		"status": quote.get("status"),
 		"docstatus": quote.get("docstatus") or 0,
+		"pipeline_stage": quote.get("pipeline_stage") or "",
+		"pipeline_stage_on": quote.get("pipeline_stage_on"),
 	}
 
 
@@ -352,13 +508,14 @@ def _sales_orders(customers, company, start, end):
 	goods = ", `custom_goods_ready` as goods_ready" if "custom_goods_ready" in columns else ", 0 as goods_ready"
 	per_billed = ", `per_billed` as per_billed" if "per_billed" in columns else ", 0 as per_billed"
 	status = ", `status` as status" if "status" in columns else ", '' as status"
+	stage_sql = _stage_sql(columns)
 	rows = []
 	for chunk in _chunks(customers):
 		rows.extend(
 			frappe.db.sql(
 				f"""
 				select name, customer, transaction_date, docstatus, {amount} as amount
-					{status} {per_billed} {goods}
+					{status} {per_billed} {goods} {stage_sql}
 				from `tabSales Order`
 				where docstatus = 1 and customer in %s and company = %s
 					and transaction_date between %s and %s
@@ -375,7 +532,7 @@ def _sales_orders(customers, company, start, end):
 			frappe.db.sql(
 				f"""
 				select name, customer, transaction_date, docstatus, {amount} as amount
-					{status} {per_billed} {goods}
+					{status} {per_billed} {goods} {stage_sql}
 				from `tabSales Order`
 				where docstatus = 1 and customer in %s and company = %s
 					and ifnull(status, '') not in ('Completed', 'Closed', 'Cancelled')
@@ -402,6 +559,8 @@ def _invoices(customers, company, start, end):
 	is_return = "`is_return`" if "is_return" in columns else "0"
 	grand = "`grand_total`" if "grand_total" in columns else amount
 	status = "`status`" if "status" in columns else "''"
+	stage_sql = _stage_sql(columns)
+	goods = ", `custom_goods_ready` as goods_ready" if "custom_goods_ready" in columns else ""
 	rows = []
 	for chunk in _chunks(customers):
 		rows.extend(
@@ -410,6 +569,7 @@ def _invoices(customers, company, start, end):
 				select name, customer, posting_date, docstatus,
 					{amount} as amount, {grand} as grand, {outstanding} as outstanding,
 					{due} as due_date, {is_return} as is_return, {status} as status
+					{goods} {stage_sql}
 				from `tabSales Invoice`
 				where docstatus = 1 and customer in %s and company = %s
 					and (
@@ -463,6 +623,7 @@ def _quotations(customers, company, start, end):
 		return []
 	company_sql = "and company = %s" if "company" in columns else ""
 	who = "and ifnull(quotation_to, 'Customer') = 'Customer'" if "quotation_to" in columns else ""
+	stage_sql = _stage_sql(columns)
 	rows = []
 	for chunk in _chunks(customers):
 		params = [chunk, start, end]
@@ -472,7 +633,7 @@ def _quotations(customers, company, start, end):
 			frappe.db.sql(
 				f"""
 				select name, `{party}` as customer, transaction_date, docstatus, status,
-					{amount} as amount
+					{amount} as amount {stage_sql}
 				from `tabQuotation`
 				where docstatus < 2 and `{party}` in %s
 					{company_sql} {who}
@@ -757,6 +918,16 @@ def _plain_source(doc) -> dict:
 
 def _columns(doctype) -> set:
 	return set(frappe.db.get_table_columns(doctype) or [])
+
+
+def _stage_sql(columns) -> str:
+	stage = ", `custom_pipeline_stage` as pipeline_stage" if "custom_pipeline_stage" in columns else ", '' as pipeline_stage"
+	when = (
+		", `custom_pipeline_stage_on` as pipeline_stage_on"
+		if "custom_pipeline_stage_on" in columns
+		else ", null as pipeline_stage_on"
+	)
+	return stage + when
 
 
 def _amount(columns) -> str | None:

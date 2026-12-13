@@ -47,6 +47,7 @@ def run_post_migrate():
 		("Distributor and van access", _floor_access),
 		("Quick Actions workspace", _quick_actions),
 		("Manual e-invoice", _einvoice),
+		("Inline payment", _inline_payment),
 	)
 	for label, step in steps:
 		run_migrate_step(label, step)
@@ -188,3 +189,9 @@ def _einvoice():
 	from melliflous_branding.invoice_admin_records import keep_einvoice_manual
 
 	keep_einvoice_manual()
+
+
+def _inline_payment():
+	from melliflous_branding.inline_payment_records import ensure_inline_payment
+
+	ensure_inline_payment()

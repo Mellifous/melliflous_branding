@@ -1,0 +1,17 @@
+{
+ "doctype": "Page",
+ "icon": "bar-chart",
+ "module": "Melliflous Branding",
+ "name": "smart-reports",
+ "page_name": "smart-reports",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Sales Manager"},
+  {"role": "Accounts Manager"},
+  {"role": "Accounts User"},
+  {"role": "Distributor & Van Manager"}
+ ],
+ "standard": "Yes",
+ "system_page": 1,
+ "title": "Smart Reports"
+}

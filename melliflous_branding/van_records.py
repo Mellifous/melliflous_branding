@@ -54,6 +54,26 @@ from melliflous_branding.vans import (
 )
 
 VAN_FIELDS = {
+	"Quotation": [
+		{
+			"fieldname": "custom_van",
+			"label": "Van",
+			"fieldtype": "Link",
+			"options": "Van",
+			"insert_after": "party_name",
+			"search_index": 1,
+		}
+	],
+	"Sales Order": [
+		{
+			"fieldname": "custom_van",
+			"label": "Van",
+			"fieldtype": "Link",
+			"options": "Van",
+			"insert_after": "customer",
+			"search_index": 1,
+		}
+	],
 	"Sales Invoice": [
 		{
 			"fieldname": "custom_van",
@@ -468,6 +488,9 @@ def vans_dashboard(company=None, division=None, preset="MTD", start=None, end=No
 	beats = _beats(codes) if codes else []
 	transfers = _transfers(company, division, start_d, end_d)
 	payload = assemble_dashboard(vans, reports, invoices, beats, transfers, day, start_d, end_d)
+	from melliflous_branding.vans import selling_documents
+
+	payload["selling"] = selling_documents(_selling_docs(codes, start_d, end_d) if codes else [])
 	payload["show_owner_banner"] = show_owner_banner(frappe.session.user, frappe.get_roles(frappe.session.user))
 	payload["stock"] = _stock(vans)
 	payload["report"] = build_report_views(vans, reports, lines, start_d, end_d)
@@ -599,6 +622,50 @@ def _report_lines(reports):
 			}
 		)
 	return lines
+
+
+def _selling_docs(vans, start, end):
+	"""Quotations, sales orders, and invoices for these vans. None are folded into one row."""
+	rows = []
+	specs = (
+		("Quotation", "transaction_date", "party_name"),
+		("Sales Order", "transaction_date", "customer"),
+		("Sales Invoice", "posting_date", "customer"),
+	)
+	for doctype, date_field, party in specs:
+		if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, "custom_van"):
+			continue
+		amount = "grand_total" if frappe.db.has_column(doctype, "grand_total") else "name"
+		fields = ["name", "custom_van as van", f"{date_field} as posting_date"]
+		if frappe.db.has_column(doctype, party):
+			fields.append(f"{party} as customer")
+		if amount != "name":
+			fields.append(f"{amount} as grand_total")
+		if frappe.db.has_column(doctype, "status"):
+			fields.append("status")
+		found = frappe.get_all(
+			doctype,
+			filters={
+				"custom_van": ["in", list(vans)],
+				date_field: ["between", [_iso(start), _iso(end)]],
+				"docstatus": ["<", 2],
+			},
+			fields=fields,
+			limit=500,
+		)
+		for row in found:
+			rows.append(
+				{
+					"doctype": doctype,
+					"name": row.get("name"),
+					"van": row.get("van"),
+					"customer": row.get("customer"),
+					"posting_date": row.get("posting_date"),
+					"grand_total": row.get("grand_total"),
+					"status": row.get("status"),
+				}
+			)
+	return rows
 
 
 def _invoices(vans, start, end):

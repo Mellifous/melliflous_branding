@@ -1,0 +1,19 @@
+{
+ "doctype": "Page",
+ "icon": "camera",
+ "module": "Melliflous Branding",
+ "name": "bill-scanner",
+ "page_name": "bill-scanner",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Sales Manager"},
+  {"role": "Sales User"},
+  {"role": "Accounts User"},
+  {"role": "Accounts Manager"},
+  {"role": "Purchase User"},
+  {"role": "Purchase Manager"}
+ ],
+ "standard": "Yes",
+ "system_page": 1,
+ "title": "Bill Scanner"
+}

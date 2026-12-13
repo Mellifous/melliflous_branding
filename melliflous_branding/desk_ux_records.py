@@ -1,0 +1,982 @@
+# Copyright (c) 2026, Melliflous and contributors
+# License: MIT. See license.txt
+"""One call per screen. Company and division come from the desk switchers.
+
+Documents created here are real ERPNext documents, so Distributor 360 and
+Vans 360 read them on the next open. Nothing is copied into a second store.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from datetime import timedelta
+
+import frappe
+from frappe import _
+from frappe.utils import cint, getdate
+
+from melliflous_branding.company_records import refuse_company
+from melliflous_branding.desk_ux import (
+	account_cards,
+	allowed_company,
+	bill_profit,
+	cash_bank_total,
+	gst_exports,
+	khata_timeline,
+	latest_transactions,
+	match_item,
+	match_party,
+	parse_bill_text,
+	party_tone,
+	receivable_ageing,
+	reminder_message,
+	sales_chart,
+	stock_health,
+	van_transfer,
+	whatsapp_link,
+)
+from melliflous_branding.payments import MODES, money
+
+
+def _user():
+	user = frappe.session.user
+	if not user or user == "Guest":
+		frappe.throw(_("Please log in."), frappe.PermissionError)
+	return user
+
+
+def _company(company) -> str:
+	_user()
+	from melliflous_branding.companies import get_permitted_companies, sees_all_companies
+
+	requested = " ".join(str(company or "").split()) or frappe.defaults.get_user_default("company")
+	if not requested:
+		frappe.throw(_("Pick a company."))
+	view_all = False
+	try:
+		email = frappe.db.get_value("User", frappe.session.user, "email") or ""
+		view_all = sees_all_companies(frappe.session.user, email, frappe.get_roles())
+	except Exception:
+		view_all = False
+	if not view_all:
+		refuse_company(requested)
+	chosen = allowed_company(requested, get_permitted_companies(), view_all)
+	if not chosen and not view_all:
+		frappe.throw(_("You cannot open this company."), frappe.PermissionError)
+	return chosen or requested
+
+
+def _division(company, division) -> str:
+	from melliflous_branding.division_records import resolve_division
+
+	return resolve_division(company, division or frappe.defaults.get_user_default("division")) or ""
+
+
+def _can(doctype, ptype="read") -> bool:
+	try:
+		return bool(frappe.has_permission(doctype, ptype))
+	except Exception:
+		return False
+
+
+@frappe.whitelist()
+def load_command_home(company=None, division=None) -> dict:
+	company = _company(company)
+	division = _division(company, division)
+	today = getdate(frappe.utils.today())
+	days = [(today - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
+	primary = _sum_by_day("Sales Invoice", "posting_date", "base_grand_total", company, division, days[0], days[-1])
+	secondary = _secondary_by_day(company, division, days[0], days[-1])
+	chart = sales_chart(days, primary, secondary)
+	accounts = _account_balances(company) if _can("Account") else []
+	bins, low = _stock_rows(company)
+	return {
+		"company": company,
+		"division": division,
+		"kpis": {
+			"to_collect": _outstanding("Sales Invoice", "customer", company, division) if _can("Sales Invoice") else 0,
+			"to_pay": _outstanding("Purchase Invoice", "supplier", company, division) if _can("Purchase Invoice") else 0,
+			"cash_bank": cash_bank_total(accounts),
+			"stock_value": stock_health(bins, _expiring(today), today)["stock_value"],
+			"low_stock": stock_health(low, [], today)["low_stock"],
+			"expiring": stock_health([], _expiring(today), today)["expiring"],
+			"van_cash": _van_cash(company, division),
+		},
+		"chart": chart,
+		"transactions": latest_transactions(_recent(company, division)),
+		"accounts": account_cards(accounts),
+	}
+
+
+@frappe.whitelist()
+def parties(company=None, division=None, bucket="all", search="", party_type="") -> dict:
+	company = _company(company)
+	division = _division(company, division)
+	rows = []
+	if party_type in {"", "Customer"} and _can("Customer"):
+		rows.extend(_party_rows("Customer", "customer_name", "Sales Invoice", "customer", company, division))
+	if party_type in {"", "Supplier"} and _can("Supplier"):
+		rows.extend(_party_rows("Supplier", "supplier_name", "Purchase Invoice", "supplier", company, division))
+	text = " ".join(str(search or "").split()).casefold()
+	if text:
+		rows = [row for row in rows if text in " ".join([row["name"], row["party_name"], row["mobile"], row["group"]]).casefold()]
+	if bucket == "collect":
+		rows = [row for row in rows if row["balance"] > 0]
+	elif bucket == "pay":
+		rows = [row for row in rows if row["balance"] < 0]
+	rows.sort(key=lambda row: (-abs(row["balance"]), row["party_name"].casefold()))
+	collect = round(sum(row["balance"] for row in rows if row["balance"] > 0), 2)
+	pay = round(sum(-row["balance"] for row in rows if row["balance"] < 0), 2)
+	return {"company": company, "division": division, "rows": rows[:300], "to_collect": collect, "to_pay": pay}
+
+
+@frappe.whitelist()
+def party_detail(party_type, party, company=None, division=None, date_from=None, date_to=None) -> dict:
+	company = _company(company)
+	party_type = party_type if party_type in {"Customer", "Supplier"} else ""
+	if not party_type or not party or not _can(party_type):
+		frappe.throw(_("Choose a party."), frappe.PermissionError)
+	rows = frappe.get_list(party_type, filters={"name": party}, fields=["name", "*"], limit=1)
+	if not rows:
+		frappe.throw(_("That party is not available."), frappe.PermissionError)
+	header = rows[0]
+	entries = _khata_entries(party_type, party, company, date_from, date_to)
+	timeline = khata_timeline(entries)
+	balance = timeline[-1]["balance"] if timeline else 0
+	overdue = [row for row in entries if row.get("overdue")]
+	mobile = header.get("mobile_no") or header.get("mobile") or ""
+	message = reminder_message(header.get("customer_name") or header.get("supplier_name") or party, max(balance, 0) if party_type == "Customer" else max(-balance, 0), overdue)
+	return {
+		"party_type": party_type,
+		"party": party,
+		"party_name": header.get("customer_name") or header.get("supplier_name") or party,
+		"mobile": mobile,
+		"group": header.get("customer_group") or header.get("supplier_group") or "",
+		"balance": balance,
+		"tone": party_tone(balance),
+		"overdue": round(sum(money(row.get("amount")) for row in overdue), 2),
+		"whatsapp": whatsapp_link(mobile, message),
+		"timeline": timeline,
+		"transactions": _party_docs(party_type, party, company),
+		"items": _item_wise(party_type, party, company),
+		"modes": list(MODES[:3]),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def party_payment(party_type, party, company, direction, amount, mode="Cash", posting_date=None) -> dict:
+	"""You Got or You Gave. Two clicks: amount, then save. The entry is submitted when allowed."""
+	company = _company(company)
+	if not _can("Payment Entry", "create"):
+		frappe.throw(_("You cannot create a Payment Entry."), frappe.PermissionError)
+	party_type = party_type if party_type in {"Customer", "Supplier"} else ""
+	direction = "got" if str(direction or "").casefold() in {"got", "you got", "receive"} else "gave"
+	amount = money(amount)
+	if not party_type or not party or amount <= 0:
+		frappe.throw(_("Enter the party and the amount."))
+	if direction == "got" and party_type == "Customer":
+		from melliflous_branding.payment_records import receive_payment
+
+		return receive_payment(
+			{"customer": party, "company": company, "amount": amount, "mode": mode, "posting_date": posting_date, "submit": 1, "confirmed": 1}
+		)
+	if direction == "gave" and party_type == "Supplier":
+		return _pay_party("Pay", "Supplier", party, company, amount, mode, posting_date)
+	if direction == "got" and party_type == "Supplier":
+		return _pay_party("Receive", "Supplier", party, company, amount, mode, posting_date)
+	return _credit_customer(party, company, amount, mode, posting_date)
+
+
+@frappe.whitelist()
+def load_cashbook(company=None, division=None) -> dict:
+	company = _company(company)
+	division = _division(company, division)
+	accounts = _account_balances(company) if _can("Account") else []
+	return {
+		"company": company,
+		"division": division,
+		"accounts": account_cards(accounts),
+		"van_cash": _van_cash(company, division),
+		"rows": _cash_rows(company, division),
+		"modes": list(MODES[:3]),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def cashbook_entry(kind, company, amount, account=None, second_account=None, party_type=None, party=None, expense_account=None, notes="", posting_date=None, division=None, van_holder=None) -> dict:
+	company = _company(company)
+	division = _division(company, division)
+	kind = str(kind or "").casefold().replace(" ", "_")
+	amount = money(amount)
+	if amount <= 0:
+		frappe.throw(_("Enter the amount."))
+	if not _can("Payment Entry", "create") and kind != "expense":
+		frappe.throw(_("You cannot create a Payment Entry."), frappe.PermissionError)
+	day = posting_date or frappe.utils.today()
+	created = []
+	if kind == "money_in":
+		created.append(_simple_payment("Receive", party_type or "Customer", party, company, amount, account, day, notes))
+	elif kind == "money_out":
+		created.append(_simple_payment("Pay", party_type or "Supplier", party, company, amount, account, day, notes))
+	elif kind == "transfer":
+		created.append(_internal_transfer(company, account, second_account, amount, day, notes))
+		holder = " ".join(str(van_holder or "").split())
+		if holder and frappe.db.table_exists("Cash Transfer") and _can("Cash Transfer", "create"):
+			payload = van_transfer(company, division, holder, second_account or account, amount, day, notes)
+			doc = frappe.get_doc(payload)
+			doc.insert()
+			created.append({"doctype": "Cash Transfer", "name": doc.name})
+	elif kind == "expense":
+		created.append(_expense(company, expense_account, account, amount, day, party_type, party, notes))
+	else:
+		frappe.throw(_("Choose money in, money out, a transfer, or an expense."))
+	return {"created": [row for row in created if row]}
+
+
+@frappe.whitelist()
+def scan_bill(filename=None, filedata=None) -> dict:
+	_user()
+	text, source = _extract_text(filename, filedata)
+	parsed = parse_bill_text(text)
+	parsed["source"] = source or parsed.get("source") or "parser"
+	company = frappe.defaults.get_user_default("company")
+	if company:
+		try:
+			company = _company(company)
+		except Exception:
+			company = ""
+	parsed["party_match"] = ""
+	parsed["items"] = parsed.get("items") or []
+	if company and parsed.get("party"):
+		parsed["party_match"] = _match_named_party(parsed["party"], company)
+	if company:
+		parsed["items"] = _match_lines(parsed["items"])
+	return parsed
+
+
+@frappe.whitelist(methods=["POST"])
+def create_scanned_draft(side, company, payload=None) -> dict:
+	company = _company(company)
+	side = "Purchase Invoice" if str(side or "").casefold().startswith("purchase") else "Sales Invoice"
+	if not _can(side, "create"):
+		frappe.throw(_("You cannot create this invoice."), frappe.PermissionError)
+	if isinstance(payload, str):
+		payload = json.loads(payload) if payload else {}
+	payload = payload or {}
+	doc = frappe.new_doc(side)
+	doc.company = company
+	party = payload.get("party_match") or payload.get("party")
+	if side == "Sales Invoice":
+		doc.customer = party
+	else:
+		doc.supplier = party
+	if payload.get("date"):
+		doc.posting_date = payload.get("date")
+		if doc.meta.has_field("set_posting_time"):
+			doc.set_posting_time = 1
+	if payload.get("invoice_no") and doc.meta.has_field("bill_no"):
+		doc.bill_no = payload.get("invoice_no")
+	for line in payload.get("items") or []:
+		if not (line.get("item_code") or line.get("item")):
+			continue
+		doc.append(
+			"items",
+			{
+				"item_code": line.get("item_code") or line.get("item"),
+				"qty": line.get("qty") or 1,
+				"rate": line.get("rate") or 0,
+			},
+		)
+	doc.docstatus = 0
+	doc.insert()
+	if int(doc.docstatus or 0) != 0:
+		frappe.throw(_("The invoice was not left as a draft."))
+	return {"doctype": side, "name": doc.name, "docstatus": 0}
+
+
+@frappe.whitelist()
+def smart_report(report, company=None, division=None) -> dict:
+	company = _company(company)
+	division = _division(company, division)
+	report = str(report or "ageing").casefold()
+	today = getdate(frappe.utils.today())
+	if report == "profit":
+		rows = bill_profit(_profit_rows(company, division))
+	elif report == "stock":
+		bins, low = _stock_rows(company)
+		rows = {"health": stock_health(bins, _expiring(today), today), "low": low[:40], "expiring": _expiring(today)[:40]}
+	elif report == "staff":
+		rows = _staff_sales(company, division)
+	elif report == "gst":
+		rows = gst_exports()
+	else:
+		report = "ageing"
+		rows = receivable_ageing(_ageing_rows(company, division), today)
+	return {"report": report, "company": company, "division": division, "rows": rows}
+
+
+def _outstanding(doctype, party_field, company, division) -> float:
+	if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, "outstanding_amount"):
+		return 0.0
+	division_sql, params = _division_sql(doctype, division, [company])
+	row = frappe.db.sql(
+		f"""
+		select coalesce(sum(outstanding_amount), 0)
+		from `tab{doctype}`
+		where docstatus = 1 and outstanding_amount > 0 and company = %s {division_sql}
+		""",
+		tuple(params),
+	)
+	return money(row[0][0] if row else 0)
+
+
+def _sum_by_day(doctype, date_field, amount_field, company, division, start, end) -> dict:
+	if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, amount_field):
+		return {}
+	division_sql, params = _division_sql(doctype, division, [start, end, company])
+	rows = frappe.db.sql(
+		f"""
+		select {date_field} as day, coalesce(sum({amount_field}), 0) as amount
+		from `tab{doctype}`
+		where docstatus = 1 and {date_field} between %s and %s and company = %s {division_sql}
+		group by {date_field}
+		""",
+		tuple(params),
+		as_dict=True,
+	)
+	return {str(row.day)[:10]: money(row.amount) for row in rows}
+
+
+def _secondary_by_day(company, division, start, end) -> dict:
+	"""Van Daily Report sales. Sales Invoices are not added again."""
+	if not frappe.db.table_exists("Van Daily Report"):
+		return {}
+	params = [start, end]
+	company_sql = ""
+	if company and frappe.db.has_column("Van Daily Report", "company"):
+		company_sql = "and company = %s"
+		params.append(company)
+	division_sql, params = _division_sql("Van Daily Report", division, params)
+	rows = frappe.db.sql(
+		f"""
+		select date as day, coalesce(sum(sales), 0) as amount
+		from `tabVan Daily Report`
+		where docstatus = 1 and date between %s and %s {company_sql} {division_sql}
+		group by date
+		""",
+		tuple(params),
+		as_dict=True,
+	)
+	return {str(row.day)[:10]: money(row.amount) for row in rows}
+
+
+def _division_sql(doctype, division, params) -> tuple:
+	if division and frappe.db.has_column(doctype, "division"):
+		params.append(division)
+		return "and division = %s", params
+	return "", params
+
+
+def _account_balances(company) -> list:
+	if not frappe.db.table_exists("Account") or not frappe.db.table_exists("GL Entry"):
+		return []
+	rows = frappe.db.sql(
+		"""
+		select acc.name as account, acc.account_type as account_type,
+			coalesce(sum(gl.debit - gl.credit), 0) as balance
+		from `tabAccount` acc
+		left join `tabGL Entry` gl on gl.account = acc.name and gl.is_cancelled = 0
+		where acc.company = %s and acc.is_group = 0 and acc.account_type in ('Cash', 'Bank')
+		group by acc.name, acc.account_type
+		order by acc.account_type, acc.name
+		""",
+		(company,),
+		as_dict=True,
+	)
+	return rows
+
+
+def _stock_rows(company):
+	if not frappe.db.table_exists("Bin") or not frappe.db.table_exists("Warehouse"):
+		return [], []
+	bins = frappe.db.sql(
+		"""
+		select coalesce(sum(b.stock_value), 0) as stock_value
+		from `tabBin` b
+		inner join `tabWarehouse` w on w.name = b.warehouse
+		where w.company = %s
+		""",
+		(company,),
+		as_dict=True,
+	)
+	low = []
+	if frappe.db.table_exists("Item Reorder"):
+		low = frappe.db.sql(
+			"""
+			select b.item_code, b.warehouse, b.actual_qty as qty, ir.warehouse_reorder_level as reorder_level, b.stock_value
+			from `tabItem Reorder` ir
+			inner join `tabBin` b on b.item_code = ir.parent and b.warehouse = ir.warehouse
+			inner join `tabWarehouse` w on w.name = b.warehouse
+			where w.company = %s and b.actual_qty < ir.warehouse_reorder_level
+			limit 40
+			""",
+			(company,),
+			as_dict=True,
+		)
+	return bins, low
+
+
+def _expiring(today) -> list:
+	if not frappe.db.table_exists("Batch") or not frappe.db.has_column("Batch", "expiry_date"):
+		return []
+	end = getdate(today) + timedelta(days=60)
+	qty = "batch_qty" if frappe.db.has_column("Batch", "batch_qty") else "1"
+	return frappe.db.sql(
+		f"""
+		select name, item, expiry_date, {qty} as qty
+		from `tabBatch`
+		where expiry_date between %s and %s and ifnull(disabled, 0) = 0
+		limit 40
+		""",
+		(today, end),
+		as_dict=True,
+	)
+
+
+def _van_cash(company, division) -> float:
+	from melliflous_branding.vans import cash_balances
+
+	if not frappe.db.table_exists("Van Daily Report"):
+		return 0.0
+	filters = {"docstatus": 1}
+	if company and frappe.db.has_column("Van Daily Report", "company"):
+		filters["company"] = company
+	if division and frappe.db.has_column("Van Daily Report", "division"):
+		filters["division"] = division
+	try:
+		reports = frappe.get_list("Van Daily Report", filters=filters, fields=["cash_held_by", "cash"], limit=500)
+	except Exception:
+		return 0.0
+	transfers = []
+	if frappe.db.table_exists("Cash Transfer"):
+		try:
+			transfers = frappe.get_list(
+				"Cash Transfer",
+				filters={"company": company} if company else {},
+				fields=["from_holder", "to_holder", "to_bank", "amount"],
+				limit=200,
+			)
+		except Exception:
+			transfers = []
+	rows = cash_balances(reports, transfers)
+	return round(sum(money(row.get("balance")) for row in rows if money(row.get("balance")) > 0), 2)
+
+
+def _recent(company, division) -> list:
+	found = []
+	specs = (
+		("Sales Invoice", "posting_date", "customer_name", "grand_total"),
+		("Purchase Invoice", "posting_date", "supplier_name", "grand_total"),
+		("Payment Entry", "posting_date", "party_name", "paid_amount"),
+		("Quotation", "transaction_date", "party_name", "grand_total"),
+	)
+	for doctype, date_field, party, amount in specs:
+		if not _can(doctype) or not frappe.db.table_exists(doctype):
+			continue
+		filters = {"company": company, "docstatus": ["<", 2]}
+		if division and frappe.db.has_column(doctype, "division"):
+			filters["division"] = division
+		fields = ["name", f"{date_field} as posting_date", "status"]
+		if frappe.db.has_column(doctype, party):
+			fields.append(f"{party} as party")
+		if frappe.db.has_column(doctype, amount):
+			fields.append(f"{amount} as amount")
+		try:
+			rows = frappe.get_list(doctype, filters=filters, fields=fields, order_by=f"{date_field} desc", limit=8)
+		except Exception:
+			continue
+		for row in rows:
+			found.append(
+				{
+					"doctype": doctype,
+					"name": row.get("name"),
+					"date": row.get("posting_date"),
+					"party": row.get("party"),
+					"amount": row.get("amount"),
+					"status": row.get("status"),
+				}
+			)
+	return found
+
+
+def _party_rows(party_doctype, name_field, invoice, party_field, company, division) -> list:
+	if not frappe.db.table_exists(party_doctype) or not frappe.db.table_exists(invoice):
+		return []
+	division_sql, params = _division_sql(invoice, division, [company])
+	sign = 1 if party_doctype == "Customer" else -1
+	mobile = "coalesce(p.mobile_no, '')" if frappe.db.has_column(party_doctype, "mobile_no") else "''"
+	group_field = "customer_group" if party_doctype == "Customer" else "supplier_group"
+	group_sql = f"coalesce(p.{group_field}, '')" if frappe.db.has_column(party_doctype, group_field) else "''"
+	rows = frappe.db.sql(
+		f"""
+		select p.name as name, p.{name_field} as party_name,
+			{mobile} as mobile, {group_sql} as party_group,
+			coalesce(sum(i.outstanding_amount), 0) * {int(sign)} as balance
+		from `tab{party_doctype}` p
+		left join `tab{invoice}` i on i.{party_field} = p.name and i.docstatus = 1 and i.company = %s {division_sql}
+		group by p.name, p.{name_field}, {mobile}, {group_sql}
+		""",
+		tuple(params),
+		as_dict=True,
+	)
+	return [
+		{
+			"party_type": party_doctype,
+			"name": row.name,
+			"party_name": row.party_name or row.name,
+			"mobile": row.mobile or "",
+			"group": row.party_group or "",
+			"balance": money(row.balance),
+			"tone": party_tone(row.balance),
+		}
+		for row in rows
+	]
+
+
+def _khata_entries(party_type, party, company, date_from, date_to) -> list:
+	invoice = "Sales Invoice" if party_type == "Customer" else "Purchase Invoice"
+	party_field = "customer" if party_type == "Customer" else "supplier"
+	sign = 1 if party_type == "Customer" else -1
+	entries = []
+	if _can(invoice):
+		rows = frappe.get_list(
+			invoice,
+			filters={"company": company, party_field: party, "docstatus": 1},
+			fields=["name", "posting_date", "grand_total", "outstanding_amount", "due_date", "status"],
+			limit=200,
+		)
+		today = getdate(frappe.utils.today())
+		for row in rows:
+			if not _in_dates(row.posting_date, date_from, date_to):
+				continue
+			due = row.due_date
+			overdue = money(row.outstanding_amount) > 0 and due and getdate(due) < today
+			entries.append(
+				{
+					"date": str(row.posting_date),
+					"kind": invoice,
+					"label": "You Gave" if sign > 0 else "You Got",
+					"doctype": invoice,
+					"name": row.name,
+					"effect": money(row.grand_total) * sign,
+					"amount": money(row.outstanding_amount),
+					"overdue": overdue,
+				}
+			)
+	if _can("Payment Entry"):
+		rows = frappe.get_list(
+			"Payment Entry",
+			filters={"company": company, "party_type": party_type, "party": party, "docstatus": 1},
+			fields=["name", "posting_date", "paid_amount", "payment_type"],
+			limit=200,
+		)
+		for row in rows:
+			if not _in_dates(row.posting_date, date_from, date_to):
+				continue
+			received = row.payment_type == "Receive"
+			effect = -money(row.paid_amount) if (party_type == "Customer" and received) or (party_type == "Supplier" and not received) else money(row.paid_amount)
+			if party_type == "Supplier" and received:
+				effect = money(row.paid_amount)
+			if party_type == "Supplier" and not received:
+				effect = money(row.paid_amount)
+			if party_type == "Customer" and received:
+				effect = -money(row.paid_amount)
+			if party_type == "Customer" and not received:
+				effect = money(row.paid_amount)
+			entries.append(
+				{
+					"date": str(row.posting_date),
+					"kind": "Payment Entry",
+					"label": "You Got" if effect < 0 else "You Gave",
+					"doctype": "Payment Entry",
+					"name": row.name,
+					"effect": effect,
+				}
+			)
+	return entries
+
+
+def _in_dates(value, start, end) -> bool:
+	if not start and not end:
+		return True
+	day = str(value or "")[:10]
+	if start and day < str(start)[:10]:
+		return False
+	if end and day > str(end)[:10]:
+		return False
+	return True
+
+
+def _party_docs(party_type, party, company) -> list:
+	found = []
+	if party_type == "Customer":
+		specs = (("Sales Invoice", "customer", "posting_date"), ("Quotation", "party_name", "transaction_date"), ("Payment Entry", "party", "posting_date"))
+	else:
+		specs = (("Purchase Invoice", "supplier", "posting_date"), ("Payment Entry", "party", "posting_date"))
+	for doctype, field, date_field in specs:
+		if not _can(doctype) or not frappe.db.has_column(doctype, field):
+			continue
+		filters = {field: party, "company": company, "docstatus": ["<", 2]}
+		if doctype == "Quotation" and frappe.db.has_column("Quotation", "quotation_to"):
+			filters["quotation_to"] = "Customer"
+		if doctype == "Payment Entry":
+			filters["party_type"] = party_type
+		try:
+			rows = frappe.get_list(doctype, filters=filters, fields=["name", f"{date_field} as date", "status", "grand_total", "paid_amount"], limit=40)
+		except Exception:
+			continue
+		for row in rows:
+			found.append({"doctype": doctype, "name": row.name, "date": str(row.date or ""), "status": row.status or "", "amount": money(row.grand_total or row.paid_amount)})
+	found.sort(key=lambda row: row["date"], reverse=True)
+	return found
+
+
+def _item_wise(party_type, party, company) -> list:
+	invoice = "Sales Invoice" if party_type == "Customer" else "Purchase Invoice"
+	child = invoice + " Item"
+	party_field = "customer" if party_type == "Customer" else "supplier"
+	if not frappe.db.table_exists(child):
+		return []
+	return frappe.db.sql(
+		f"""
+		select item.item_code, item.item_name, sum(item.qty) as qty, sum(item.amount) as amount
+		from `tab{child}` item
+		inner join `tab{invoice}` inv on inv.name = item.parent
+		where inv.docstatus = 1 and inv.company = %s and inv.{party_field} = %s
+		group by item.item_code, item.item_name
+		order by amount desc
+		limit 12
+		""",
+		(company, party),
+		as_dict=True,
+	)
+
+
+def _pay_party(payment_type, party_type, party, company, amount, mode, posting_date) -> dict:
+	from melliflous_branding.payment_records import _mode_names
+	from melliflous_branding.payments import match_mode
+
+	found = match_mode(mode, _mode_names())
+	if not found:
+		frappe.throw(_("Add a Mode of Payment named {0}.").format(mode))
+	doc = frappe.new_doc("Payment Entry")
+	doc.payment_type = payment_type
+	doc.party_type = party_type
+	doc.party = party
+	doc.company = company
+	doc.posting_date = posting_date or frappe.utils.today()
+	doc.mode_of_payment = found
+	if hasattr(doc, "set_missing_values"):
+		doc.set_missing_values()
+	doc.paid_amount = amount
+	doc.received_amount = amount
+	doc.insert()
+	if frappe.has_permission("Payment Entry", "submit"):
+		doc.submit()
+	return {"doctype": "Payment Entry", "name": doc.name, "docstatus": int(doc.docstatus or 0)}
+
+
+def _credit_customer(party, company, amount, mode, posting_date) -> dict:
+	"""You Gave to a customer: they owe that cash. Debit the customer, credit cash or bank."""
+	if not _can("Journal Entry", "create"):
+		frappe.throw(_("You cannot create a Journal Entry."), frappe.PermissionError)
+	account = _mode_account(company, mode)
+	receivable = frappe.db.get_value("Company", company, "default_receivable_account")
+	if not account or not receivable:
+		frappe.throw(_("Set a cash or bank account and a receivable account for this company."))
+	doc = frappe.new_doc("Journal Entry")
+	doc.voucher_type = "Journal Entry"
+	doc.company = company
+	doc.posting_date = posting_date or frappe.utils.today()
+	doc.append("accounts", {"account": receivable, "party_type": "Customer", "party": party, "debit_in_account_currency": amount})
+	doc.append("accounts", {"account": account, "credit_in_account_currency": amount})
+	doc.insert()
+	if frappe.has_permission("Journal Entry", "submit"):
+		doc.submit()
+	return {"doctype": "Journal Entry", "name": doc.name, "docstatus": int(doc.docstatus or 0)}
+
+
+def _mode_account(company, mode) -> str:
+	account_type = "Bank" if str(mode or "").casefold() in {"upi", "bank"} else "Cash"
+	return frappe.db.get_value("Account", {"company": company, "account_type": account_type, "is_group": 0}, "name") or ""
+
+
+def _simple_payment(payment_type, party_type, party, company, amount, account, day, notes) -> dict:
+	if not party:
+		frappe.throw(_("Choose a party."))
+	doc = frappe.new_doc("Payment Entry")
+	doc.payment_type = payment_type
+	doc.party_type = party_type if party_type in {"Customer", "Supplier"} else "Customer"
+	doc.party = party
+	doc.company = company
+	doc.posting_date = day
+	doc.paid_amount = amount
+	doc.received_amount = amount
+	if account:
+		if payment_type == "Receive":
+			doc.paid_to = account
+		else:
+			doc.paid_from = account
+	if notes:
+		doc.remarks = notes
+	if hasattr(doc, "set_missing_values"):
+		doc.set_missing_values()
+	doc.paid_amount = amount
+	doc.received_amount = amount
+	doc.insert()
+	if frappe.has_permission("Payment Entry", "submit"):
+		doc.submit()
+	return {"doctype": "Payment Entry", "name": doc.name, "docstatus": int(doc.docstatus or 0)}
+
+
+def _internal_transfer(company, source, target, amount, day, notes) -> dict:
+	if not source or not target:
+		frappe.throw(_("Choose both accounts."))
+	doc = frappe.new_doc("Payment Entry")
+	doc.payment_type = "Internal Transfer"
+	doc.company = company
+	doc.posting_date = day
+	doc.paid_from = source
+	doc.paid_to = target
+	doc.paid_amount = amount
+	doc.received_amount = amount
+	if notes:
+		doc.remarks = notes
+	doc.insert()
+	if frappe.has_permission("Payment Entry", "submit"):
+		doc.submit()
+	return {"doctype": "Payment Entry", "name": doc.name, "docstatus": int(doc.docstatus or 0)}
+
+
+def _expense(company, expense, paid_from, amount, day, party_type, party, notes) -> dict:
+	if not _can("Journal Entry", "create"):
+		frappe.throw(_("You cannot create a Journal Entry."), frappe.PermissionError)
+	if not expense or not paid_from:
+		frappe.throw(_("Choose the expense account and the account you paid from."))
+	doc = frappe.new_doc("Journal Entry")
+	doc.voucher_type = "Journal Entry"
+	doc.company = company
+	doc.posting_date = day
+	doc.user_remark = notes or ""
+	debit = {"account": expense, "debit_in_account_currency": amount}
+	if party and party_type in {"Customer", "Supplier"}:
+		debit["party_type"] = party_type
+		debit["party"] = party
+	doc.append("accounts", debit)
+	doc.append("accounts", {"account": paid_from, "credit_in_account_currency": amount})
+	doc.insert()
+	if frappe.has_permission("Journal Entry", "submit"):
+		doc.submit()
+	return {"doctype": "Journal Entry", "name": doc.name, "docstatus": int(doc.docstatus or 0)}
+
+
+def _cash_rows(company, division) -> list:
+	rows = _recent(company, division)
+	if frappe.db.table_exists("Cash Transfer") and _can("Cash Transfer"):
+		filters = {"company": company}
+		if division and frappe.db.has_column("Cash Transfer", "division"):
+			filters["division"] = division
+		try:
+			transfers = frappe.get_list(
+				"Cash Transfer",
+				filters=filters,
+				fields=["name", "posting_date", "from_holder", "to_bank", "amount"],
+				limit=20,
+			)
+		except Exception:
+			transfers = []
+		for row in transfers:
+			rows.append(
+				{
+					"doctype": "Cash Transfer",
+					"name": row.name,
+					"date": row.posting_date,
+					"party": row.from_holder or row.to_bank,
+					"amount": row.amount,
+					"status": "Van deposit",
+				}
+			)
+	return latest_transactions(rows, 30)
+
+
+def _extract_text(filename, filedata) -> tuple:
+	raw = _decode(filedata)
+	name = str(filename or "").casefold()
+	if name.endswith(".pdf") and raw:
+		text = _pdf_text(raw)
+		if text:
+			return text, "pdf"
+	if raw and not name.endswith(".pdf"):
+		vision = _vision_text(raw)
+		if vision:
+			return vision, "vision"
+	if isinstance(filedata, str) and not filedata.startswith("data:"):
+		return filedata, "text"
+	return "", "parser"
+
+
+def _decode(filedata) -> bytes:
+	if not filedata:
+		return b""
+	text = str(filedata)
+	if "," in text and text.startswith("data:"):
+		text = text.split(",", 1)[1]
+	try:
+		return base64.b64decode(text)
+	except Exception:
+		return b""
+
+
+def _pdf_text(raw) -> str:
+	try:
+		import io
+
+		from pypdf import PdfReader
+
+		reader = PdfReader(io.BytesIO(raw))
+		return "\n".join((page.extract_text() or "") for page in reader.pages)
+	except Exception:
+		pass
+	try:
+		import io
+
+		import pdfplumber
+
+		with pdfplumber.open(io.BytesIO(raw)) as pdf:
+			return "\n".join((page.extract_text() or "") for page in pdf.pages)
+	except Exception:
+		return ""
+
+
+def _vision_text(raw) -> str:
+	url = ""
+	key = ""
+	try:
+		url = frappe.conf.get("melliflous_bill_vision_url") or ""
+		key = frappe.conf.get("melliflous_bill_vision_key") or ""
+	except Exception:
+		return ""
+	if not url or not key:
+		return ""
+	try:
+		response = frappe.integrations.utils.make_post_request(
+			url,
+			data={"image": base64.b64encode(raw).decode()},
+			headers={"Authorization": f"Bearer {key}"},
+		)
+	except Exception:
+		return ""
+	if isinstance(response, dict):
+		return str(response.get("text") or "")
+	return ""
+
+
+def _match_named_party(name, company) -> str:
+	parties = []
+	for doctype, field in (("Customer", "customer_name"), ("Supplier", "supplier_name")):
+		if not _can(doctype):
+			continue
+		try:
+			parties.extend(frappe.get_list(doctype, fields=["name", f"{field} as party_name"], limit=50, filters={"name": ["like", f"%{name}%"]}))
+		except Exception:
+			continue
+	return match_party(name, parties)
+
+
+def _match_lines(lines) -> list:
+	if not _can("Item"):
+		return lines
+	try:
+		items = frappe.get_list("Item", fields=["item_code", "item_name", "gst_hsn_code"], limit=300)
+	except Exception:
+		return lines
+	matched = []
+	for line in lines or []:
+		row = dict(line)
+		row["item_code"] = match_item(line, items)
+		matched.append(row)
+	return matched
+
+
+def _ageing_rows(company, division) -> list:
+	if not _can("Sales Invoice"):
+		return []
+	division_sql, params = _division_sql("Sales Invoice", division, [company])
+	return frappe.db.sql(
+		f"""
+		select customer as party, name, due_date as due, outstanding_amount as outstanding, '' as mobile
+		from `tabSales Invoice`
+		where docstatus = 1 and outstanding_amount > 0 and company = %s {division_sql}
+		limit 500
+		""",
+		tuple(params),
+		as_dict=True,
+	)
+
+
+def _profit_rows(company, division) -> list:
+	if not _can("Sales Invoice"):
+		return []
+	division_sql, params = _division_sql("Sales Invoice", division, [company])
+	amount = "base_net_total" if frappe.db.has_column("Sales Invoice", "base_net_total") else "net_total"
+	return frappe.db.sql(
+		f"""
+		select name, customer_name as party, {amount} as revenue, 0 as cost
+		from `tabSales Invoice`
+		where docstatus = 1 and company = %s {division_sql}
+		order by posting_date desc
+		limit 80
+		""",
+		tuple(params),
+		as_dict=True,
+	)
+
+
+def _staff_sales(company, division) -> dict:
+	primary = []
+	if frappe.db.table_exists("Sales Team") and _can("Sales Invoice"):
+		primary = frappe.db.sql(
+			"""
+			select st.sales_person as person, coalesce(sum(si.base_net_total), 0) as amount
+			from `tabSales Team` st
+			inner join `tabSales Invoice` si on si.name = st.parent
+			where si.docstatus = 1 and si.company = %s and st.parenttype = 'Sales Invoice'
+			group by st.sales_person
+			order by amount desc
+			limit 30
+			""",
+			(company,),
+			as_dict=True,
+		)
+	secondary = []
+	if frappe.db.table_exists("Van Daily Report"):
+		params = []
+		company_sql = ""
+		if company and frappe.db.has_column("Van Daily Report", "company"):
+			company_sql = "and company = %s"
+			params.append(company)
+		division_sql, params = _division_sql("Van Daily Report", division, params)
+		secondary = frappe.db.sql(
+			f"""
+			select worked_by as person, coalesce(sum(sales), 0) as amount
+			from `tabVan Daily Report`
+			where docstatus = 1 {company_sql} {division_sql}
+			group by worked_by
+			order by amount desc
+			limit 30
+			""",
+			tuple(params),
+			as_dict=True,
+		)
+	return {"primary": primary, "secondary": secondary}
