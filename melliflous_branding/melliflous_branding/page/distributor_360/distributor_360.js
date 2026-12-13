@@ -910,6 +910,7 @@
 		let pipelineTerritory = "";
 		let pipelineMonth = "";
 		let pipelineStage = "";
+		let pipelinePayload = null;
 		let historyPreset = "12M";
 		let historyTab = "billing";
 
@@ -3159,6 +3160,7 @@
 		}
 
 		function drawPipeline(data) {
+			pipelinePayload = data;
 			paintChrome();
 			body.replaceChildren();
 			const switchRow = el("div", "btn-row");
@@ -3287,9 +3289,13 @@
 				if (order.doctype && order.name) openForm(order.doctype, order.name);
 				else openForm(card.order_doctype, card.order_no);
 			});
-			const orderBits = [order.stage_label, order.name, moneyText(order.amount, data.currency), __("{0}d", [String(order.days || 0)])];
+			const shown = order.effective_total != null ? order.effective_total : order.amount;
+			const orderBits = [order.stage_label, order.name, moneyText(shown, data.currency), __("{0}d", [String(order.days || 0)])];
+			if (order.net && Math.abs(Number(order.net) - Number(shown)) > 0.5) orderBits.push(__("Net {0}", [moneyText(order.net, data.currency)]));
 			if (order.stuck) orderBits.push(__("Stuck"));
+			if (order.settled) orderBits.push(__("Settled"));
 			row.appendChild(el("div", "pipe-meta", orderBits.filter(Boolean).join(" · ")));
+			if ((order.stage || card.stage) === "payment" || order.payment_status) row.appendChild(settlementLine(order, data));
 			const actions = el("div", "pipe-actions");
 			actions.addEventListener("click", (event) => event.stopPropagation());
 			const next = pill(__("Next"), "target", (event) => {
@@ -3307,6 +3313,14 @@
 				actions.appendChild(clear);
 			}
 			actions.appendChild(stageSelect(card, order, data));
+			if ((order.stage || card.stage) === "payment") {
+				const details = pill(__("Details"), "visit", (event) => {
+					event.stopPropagation();
+					openInvoicePayments(card, order);
+				});
+				details.style.minHeight = "44px";
+				actions.appendChild(details);
+			}
 			if (data.can_dispatch && ["sales_order", "invoiced", "goods_ready"].includes(order.stage || card.stage)) {
 				const button = pill(__("Dispatch"), "stock", (event) => {
 					event.stopPropagation();
@@ -3337,26 +3351,211 @@
 			return select;
 		}
 
+		const PIPE_FLOW = ["quotation", "sales_order", "invoiced", "goods_ready", "dispatched", "payment"];
+
+		function settlementLine(order, data) {
+			const collected = Number(order.collected || 0);
+			const pending = Number(order.pending != null ? order.pending : 0);
+			const pct = Math.max(0, Math.min(100, Number(order.percent) || 0));
+			const line = el("button", "pipe-settle");
+			line.type = "button";
+			line.style.cssText = "display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px 0;min-height:44px";
+			line.textContent = __("Collected {0} · Pending {1} ({2}%)", [moneyText(collected, data.currency), moneyText(pending, data.currency), String(Math.round(pct))]);
+			const track = el("div", "pipe-track");
+			const fill = el("span", "pipe-fill tone-" + (order.settled ? "green" : pct >= 50 ? "amber" : "red"));
+			fill.style.width = pct + "%";
+			track.appendChild(fill);
+			line.appendChild(track);
+			line.addEventListener("click", (event) => {
+				event.stopPropagation();
+				openInvoicePayments(null, order);
+			});
+			return line;
+		}
+
+		function paymentBlock(order, target) {
+			if (!order || order.stage !== "payment") return "";
+			const pending = Number(order.pending != null ? order.pending : 0);
+			if (pending <= 1) return "";
+			if (!target || target === "payment" || target === "next") return "";
+			return __("{0} is still pending. Clear it with a Payment Entry or a Credit Note before leaving Payments.", [moneyText(pending)]);
+		}
+
+		function nextPipeStage(stage) {
+			const index = PIPE_FLOW.indexOf(stage);
+			if (index < 0) return stage || "quotation";
+			if (index + 1 >= PIPE_FLOW.length) return "payment";
+			return PIPE_FLOW[index + 1];
+		}
+
+		function stageLabel(data, key) {
+			const match = ((data && data.stages) || []).find((column) => column.key === key);
+			return (match && match.label) || key || "";
+		}
+
+		function refreshPipeTotals(data) {
+			(data.stages || []).forEach((column) => {
+				let count = 0;
+				let total = 0;
+				(column.cards || []).forEach((card) => {
+					const docs = card.documents || [];
+					count += docs.length || (card.order_no ? 1 : 0);
+					const amount = docs.reduce((sum, row) => sum + (Number(row.effective_total != null ? row.effective_total : row.amount) || 0), 0);
+					card.amount = amount;
+					card.document_count = docs.length;
+					total += amount;
+				});
+				column.count = count;
+				column.total = total;
+			});
+		}
+
+		function applyOptimisticMove(data, card, order, target) {
+			if (!data || !card || !order) return false;
+			const wanted = target === "clear" ? "clear" : target ? target : nextPipeStage(order.stage);
+			if (wanted === order.stage) return false;
+			const source = (data.stages || []).find((column) => (column.cards || []).includes(card)) || (data.stages || []).find((column) => column.key === (order.stage || card.stage));
+			if (!source) return false;
+			const docs = card.documents && card.documents.length ? card.documents : [];
+			const index = docs.indexOf(order);
+			if (index >= 0) docs.splice(index, 1);
+			card.documents = docs;
+			card.orders = docs.length > 1 ? docs : [];
+			if (!docs.length) source.cards = (source.cards || []).filter((row) => row !== card);
+			if (wanted === "clear") {
+				refreshPipeTotals(data);
+				return true;
+			}
+			const moved = Object.assign({}, order, { stage: wanted, stage_label: stageLabel(data, wanted) });
+			const destination = (data.stages || []).find((column) => column.key === wanted);
+			if (!destination) return false;
+			let home = (destination.cards || []).find((row) => row.customer === card.customer);
+			if (!home) {
+				home = Object.assign({}, card, { documents: [], orders: [], stage: wanted, stage_label: moved.stage_label, stuck: false });
+				destination.cards = destination.cards || [];
+				destination.cards.unshift(home);
+			}
+			home.documents = (home.documents || []).concat([moved]);
+			home.orders = home.documents.length > 1 ? home.documents : [];
+			home.stage = wanted;
+			home.stage_label = moved.stage_label;
+			refreshPipeTotals(data);
+			return true;
+		}
+
+		function flashSaved() {
+			let node = body.querySelector(".pipe-saved");
+			if (!node) {
+				node = el("p", "pipe-saved", __("Saved"));
+				node.style.cssText = "margin:0;color:#15803d;font-size:12px";
+				body.prepend(node);
+			}
+			node.hidden = false;
+			window.setTimeout(() => {
+				if (node) node.hidden = true;
+			}, 1200);
+		}
+
 		function moveStage(card, order, target) {
 			const doctype = (order && order.doctype) || card.order_doctype;
 			const name = (order && order.name) || card.order_no;
 			if (!doctype || !name) return;
+			const blocked = paymentBlock(order, target);
+			if (blocked) {
+				show(blocked, true);
+				return;
+			}
+			const snapshot = pipelinePayload ? JSON.parse(JSON.stringify(pipelinePayload)) : null;
+			if (pipelinePayload && applyOptimisticMove(pipelinePayload, card, order, target)) {
+				drawPipeline(pipelinePayload);
+				flashSaved();
+			}
 			frappe.call({
 				method: "melliflous_branding.pipeline_records.make_pipeline_move",
 				args: { source_doctype: doctype, source_name: name, target: target || "" },
 				callback(response) {
 					const message = (response && response.message) || {};
-					if (message.action === "receive_payment") openPayment(card);
-					else if (message.created && message.created.name) {
-						show(__("Draft {0} {1}", [message.created.doctype, message.created.name]));
-					} else if (message.created && message.created.error) {
-						show(message.created.error, true);
-					} else if (message.target_label) {
-						show(__("Moved to {0}", [message.target_label]));
+					if (message.exc || message.error) {
+						if (snapshot) drawPipeline(snapshot);
+						show(message.error || __("Could not move that order."), true);
+						return;
 					}
-					loadPipeline();
+					if (message.action === "receive_payment") openPayment(card);
+					else if (message.created && message.created.name) show(__("Draft {0} {1}", [message.created.doctype, message.created.name]));
+					else if (message.created && message.created.error) {
+						if (snapshot) drawPipeline(snapshot);
+						show(message.created.error, true);
+					}
+				},
+				error(err) {
+					if (snapshot) drawPipeline(snapshot);
+					show(errorText(err), true);
 				},
 			});
+		}
+
+		function openInvoicePayments(card, order) {
+			const name = (order && order.name) || (card && card.order_no);
+			if (!name) return;
+			frappe.call({
+				method: "melliflous_branding.pipeline_records.invoice_payment_details",
+				args: { invoice: name },
+				callback(response) {
+					const data = (response && response.message) || {};
+					if (!window.frappe || !frappe.ui || !frappe.ui.Dialog) return;
+					const dialog = new frappe.ui.Dialog({
+						title: __("Payment details"),
+						size: "large",
+						fields: [{ fieldname: "body", fieldtype: "HTML" }],
+					});
+					const host = dialog.fields_dict.body.$wrapper.get ? dialog.fields_dict.body.$wrapper.get(0) : dialog.fields_dict.body.$wrapper;
+					host.innerHTML = "";
+					host.appendChild(paymentDetails(data, card));
+					dialog.show();
+				},
+			});
+		}
+
+		function paymentDetails(data, card) {
+			const wrap = el("div", "pipe-pay");
+			wrap.appendChild(el("p", "", [data.invoice, data.customer, data.invoice_date, data.due_date].filter(Boolean).join(" · ")));
+			wrap.appendChild(el("p", "", __("Effective Total {0} · Collected {1} · Credit Notes {2} · Pending {3}", [
+				moneyText(data.effective_total),
+				moneyText(data.collected),
+				moneyText(data.credit_notes_total),
+				moneyText(data.pending),
+			])));
+			if (data.net) wrap.appendChild(el("p", "", __("Net {0}", [moneyText(data.net)])));
+			if (data.settled) wrap.appendChild(el("p", "", __("Settled")));
+			wrap.appendChild(el("h3", "", __("Payment Entries")));
+			wrap.appendChild(detailTable([__("Voucher"), __("Date"), __("Mode"), __("Reference"), __("Allocated")], (data.payments || []).map((row) => [row.voucher, row.date, row.mode, row.reference, moneyText(row.allocated)])));
+			wrap.appendChild(el("h3", "", __("Credit Notes")));
+			wrap.appendChild(detailTable([__("Voucher"), __("Date"), __("Return amount")], (data.credit_notes || []).map((row) => [row.voucher, row.date, moneyText(row.amount)])));
+			const actions = el("div", "pipe-actions");
+			actions.appendChild(pill(__("Receive Payment"), "target", () => openPayment(card || { customer: data.customer_id, company: data.company })));
+			actions.appendChild(pill(__("Issue Credit Note"), "visit", () => frappe.new_doc && frappe.new_doc("Sales Invoice", { customer: data.customer_id, is_return: 1, return_against: data.invoice })));
+			actions.appendChild(pill(__("Open Invoice"), "stock", () => openForm("Sales Invoice", data.invoice)));
+			actions.appendChild(pill(__("Open Khata"), "visit", () => openKhata(data.customer_id)));
+			wrap.appendChild(actions);
+			return wrap;
+		}
+
+		function detailTable(header, rows) {
+			const table = el("table", "mx-table");
+			const head = document.createElement("tr");
+			header.forEach((label) => head.appendChild(el("th", "", label)));
+			table.appendChild(head);
+			(rows || []).forEach((row) => {
+				const line = document.createElement("tr");
+				row.forEach((value) => line.appendChild(el("td", "", value || "")));
+				table.appendChild(line);
+			});
+			if (!(rows || []).length) {
+				const line = document.createElement("tr");
+				line.appendChild(el("td", "", __("None")));
+				table.appendChild(line);
+			}
+			return table;
 		}
 
 		function pipeBar(label, progress) {

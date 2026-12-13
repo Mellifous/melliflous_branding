@@ -5,8 +5,10 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 	page.main.append(root);
 	const options = frappe.route_options || {};
 	frappe.route_options = null;
+	const query = new URLSearchParams(window.location.search);
+	const asked = String(options.tab || query.get("tab") || "").toLowerCase();
 	const state = {
-		bucket: "all",
+		bucket: asked === "collect" || asked === "pay" ? asked : "all",
 		search: "",
 		party_type: options.party_type || "",
 		party: options.party || "",
@@ -15,7 +17,7 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 		detail: null,
 	};
 	const style = document.createElement("style");
-	style.textContent = ".mx-split{display:grid;grid-template-columns:320px 1fr;gap:12px;min-height:70vh}@media (max-width:800px){.mx-split{grid-template-columns:1fr}}.mx-pane{border:1px solid #ead9c8;border-radius:16px;background:#fffaf3;padding:8px;overflow:auto}.mx-party,.mx-btn{min-height:44px;width:100%;text-align:left;border:0;border-bottom:1px solid #ead9c8;background:transparent;padding:8px}.mx-party.is-on{background:#fff}.mx-in{color:#15803d}.mx-out{color:#b91c1c}.mx-row{display:flex;flex-wrap:wrap;gap:8px}.mx-tabs button{min-height:44px}";
+	style.textContent = ".mx-split{display:grid;grid-template-columns:320px 1fr;gap:12px;min-height:70vh}@media (max-width:800px){.mx-split{grid-template-columns:1fr}}.mx-pane{border:1px solid #ead9c8;border-radius:16px;background:#fffaf3;padding:8px;overflow:auto}.mx-party,.mx-btn{min-height:44px;width:100%;text-align:left;border:0;border-bottom:1px solid #ead9c8;background:transparent;padding:8px}.mx-party.is-on{background:#fff}.mx-in{color:#15803d}.mx-out{color:#b91c1c}.mx-row{display:flex;flex-wrap:wrap;gap:8px}.mx-tabs button,.mx-row button{min-height:44px}.mx-khata{width:100%;border-collapse:collapse}.mx-khata th,.mx-khata td{padding:8px;border-bottom:1px solid #ead9c8;font-variant-numeric:tabular-nums;text-align:left}.mx-khata td.num,.mx-khata th.num{text-align:right}.mx-khata tr{cursor:pointer}";
 	document.head.appendChild(style);
 	page.set_primary_action(__("+ New Party"), () => frappe.new_doc(state.party_type === "Supplier" ? "Supplier" : "Customer"), "add");
 
@@ -56,8 +58,15 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 	function listPane() {
 		const pane = el("div", "mx-pane");
 		const filters = el("div", "mx-row");
-		[["all", __("All")], ["collect", __("To Collect")], ["pay", __("To Pay")]].forEach((pair) => {
-			const button = el("button", "mx-btn", pair[1] + (state.list ? " " + format_currency(pair[0] === "collect" ? state.list.to_collect : pair[0] === "pay" ? state.list.to_pay : 0) : ""));
+		const list = state.list || {};
+		const net = list.net != null ? list.net : (Number(list.to_collect) || 0) - (Number(list.to_pay) || 0);
+		const pills = [
+			["all", __("All") + (state.list ? " " + (list.count || (list.rows || []).length || 0) + " · " + format_currency(net) : "")],
+			["collect", __("To Collect") + (state.list ? " " + format_currency(list.to_collect || 0) : "")],
+			["pay", __("To Pay") + (state.list ? " " + format_currency(list.to_pay || 0) : "")],
+		];
+		pills.forEach((pair) => {
+			const button = el("button", "mx-btn", pair[1]);
 			button.type = "button";
 			button.addEventListener("click", () => {
 				state.bucket = pair[0];
@@ -104,6 +113,8 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 		actions.appendChild(action(__("You Got ₹"), () => askPayment(data, "got")));
 		actions.appendChild(action(__("You Gave ₹"), () => askPayment(data, "gave")));
 		actions.appendChild(action(__("Create Invoice"), () => frappe.new_doc(data.party_type === "Supplier" ? "Purchase Invoice" : "Sales Invoice", data.party_type === "Supplier" ? { supplier: data.party } : { customer: data.party })));
+		actions.appendChild(action(__("Print / PDF Statement"), () => printStatement(data)));
+		actions.appendChild(action(__("CSV"), () => downloadCsv(data)));
 		if (data.whatsapp) actions.appendChild(action(__("WhatsApp Reminder"), () => window.open(data.whatsapp, "_blank")));
 		if (data.party_type === "Customer") actions.appendChild(action(__("Distributor 360"), () => frappe.set_route("distributor-360", data.party)));
 		pane.appendChild(actions);
@@ -121,8 +132,62 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 		if (state.tab === "transactions") (data.transactions || []).forEach((row) => pane.appendChild(linkRow(row.date + " · " + row.doctype + " · " + row.name, row.doctype, row.name)));
 		else if (state.tab === "items") (data.items || []).forEach((row) => pane.appendChild(el("div", "mx-party", (row.item_name || row.item_code) + " · " + row.qty + " · " + format_currency(row.amount || 0))));
 		else if (state.tab === "profile") pane.appendChild(el("p", "", [data.party_type, data.group, data.mobile].filter(Boolean).join(" · ")));
-		else (data.timeline || []).forEach((row) => pane.appendChild(linkRow(row.date + " · " + row.label + " " + format_currency(row.amount) + " · " + format_currency(row.balance), row.doctype, row.name)));
+		else pane.appendChild(khataTable(data.timeline || []));
 		return pane;
+	}
+	function khataTable(rows) {
+		const table = document.createElement("table");
+		table.className = "mx-khata";
+		const head = document.createElement("tr");
+		[__("Date"), __("Voucher"), __("Type"), __("You Gave (₹)"), __("You Got (₹)"), __("Balance (₹)")].forEach((label, index) => {
+			const cell = document.createElement("th");
+			if (index > 2) cell.className = "num";
+			cell.textContent = label;
+			head.appendChild(cell);
+		});
+		table.appendChild(head);
+		rows.forEach((row) => {
+			const line = document.createElement("tr");
+			const gave = Number(row.effect) > 0 ? format_currency(row.amount || row.effect) : "";
+			const got = Number(row.effect) < 0 ? format_currency(row.amount || Math.abs(row.effect)) : "";
+			[row.date, row.name, row.label, gave, got, format_currency(row.balance || 0)].forEach((value, index) => {
+				const cell = document.createElement("td");
+				if (index > 2) cell.className = "num";
+				cell.textContent = value || "";
+				line.appendChild(cell);
+			});
+			line.addEventListener("click", () => row.doctype && row.name && frappe.set_route("Form", row.doctype, row.name));
+			table.appendChild(line);
+		});
+		return table;
+	}
+	function printStatement(data) {
+		const rows = data.timeline || [];
+		const opening = rows.length ? format_currency((Number(rows[0].balance) || 0) - (Number(rows[0].effect) || 0)) : format_currency(0);
+		const closing = format_currency(data.balance || 0);
+		const body = rows.map((row) => {
+			const gave = Number(row.effect) > 0 ? format_currency(row.amount || row.effect) : "";
+			const got = Number(row.effect) < 0 ? format_currency(row.amount || Math.abs(row.effect)) : "";
+			return "<tr><td>" + esc(row.date) + "</td><td>" + esc(row.name) + "</td><td>" + esc(row.label) + "</td><td>" + esc(gave) + "</td><td>" + esc(got) + "</td><td>" + esc(format_currency(row.balance || 0)) + "</td></tr>";
+		}).join("");
+		const html = "<!DOCTYPE html><html><head><title>" + esc(data.party_name || data.party) + "</title><style>body{font-family:sans-serif}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}td:nth-child(n+4),th:nth-child(n+4){text-align:right}</style></head><body><h1>" + esc(data.party_name || data.party) + "</h1><p>" + esc([data.party_type, data.mobile].filter(Boolean).join(" · ")) + "</p><p>" + esc(__("Opening")) + " " + esc(opening) + " · " + esc(__("Closing")) + " " + esc(closing) + "</p><table><thead><tr><th>Date</th><th>Voucher</th><th>Type</th><th>You Gave (₹)</th><th>You Got (₹)</th><th>Balance (₹)</th></tr></thead><tbody>" + body + "</tbody></table><script>window.print()<\/script></body></html>";
+		const win = window.open("", "_blank");
+		if (!win) return;
+		win.document.write(html);
+		win.document.close();
+	}
+	function downloadCsv(data) {
+		const header = ["Date", "Voucher", "Type", "You Gave", "You Got", "Balance"];
+		const lines = (data.timeline || []).map((row) => {
+			const gave = Number(row.effect) > 0 ? row.amount || row.effect : "";
+			const got = Number(row.effect) < 0 ? row.amount || Math.abs(row.effect) : "";
+			return [row.date, row.name, row.label, gave, got, row.balance].map(csv).join(",");
+		});
+		const blob = new Blob([[header.join(",")].concat(lines).join("\n")], { type: "text/csv" });
+		const link = document.createElement("a");
+		link.href = URL.createObjectURL(blob);
+		link.download = (data.party || "khata") + ".csv";
+		link.click();
 	}
 	function askPayment(data, direction) {
 		const dialog = new frappe.ui.Dialog({
@@ -162,6 +227,14 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 		if (className) node.className = className;
 		if (text != null) node.textContent = text;
 		return node;
+	}
+	function esc(value) {
+		return String(value == null ? "" : value).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+	}
+	function csv(value) {
+		const text = value == null ? "" : String(value);
+		if (text.indexOf(",") === -1 && text.indexOf('"') === -1) return text;
+		return '"' + text.replace(/"/g, '""') + '"';
 	}
 	loadList();
 };

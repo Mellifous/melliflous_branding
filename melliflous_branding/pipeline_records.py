@@ -28,6 +28,7 @@ from melliflous_branding.pipeline import (
 	dispatch_sources,
 	lookback_start,
 	money,
+	build_invoice_payment_details,
 	order_timeline,
 	secondary_figures,
 	stage_transition,
@@ -260,9 +261,88 @@ def make_pipeline_move(source_doctype, source_name, target=None):
 		"customer": plan["customer"],
 		"company": plan["company"],
 		"outstanding": plan["outstanding"],
+		"archived": plan.get("archived") or False,
 		"created": created,
 		"docstatus": 0,
 	}
+
+
+@frappe.whitelist()
+def invoice_payment_details(invoice):
+	"""Payments and credit notes for one sales invoice. Read-only."""
+	from melliflous_branding.company_records import assert_customer_visible, refuse_company
+	from melliflous_branding.distributor_records import _require_360
+
+	user = _require_360()
+	name = clean_text(invoice)
+	if not name or not frappe.db.exists("Sales Invoice", name):
+		frappe.throw(_("That invoice was not found."))
+	columns = _columns("Sales Invoice")
+	wanted = [
+		"name",
+		"customer",
+		"customer_name",
+		"posting_date",
+		"due_date",
+		"company",
+		"outstanding_amount",
+		"grand_total",
+		"rounded_total",
+		"net_total",
+		"base_net_total",
+	]
+	fields = [field for field in wanted if field in columns or field == "name"]
+	row = frappe.db.get_value("Sales Invoice", name, fields, as_dict=True) or {}
+	refuse_company(row.get("company"), user)
+	if row.get("customer"):
+		assert_customer_visible(row.customer, user)
+	payments = _invoice_payments(name)
+	credits = _invoice_credit_notes(name)
+	return build_invoice_payment_details(row, payments, credits)
+
+
+def _invoice_payments(invoice) -> list:
+	if not frappe.db.table_exists("Payment Entry") or not frappe.db.table_exists("Payment Entry Reference"):
+		return []
+	try:
+		return frappe.db.sql(
+			"""
+			select pe.name as name, pe.posting_date as posting_date, pe.mode_of_payment as mode_of_payment,
+				pe.reference_no as reference_no, per.allocated_amount as allocated
+			from `tabPayment Entry Reference` per
+			inner join `tabPayment Entry` pe on pe.name = per.parent
+			where per.reference_doctype = 'Sales Invoice' and per.reference_name = %s
+				and pe.docstatus = 1
+			order by pe.posting_date, pe.name
+			""",
+			(invoice,),
+			as_dict=True,
+		)
+	except Exception:
+		return []
+
+
+def _invoice_credit_notes(invoice) -> list:
+	if not frappe.db.table_exists("Sales Invoice"):
+		return []
+	columns = _columns("Sales Invoice")
+	if "return_against" not in columns or "is_return" not in columns:
+		return []
+	rounded_sql = "`rounded_total`" if "rounded_total" in columns else "0"
+	grand_sql = "`grand_total`" if "grand_total" in columns else rounded_sql
+	try:
+		return frappe.db.sql(
+			f"""
+			select name, posting_date, {rounded_sql} as rounded_total, {grand_sql} as grand_total, {grand_sql} as amount
+			from `tabSales Invoice`
+			where docstatus = 1 and ifnull(is_return, 0) = 1 and return_against = %s
+			order by posting_date, name
+			""",
+			(invoice,),
+			as_dict=True,
+		)
+	except Exception:
+		return []
 
 
 def _draft_next(source, create, user):
@@ -433,9 +513,12 @@ def _sales_order_fact(order, invoices, notes, picks) -> dict:
 			{
 				"name": row.get("name"),
 				"date": row.get("posting_date"),
-				"amount": row.get("amount"),
+				"amount": row.get("rounded_total") or row.get("grand") or row.get("amount"),
+				"rounded_total": row.get("rounded_total"),
+				"grand": row.get("grand"),
+				"net": row.get("net"),
 				"outstanding": row.get("outstanding"),
-				"paid": max(0.0, money(row.get("grand") or row.get("amount")) - money(row.get("outstanding"))),
+				"paid": max(0.0, money(row.get("rounded_total") or row.get("grand") or row.get("amount")) - money(row.get("outstanding"))),
 				"due_date": row.get("due_date"),
 				"status": row.get("status"),
 				"docstatus": row.get("docstatus") or 1,
@@ -460,7 +543,10 @@ def _invoice_fact(invoice, notes) -> dict:
 		"name": invoice.get("name"),
 		"customer": invoice.get("customer"),
 		"date": invoice.get("posting_date"),
-		"amount": invoice.get("amount"),
+		"amount": invoice.get("rounded_total") or invoice.get("grand") or invoice.get("amount"),
+		"rounded_total": invoice.get("rounded_total"),
+		"grand": invoice.get("grand"),
+		"net": invoice.get("net"),
 		"status": invoice.get("status"),
 		"docstatus": 1,
 		"billed": True,
@@ -574,6 +660,8 @@ def _invoices(customers, company, start, end, division=None):
 	due = "`due_date`" if "due_date" in columns else "null"
 	is_return = "`is_return`" if "is_return" in columns else "0"
 	grand = "`grand_total`" if "grand_total" in columns else amount
+	rounded = "`rounded_total`" if "rounded_total" in columns else "0"
+	net = "`base_net_total`" if "base_net_total" in columns else ("`net_total`" if "net_total" in columns else "0")
 	status = "`status`" if "status" in columns else "''"
 	stage_sql = _stage_sql(columns)
 	goods = ", `custom_goods_ready` as goods_ready" if "custom_goods_ready" in columns else ""
@@ -584,7 +672,8 @@ def _invoices(customers, company, start, end, division=None):
 			frappe.db.sql(
 				f"""
 				select `name`, `customer`, `posting_date`, `docstatus`,
-					{amount} as amount, {grand} as grand, {outstanding} as outstanding,
+					{amount} as amount, {grand} as grand, {rounded} as rounded_total, {net} as net,
+					{outstanding} as outstanding,
 					{due} as due_date, {is_return} as is_return, {status} as status
 					{goods} {stage_sql}
 				from `tabSales Invoice`
@@ -783,9 +872,13 @@ def _primary_achieved(customers, company, start, end) -> dict:
 	if not customers or not frappe.db.table_exists("Sales Invoice"):
 		return found
 	columns = set(frappe.db.get_table_columns("Sales Invoice") or [])
-	amount = _column(columns, "base_net_total", "net_total", "base_grand_total", fallback=None)
-	if not amount or "posting_date" not in columns:
+	from melliflous_branding.desk_ux import effective_total_sql
+
+	rounded = _column(columns, "rounded_total", "base_rounded_total", fallback="")
+	grand = _column(columns, "grand_total", "base_grand_total", "base_net_total", "net_total", fallback=None)
+	if not grand or grand == "null" or "posting_date" not in columns:
 		return found
+	amount = effective_total_sql(rounded if rounded and rounded != "null" else "", grand)
 	signed = _signed_amount_sql(amount, _column(columns, "is_return", fallback="0"))
 	company_sql = "and company = %s" if "company" in columns else ""
 	for chunk in _chunks(customers):

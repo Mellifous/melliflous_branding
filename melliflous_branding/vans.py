@@ -601,24 +601,88 @@ def collections_summary(reports, start, end) -> dict:
 	}
 
 
+_JUNK_HOLDERS = frozenset({"", "0", "n/a", "na", "none", "null", "-", ".", "nil"})
+
+
+def holder_key(name) -> str:
+	"""Case-insensitive key. Junk labels such as 0 and N/A are not holders."""
+	text = clean(name).casefold()
+	if text in _JUNK_HOLDERS:
+		return ""
+	return text
+
+
+def holder_label(name) -> str:
+	"""One display name. ALL CAPS and all lower become title case; mixed case is kept per word."""
+	parts = []
+	for word in clean(name).split():
+		if word.isupper() or word.islower():
+			parts.append(word[:1].upper() + word[1:].lower())
+		else:
+			parts.append(word[:1].upper() + word[1:])
+	return " ".join(parts)
+
+
 def cash_balances(reports, transfers) -> list:
+	"""Net cash by holder. Names merge case-insensitively. Zero and junk rows stay out."""
 	balances = {}
+	labels = {}
 	for row in reports or []:
-		holder = clean(row.get("cash_held_by"))
-		if not holder:
+		key = holder_key(row.get("cash_held_by"))
+		if not key:
 			continue
-		balances[holder] = money(balances.get(holder, 0) + money(row.get("cash")))
+		balances[key] = money(balances.get(key, 0) + money(row.get("cash")))
+		labels[key] = holder_label(row.get("cash_held_by")) or labels.get(key) or key
 	for row in transfers or []:
-		source = clean(row.get("from_holder"))
-		target = clean(row.get("to_holder")) or clean(row.get("to_bank"))
 		amount = money(row.get("amount"))
+		source = holder_key(row.get("from_holder"))
+		target = holder_key(row.get("to_holder")) or holder_key(row.get("to_bank"))
 		if source:
 			balances[source] = money(balances.get(source, 0) - amount)
+			labels.setdefault(source, holder_label(row.get("from_holder")))
 		if target:
 			balances[target] = money(balances.get(target, 0) + amount)
-	rows = [{"holder": holder, "balance": balance} for holder, balance in balances.items()]
-	rows.sort(key=lambda row: row["holder"])
+			raw_target = row.get("to_holder") or row.get("to_bank")
+			labels.setdefault(target, holder_label(raw_target))
+	rows = [
+		{"holder": labels.get(key) or key.title(), "balance": balance}
+		for key, balance in balances.items()
+		if balance
+	]
+	rows.sort(key=lambda row: row["holder"].casefold())
 	return rows
+
+
+def summarize_van_cash(reports, transfers, today) -> dict:
+	"""One figure for Command Home, Cash & Bank, and Vans 360.
+
+	`month` is cash in hand for the calendar month through today (the number
+	Vans 360 shows). `all_time` is the same sum with no date cut. Positive
+	balances only, so a holder who has been paid out does not inflate either.
+	"""
+	today_d = as_date(today) or date.today()
+	start = today_d.replace(day=1)
+
+	def _day(row, *fields):
+		for field in fields:
+			found = as_date(row.get(field))
+			if found:
+				return found
+		return None
+
+	month_reports = [row for row in reports or [] if (day := _day(row, "date", "posting_date")) and start <= day <= today_d]
+	month_transfers = [
+		row for row in transfers or [] if (day := _day(row, "posting_date", "date")) and start <= day <= today_d
+	]
+	month_rows = cash_balances(month_reports, month_transfers)
+	all_rows = cash_balances(reports, transfers)
+	return {
+		"month": round(sum(money(row.get("balance")) for row in month_rows), 2),
+		"all_time": round(sum(money(row.get("balance")) for row in all_rows), 2),
+		"holders": len(month_rows),
+		"balances": month_rows,
+		"all_balances": all_rows,
+	}
 
 
 def beat_status(beats, reports, today) -> list:
@@ -652,14 +716,19 @@ def beat_status(beats, reports, today) -> list:
 	return rows
 
 
-def exceptions(vans, reports, start, end) -> list:
+def exceptions(vans, reports, start, end, today=None) -> list:
 	start_d, end_d = as_date(start), as_date(end)
+	today_d = as_date(today) or date.today()
 	found = []
 	by_van = {}
 	for row in reports or []:
 		if not _in_period(row.get("date"), start_d, end_d):
 			continue
 		by_van.setdefault(clean(row.get("van")), []).append(row)
+		report_day = as_date(row.get("date"))
+		if report_day and today_d and report_day > today_d:
+			found.append({"van": clean(row.get("van")), "kind": "Future-dated", "date": str(row.get("date"))[:10]})
+			continue
 		if clean(row.get("worked")) == "No" and clean(row.get("reason")) == "SR Absent":
 			found.append({"van": clean(row.get("van")), "kind": "absent", "date": str(row.get("date"))})
 		if clean(row.get("worked")) != "No" and money(row.get("sales")) == 0:
@@ -903,7 +972,7 @@ def empty_dashboard() -> dict:
 	}
 
 
-def build_report_views(vans, reports, lines, start, end) -> dict:
+def build_report_views(vans, reports, lines, start, end, today=None) -> dict:
 	"""Van, employee, and territory totals.
 
 	Sales are the report's own sales figure, the same number as the header and
@@ -911,6 +980,7 @@ def build_report_views(vans, reports, lines, start, end) -> dict:
 	A live van with no worked report still counts as a missed day.
 	"""
 	start_d, end_d = as_date(start), as_date(end)
+	today_d = as_date(today) or date.today()
 	empty = {"rows": [], "totals": _report_totals([]), "daily": {}}
 	if not start_d or not end_d or end_d < start_d:
 		return {"van": empty, "employee": empty, "territory": empty}
@@ -925,6 +995,7 @@ def build_report_views(vans, reports, lines, start, end) -> dict:
 	day = start_d
 	while day <= end_d:
 		iso = day.isoformat()
+		future = bool(today_d and day > today_d)
 		for van in vans or []:
 			code = clean(van.get("code") or van.get("name"))
 			if not code:
@@ -932,6 +1003,8 @@ def build_report_views(vans, reports, lines, start, end) -> dict:
 			rows = by_van_date.get(code, {}).get(iso, [])
 			worked = any(clean(row.get("worked")) != "No" for row in rows)
 			live = clean(van.get("status")) == "Live"
+			if future and not rows:
+				continue
 			if not rows and not (live and not worked):
 				continue
 			employee = ""
@@ -956,9 +1029,10 @@ def build_report_views(vans, reports, lines, start, end) -> dict:
 				"productive": productive,
 				"worked": "Yes" if worked else "No",
 			}
-			_add_report_day(groups["van"], code, code, daily, worked)
-			_add_report_day(groups["employee"], employee, employee, daily, worked)
-			_add_report_day(groups["territory"], territory, territory, daily, worked)
+			count_missed = worked if not future else True
+			_add_report_day(groups["van"], code, code, daily, count_missed)
+			_add_report_day(groups["employee"], employee, employee, daily, count_missed)
+			_add_report_day(groups["territory"], territory, territory, daily, count_missed)
 		day += timedelta(days=1)
 	return {name: _finish_report(bucket) for name, bucket in groups.items()}
 
@@ -1043,9 +1117,16 @@ def assemble_dashboard(vans, reports, invoices, beats, transfers, today, start, 
 	payload["leaderboard"] = sr_leaderboard(reports, start, end)
 	payload["collections"] = collections_summary(reports, start, end)
 	payload["beats"] = beat_status(beats, reports, today)
-	payload["exceptions"] = exceptions(vans, reports, start, end)
+	payload["exceptions"] = exceptions(vans, reports, start, end, today)
+	cash = summarize_van_cash(reports, transfers, today)
+	payload["cash"] = {
+		"balances": cash["balances"],
+		"transfers": transfers[:20],
+		"month": cash["month"],
+		"all_time": cash["all_time"],
+		"holders": cash["holders"],
+	}
 	payload["reported_vs_invoiced"] = reported_vs_invoiced(reports, invoices, start, end)
-	payload["cash"] = {"balances": cash_balances(reports, transfers), "transfers": transfers[:20]}
 	return payload
 
 

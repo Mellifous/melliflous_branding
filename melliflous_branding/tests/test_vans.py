@@ -17,6 +17,8 @@ from melliflous_branding.vans import (
 	beat_status,
 	build_report_views,
 	cash_balances,
+	holder_label,
+	summarize_van_cash,
 	exceptions,
 	fleet_overview,
 	map_fa_lines,
@@ -281,6 +283,45 @@ class TestVans(unittest.TestCase):
 		self.assertIn("<70% target", kinds)
 		balances = cash_balances(reports, [{"from_holder": "Raju", "to_bank": "HDFC", "amount": 500}])
 		self.assertEqual({row["holder"]: row["balance"] for row in balances}["Raju"], 1500)
+		merged = cash_balances(
+			[
+				{"cash_held_by": "AJ SIR", "cash": 100},
+				{"cash_held_by": "AJ Sir", "cash": 50},
+				{"cash_held_by": "GEETA DEVI", "cash": 20},
+				{"cash_held_by": "Geeta devi", "cash": 5},
+				{"cash_held_by": "0", "cash": 0},
+				{"cash_held_by": "N/A", "cash": 0},
+			],
+			[],
+		)
+		by_holder = {row["holder"]: row["balance"] for row in merged}
+		self.assertEqual(by_holder[holder_label("AJ Sir")], 150)
+		self.assertEqual(by_holder["Geeta Devi"], 25)
+		self.assertNotIn("0", by_holder)
+		self.assertNotIn("N/A", by_holder)
+		snapshot = summarize_van_cash(
+			[
+				{"date": "2026-12-02", "cash_held_by": "Raju", "cash": 231152},
+				{"date": "2026-01-02", "cash_held_by": "Raju", "cash": 1060661},
+			],
+			[],
+			date(2026, 12, 13),
+		)
+		self.assertEqual(snapshot["month"], 231152)
+		self.assertEqual(snapshot["all_time"], 1291813)
+		self.assertEqual(snapshot["holders"], 1)
+		future = exceptions(
+			[{"code": "V01", "status": "Live"}],
+			[{"date": "2026-12-20", "van": "V01", "worked": "No", "reason": "SR Absent", "sales": 0, "target": 100}],
+			date(2026, 12, 1),
+			date(2026, 12, 31),
+			date(2026, 12, 13),
+		)
+		self.assertIn("Future-dated", {row["kind"] for row in future})
+		self.assertNotIn("absent", {row["kind"] for row in future})
+		page = (Path(__file__).resolve().parents[1] / "melliflous_branding/page/vans_360/vans_360.js").read_text()
+		self.assertIn("holders", page)
+		self.assertIn("Future-dated", page)
 		compared = reported_vs_invoiced(
 			reports,
 			[{"van": "V01", "posting_date": "2026-11-02", "grand_total": 4800, "docstatus": 1}],

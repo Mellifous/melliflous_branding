@@ -10,9 +10,14 @@ from pathlib import Path
 from melliflous_branding.desk_ux import (
 	account_cards,
 	allowed_company,
+	GST_REPORT_CANDIDATES,
 	bill_profit,
 	cash_bank_total,
+	effective_total,
+	gst_exports,
 	inr,
+	report_period,
+	resolve_unit_cost,
 	khata_timeline,
 	match_item,
 	match_party,
@@ -139,7 +144,7 @@ class DeskUxTests(unittest.TestCase):
 		self.assertIn("command_home.js", hooks)
 		home = (PACKAGE / "melliflous_branding/page/command_home/command_home.js").read_text()
 		self.assertIn("load_command_home", home)
-		self.assertIn("Create Sales Invoice", home)
+		self.assertIn("+ Sales Invoice", home)
 		self.assertNotIn('addEventListener("keyup"', (PACKAGE / "public/js/command_home.js").read_text())
 		self.assertIn("ensure_inline_payment", (PACKAGE / "install.py").read_text())
 		scanner = (PACKAGE / "desk_ux_records.py").read_text()
@@ -194,6 +199,102 @@ class DeskUxTests(unittest.TestCase):
 		self.assertIn('frappe.set_route("cash-bank")', home)
 		self.assertNotIn("cash-bank-book", home)
 		self.assertIn("v0_31.rename_cash_bank_page", (PACKAGE / "patches.txt").read_text())
+
+
+class DeskAuditTests(unittest.TestCase):
+	def test_effective_total_prefers_a_positive_rounded_total(self):
+		self.assertEqual(effective_total(1000, 1000.4), 1000)
+		self.assertEqual(effective_total(0, 1000.4), 1000.4)
+		self.assertEqual(effective_total(None, 80), 80)
+
+	def test_zero_cost_is_not_a_hundred_percent_margin(self):
+		row = bill_profit([{"name": "SI-1", "party": "Anil", "revenue": 500, "cost": 0}])[0]
+		self.assertIsNone(row["margin"])
+		self.assertEqual(row["cost_label"], "Cost not set")
+		self.assertEqual(row["margin_label"], "—")
+		self.assertEqual(resolve_unit_cost(0, 0, 12, 10, 9), 12)
+		self.assertEqual(resolve_unit_cost(0, 4, 12), 4)
+		self.assertEqual(resolve_unit_cost(7, 4), 7)
+		self.assertEqual(resolve_unit_cost(0, 0, 0, 0, 3), 3)
+		self.assertEqual(resolve_unit_cost(0, 0, 0, 0, 0), 0)
+
+	def test_gst_links_only_include_reports_that_exist(self):
+		names = [pair[1] for pair in GST_REPORT_CANDIDATES]
+		self.assertIn("GSTR-1", names)
+		links = gst_exports(["Sales Register", "Purchase Register", "GST Sales Register"])
+		self.assertEqual([row["report"] for row in links], ["GST Sales Register", "Sales Register", "Purchase Register"])
+		self.assertEqual(gst_exports([]), [])
+		self.assertNotIn("GSTR-1", [row["report"] for row in links])
+
+	def test_periods_and_chart_delta(self):
+		window = report_period("this_month", TODAY)
+		self.assertEqual(window["start"], "2026-12-01")
+		self.assertEqual(window["end"], "2026-12-13")
+		self.assertEqual(report_period("7", TODAY)["key"], "7_days")
+		self.assertEqual(len(report_period(30, TODAY)["days"]), 30)
+		chart = sales_chart(["2026-12-13"], {"2026-12-13": 100}, {"2026-12-13": 40}, {"2026-12-13": 2}, 70, 200)
+		self.assertEqual(chart["primary_total"], 100)
+		self.assertEqual(chart["secondary_total"], 40)
+		self.assertEqual(chart["total"], 140)
+		self.assertEqual(chart["invoice_count"], 2)
+		self.assertEqual(chart["delta_pct"], 100.0)
+		self.assertEqual(chart["target_pct"], 50.0)
+
+	def test_pages_render_tables_routes_and_labels(self):
+		reports = (PACKAGE / "melliflous_branding/page/smart_reports/smart_reports.js").read_text()
+		self.assertNotIn("JSON.stringify", reports)
+		self.assertIn("filter", reports)
+		self.assertIn("This Month", reports)
+		self.assertIn("Cost not set", reports)
+		home = (PACKAGE / "melliflous_branding/page/command_home/command_home.js").read_text()
+		for path in (
+			"/desk/parties-khata?tab=collect",
+			"/desk/parties-khata?tab=pay",
+			"/desk/cash-bank",
+			"/desk/smart-reports?tab=stock",
+			"/desk/smart-reports?tab=stock&filter=low",
+			"/desk/smart-reports?tab=stock&filter=expiring",
+		):
+			self.assertIn(path, home)
+		self.assertIn("Hide Sales", home)
+		self.assertIn("melliflous-hide-sales", home)
+		self.assertIn("+ Sales Invoice", home)
+		self.assertIn("AI Bill Scanner", home)
+		self.assertIn("All-time net", home)
+		self.assertNotIn("cash-bank-book", home)
+		khata = (PACKAGE / "melliflous_branding/page/parties_khata/parties_khata.js").read_text()
+		self.assertIn("You Gave", khata)
+		self.assertIn("Print / PDF Statement", khata)
+		self.assertIn("list.net", khata)
+		self.assertNotIn("pair[0] === \"pay\" ? state.list.to_pay : 0", khata)
+		self.assertIn('query.get("tab")', khata)
+		self.assertIn('asked === "collect"', khata)
+		cash = (PACKAGE / "melliflous_branding/page/cash_bank/cash_bank.js").read_text()
+		self.assertIn("Record Money In", cash)
+		self.assertIn("Record Money Out", cash)
+		self.assertIn("Transfer Money", cash)
+		self.assertIn("Record Quick Expense", cash)
+		self.assertIn("Add Bank / UPI account", cash)
+		self.assertIn("This Month Van Cash", cash)
+		self.assertIn("All-Time Net Van Cash", cash)
+		fast = (PACKAGE / "public/js/sales_invoice_fast.js").read_text()
+		self.assertIn("Amount Received", fast)
+		self.assertIn("Payment Mode", fast)
+		self.assertIn("Split Payment", fast)
+		self.assertIn("Balance Due", fast)
+		self.assertIn("aria-pressed", fast)
+		self.assertIn("custom_amount_received", fast)
+		self.assertIn("Grand Total is ₹0", fast)
+		blob = "\n".join(path.read_text(errors="ignore") for path in PACKAGE.rglob("*") if path.is_file() and "cash-bank-book" in path.name)
+		self.assertEqual(blob, "")
+		for path in PACKAGE.rglob("*"):
+			if not path.is_file() or path.suffix not in {".py", ".js", ".json", ".md", ".txt", ".html", ".css"}:
+				continue
+			if path.name in {"rename_cash_bank_page.py", "test_desk_ux.py", "test_desk_audit.py"}:
+				continue
+			text = path.read_text(errors="ignore")
+			if "cash-bank-book" in text and "delete_doc" not in text and "assertNotIn" not in text:
+				self.fail(f"stale cash-bank-book reference in {path}")
 
 
 if __name__ == "__main__":
