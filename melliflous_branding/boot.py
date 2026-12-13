@@ -19,6 +19,7 @@ from melliflous_branding.branding import (
 	picker_visible,
 )
 from melliflous_branding.companies import get_permitted_companies
+from melliflous_branding.desk_cards import place_hisab_360_app
 from melliflous_branding.distributors import place_distributor_360_app
 from melliflous_branding.simple_records import apply_simple_boot
 
@@ -51,6 +52,12 @@ def boot_session(bootinfo):
 		bootinfo.app_data = place_vans_boot(bootinfo.app_data, user)
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not add Distributor 360 to the apps screen")
+	# Hisab 360 sits on the same apps grid in Simple desk and Full desk.
+	# Desktop Icon rows are not what this screen draws.
+	try:
+		bootinfo.app_data = place_hisab_360_app(getattr(bootinfo, "app_data", None))
+	except Exception:
+		frappe.logger("melliflous_branding").exception("Could not add Hisab 360 to the apps screen")
 	# Simple mode filters the grid and the sidebars on every boot, including a
 	# cached one, so a pull that did not migrate still hides the extra modules.
 	try:

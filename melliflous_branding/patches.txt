@@ -43,3 +43,4 @@ melliflous_branding.patches.v0_30.ensure_floor_book
 melliflous_branding.patches.v0_31.rename_cash_bank_page
 melliflous_branding.patches.v0_32.single_command_home
 melliflous_branding.patches.v0_33.ensure_landing_cards
+melliflous_branding.patches.v0_34.rename_hisab_card

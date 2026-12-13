@@ -1168,7 +1168,8 @@
 
 		function openForm(doctype, name) {
 			if (!doctype || !name || !frappe.set_route) return;
-			frappe.set_route("Form", doctype, name);
+			if (window.melliflousOpenDoc) window.melliflousOpenDoc(doctype, name);
+			else frappe.set_route("Form", doctype, name);
 		}
 
 		function openNew(doctype, values) {
@@ -1851,8 +1852,11 @@
 			} else if (index === 1) {
 				openList("Sales Invoice", { customer, company, docstatus: 1, posting_date: ["Between", month] });
 			} else if (index === 2) {
-				frappe.route_options = { company, customer, report_date: todayText() };
-				frappe.set_route("query-report", "Accounts Receivable");
+				if (window.melliflousOpenReport) window.melliflousOpenReport("Accounts Receivable");
+				else {
+					frappe.route_options = { company, customer, report_date: todayText() };
+					frappe.set_route("query-report", "Accounts Receivable");
+				}
 			} else if (index === 3) {
 				openList("Sales Invoice", { customer, company, docstatus: 1, outstanding_amount: [">", 0], due_date: ["<", todayText()] });
 			} else if (index === 4 || index === 5) {
@@ -2716,7 +2720,8 @@
 				title.href = docHref(row.doctype, row.name);
 				title.addEventListener("click", (event) => {
 					event.preventDefault();
-					frappe.set_route("Form", row.doctype, row.name);
+					if (window.melliflousOpenDoc) window.melliflousOpenDoc(row.doctype, row.name);
+					else frappe.set_route("Form", row.doctype, row.name);
 				});
 				card.appendChild(title);
 				if (row.status) {
@@ -2929,7 +2934,8 @@
 				title.href = docHref(entry.row.doctype, entry.row.name);
 				title.addEventListener("click", (event) => {
 					event.preventDefault();
-					frappe.set_route("Form", entry.row.doctype, entry.row.name);
+					if (window.melliflousOpenDoc) window.melliflousOpenDoc(entry.row.doctype, entry.row.name);
+					else frappe.set_route("Form", entry.row.doctype, entry.row.name);
 				});
 				copy.appendChild(title);
 				const bits = [entry.kindLabel, prettyDate(entry.row.date), entry.row.text || ""];

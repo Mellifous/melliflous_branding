@@ -23,8 +23,11 @@ from melliflous_branding.desk_ux import (
 	match_party,
 	parse_bill_text,
 	party_rows_sql,
+	hisab_destination,
+	hisab_report,
 	payment_plan,
 	receivable_ageing,
+	record_payment_plan,
 	reminder_message,
 	sales_chart,
 	stock_health,
@@ -81,6 +84,77 @@ class DeskUxTests(unittest.TestCase):
 		)
 		self.assertEqual(saved["balance"], 300)
 		self.assertIs(plan_alias, payment_plan)
+
+	def test_submitted_invoice_payment_cannot_overpay(self):
+		single = record_payment_plan(107071, 50000, "Cash")
+		self.assertTrue(single["ok"])
+		self.assertEqual(single["legs"], [{"mode": "Cash", "amount": 50000}])
+		self.assertEqual(single["balance"], 57071)
+		split = record_payment_plan(107071, 70000, "Cash", False, 37071, "UPI")
+		self.assertTrue(split["ok"])
+		self.assertEqual(split["legs"], [{"mode": "Cash", "amount": 70000}, {"mode": "UPI", "amount": 37071}])
+		self.assertEqual(split["balance"], 0)
+		full = record_payment_plan(107071, 0, "Bank", True)
+		self.assertEqual(full["legs"], [{"mode": "Bank", "amount": 107071}])
+		over = record_payment_plan(107071, 107072, "Cash")
+		self.assertFalse(over["ok"])
+		self.assertEqual(over["error"], "That is more than the balance due.")
+		self.assertEqual(over["legs"], [])
+		too_much = record_payment_plan(107071, 60000, "Cash", False, 50000, "UPI")
+		self.assertEqual(too_much["error"], "That is more than the balance due.")
+		self.assertEqual(record_payment_plan(1, 1, "Cash")["error"], "This invoice is already paid.")
+		self.assertEqual(record_payment_plan(0.4, 0.4, "Cash")["error"], "This invoice is already paid.")
+		self.assertEqual(record_payment_plan(500, -1, "Cash")["error"], "Amount cannot be negative.")
+		self.assertEqual(record_payment_plan(500, 0, "Cash")["error"], "Enter the amount received.")
+		self.assertEqual(record_payment_plan(500, 100, "Cash", False, 50, "")["error"], "Choose a split mode.")
+		dust = record_payment_plan(1.5, 1.5, "UPI")
+		self.assertTrue(dust["ok"])
+		self.assertEqual(dust["balance"], 0)
+
+	def test_hisab_links_and_fast_billing_on_a_submitted_invoice(self):
+		self.assertEqual(hisab_destination("Sales Invoice", "SI/335")["route"], ["Form", "Sales Invoice", "SI/335"])
+		self.assertEqual(hisab_destination("Sales Invoice", "SI/335")["options"]["melliflous_fast"], 1)
+		self.assertEqual(hisab_destination("Customer", "Anil Traders")["route"], ["parties-khata"])
+		self.assertEqual(hisab_destination("Payment Entry", "PE-1")["route"], ["cash-bank"])
+		self.assertEqual(hisab_destination("Sales Order", "SO-1")["route"], ["Form", "Sales Order", "SO-1"])
+		self.assertEqual(hisab_report("Accounts Receivable")["route"], ["smart-reports"])
+		self.assertEqual(hisab_report("Accounts Receivable")["options"]["tab"], "ageing")
+		self.assertEqual(hisab_report("Stock Balance")["options"]["tab"], "stock")
+		self.assertEqual(hisab_report("General Ledger")["route"], ["cash-bank"])
+		self.assertEqual(hisab_report("GSTR-1")["route"], ["query-report", "GSTR-1"])
+		fast = (PACKAGE / "public/js/sales_invoice_fast.js").read_text()
+		self.assertIn("Record Payment", fast)
+		self.assertIn("Save Payment", fast)
+		self.assertIn("Fully Paid", fast)
+		self.assertIn("Open classic ERPNext form", fast)
+		self.assertIn("Full form", fast)
+		self.assertIn("record_invoice_payment", fast)
+		self.assertIn("invoice_receipts", fast)
+		self.assertIn("melliflous-fast-bill", fast)
+		self.assertIn("position:relative !important", fast)
+		self.assertIn("control.disabled = false", fast)
+		self.assertNotIn("disabled = locked", fast)
+		self.assertIn("docstatus) === 1", fast)
+		records = (PACKAGE / "inline_payment_records.py").read_text()
+		body = records.split("def record_invoice_payment", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("record_payment_plan", body)
+		self.assertIn("_build_payment", body)
+		self.assertIn("payment.submit()", body)
+		self.assertNotIn("invoice.submit()", body)
+		routes = (PACKAGE / "public/js/hisab_routes.js").read_text()
+		self.assertIn('frappe.set_route("parties-khata")', routes)
+		self.assertIn('frappe.set_route("cash-bank")', routes)
+		self.assertIn('frappe.set_route("Form", "Sales Invoice", label)', routes)
+		self.assertIn('frappe.set_route("smart-reports")', routes)
+		self.assertIn("hisab_routes.js", (PACKAGE / "hooks.py").read_text())
+		for name in ("vans_360.js", "distributor_360.js", "parties_khata.js", "cash_bank.js", "command_home.js"):
+			text = next((PACKAGE / "melliflous_branding/page").rglob(name)).read_text()
+			self.assertIn("melliflousOpenDoc", text, name)
+		reports = (PACKAGE / "melliflous_branding/page/smart_reports/smart_reports.js").read_text()
+		self.assertIn('melliflousOpenDoc("Sales Invoice"', reports)
+		self.assertIn("melliflousOpenReport", reports)
+		home = (PACKAGE / "melliflous_branding/page/command_home/command_home.js").read_text()
+		self.assertIn('melliflousOpenReport("General Ledger")', home)
 
 	def test_ageing_profit_stock_and_bill_text(self):
 		aged = receivable_ageing(

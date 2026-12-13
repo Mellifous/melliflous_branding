@@ -111,6 +111,7 @@
 	}
 
 	const CARDS = {
+		"hisab 360": "command-home",
 		"command home": "command-home",
 		"parties & khata": "parties-khata",
 		"parties and khata": "parties-khata",

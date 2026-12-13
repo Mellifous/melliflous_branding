@@ -452,6 +452,13 @@
 	}
 
 	const SHORTCUTS = [
+		{
+			label: "Hisab 360",
+			tone: "tone-brand",
+			glyph: "M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z",
+			href: "/desk/command-home",
+			route: "command-home",
+		},
 		{ label: "New Invoice", card: "invoice", tone: "tone-brand", href: "/desk/bulk-invoice" },
 		{
 			label: "New Quotation",
@@ -504,7 +511,10 @@
 		"tone-desk": "M4 5h16v12H4V5zm2 3h5m4 0h3M8 14h8",
 	};
 
-	function shortcutIcon(tone) {
+	function shortcutIcon(item) {
+		const tone = typeof item === "string" ? item : item.tone;
+		const drawn =
+			(item && item.glyph) || SHORTCUT_ICONS[tone] || SHORTCUT_ICONS["tone-brand"];
 		const icon = document.createElement("span");
 		icon.className = "melliflous-shortcut-icon";
 		icon.setAttribute("aria-hidden", "true");
@@ -516,7 +526,7 @@
 		svg.setAttribute("stroke-linecap", "round");
 		svg.setAttribute("stroke-linejoin", "round");
 		const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-		path.setAttribute("d", SHORTCUT_ICONS[tone] || SHORTCUT_ICONS["tone-brand"]);
+		path.setAttribute("d", drawn);
 		svg.appendChild(path);
 		icon.appendChild(svg);
 		return icon;
@@ -569,9 +579,18 @@
 			const label = document.createElement("span");
 			label.className = "melliflous-shortcut-label";
 			label.textContent = item.label;
-			button.append(shortcutIcon(item.tone), label);
+			button.append(shortcutIcon(item), label);
 			if (item.href) {
 				button.href = item.href;
+				button.removeAttribute("target");
+				if (item.route) {
+					button.addEventListener("click", (event) => {
+						if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;
+						if (!window.frappe || !frappe.set_route) return;
+						event.preventDefault();
+						frappe.set_route(item.route);
+					});
+				}
 			} else {
 				button.type = "button";
 				button.addEventListener("click", item.run);

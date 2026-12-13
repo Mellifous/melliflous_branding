@@ -85,6 +85,7 @@ TILE_TONES: dict[str, str] = {
 	"GST India": "red",
 	"ERPNext": "brand",
 	"Distributor 360": "brand",
+	"Hisab 360": "brand",
 }
 
 
