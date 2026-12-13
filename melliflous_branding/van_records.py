@@ -20,6 +20,7 @@ from melliflous_branding.vans import (
 	build_report_views,
 	can_open_vans_360,
 	cash_balances,
+	summarize_van_cash,
 	clean,
 	collections_summary,
 	exceptions,
@@ -488,6 +489,15 @@ def vans_dashboard(company=None, division=None, preset="MTD", start=None, end=No
 	beats = _beats(codes) if codes else []
 	transfers = _transfers(company, division, start_d, end_d)
 	payload = assemble_dashboard(vans, reports, invoices, beats, transfers, day, start_d, end_d)
+	cash_reports, cash_transfers = van_cash_rows(company, division, codes)
+	snapshot = summarize_van_cash(cash_reports, cash_transfers, day)
+	payload["cash"] = {
+		"balances": snapshot["balances"],
+		"transfers": (payload.get("cash") or {}).get("transfers") or [],
+		"month": snapshot["month"],
+		"all_time": snapshot["all_time"],
+		"holders": snapshot["holders"],
+	}
 	from melliflous_branding.vans import select_selling_documents, selling_documents, van_party_names
 
 	payload["selling"] = selling_documents(
@@ -542,6 +552,45 @@ def _vans(company, division, van):
 		fields=["name", "code", "area", "van_type", "status", "daily_target", "company", "division", "warehouse", "distributor"],
 		limit=200,
 	)
+
+
+def van_cash_rows(company, division=None, vans=None):
+	"""Submitted cash movements for the shared van-cash total. No date window."""
+	reports = []
+	if frappe.db.table_exists("Van Daily Report"):
+		filters = {"docstatus": 1}
+		if vans:
+			filters["van"] = ["in", list(vans)]
+		elif company and frappe.db.has_column("Van Daily Report", "company"):
+			filters["company"] = company
+		if division and frappe.db.has_column("Van Daily Report", "division"):
+			filters["division"] = division
+		try:
+			reports = frappe.get_list(
+				"Van Daily Report",
+				filters=filters,
+				fields=["date", "cash", "cash_held_by", "van"],
+				limit=5000,
+			)
+		except Exception:
+			reports = []
+	transfers = []
+	if frappe.db.table_exists("Cash Transfer"):
+		filters = {}
+		if company:
+			filters["company"] = company
+		if division and frappe.db.has_column("Cash Transfer", "division"):
+			filters["division"] = division
+		try:
+			transfers = frappe.get_list(
+				"Cash Transfer",
+				filters=filters,
+				fields=["posting_date", "from_holder", "to_holder", "to_bank", "amount"],
+				limit=2000,
+			)
+		except Exception:
+			transfers = []
+	return [plain_row(row) for row in reports], [plain_row(row) for row in transfers]
 
 
 def _reports(vans, start, end):

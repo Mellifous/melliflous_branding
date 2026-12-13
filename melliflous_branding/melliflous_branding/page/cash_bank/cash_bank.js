@@ -2,6 +2,16 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Cash, Bank & Expenses"), single_column: true });
 	const root = document.createElement("div");
 	page.main.append(root);
+	const style = document.createElement("style");
+	style.textContent = ".mx-cash table{width:100%;border-collapse:collapse}.mx-cash td,.mx-cash th{padding:8px;border-bottom:1px solid #ead9c8;text-align:left;font-variant-numeric:tabular-nums}.mx-cash td.num{text-align:right}.mx-cash button{min-height:44px}.mx-cash tr{cursor:pointer}";
+	document.head.appendChild(style);
+	root.className = "mx-cash";
+	const TITLES = {
+		money_in: __("Record Money In"),
+		money_out: __("Record Money Out"),
+		transfer: __("Transfer Money"),
+		expense: __("Record Quick Expense"),
+	};
 	function company() {
 		return frappe.defaults.get_user_default("company") || "";
 	}
@@ -24,7 +34,19 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 		(accounts.cash || []).forEach((row) => root.appendChild(line(row.account + " · " + format_currency(row.balance || 0))));
 		root.appendChild(line(__("Bank / UPI") + " " + format_currency(accounts.bank_total || 0)));
 		(accounts.bank || []).forEach((row) => root.appendChild(line(row.account + " · " + format_currency(row.balance || 0))));
-		root.appendChild(line(__("Van cash in hand") + " " + format_currency(data.van_cash || 0)));
+		if (!(accounts.bank || []).length) {
+			const hint = document.createElement("p");
+			hint.textContent = __("No Bank or UPI account yet. Add one in the Chart of Accounts.");
+			const add = document.createElement("button");
+			add.type = "button";
+			add.textContent = __("Add Bank / UPI account");
+			add.addEventListener("click", () => frappe.new_doc("Account", { company: company(), account_type: "Bank" }));
+			hint.appendChild(document.createElement("br"));
+			hint.appendChild(add);
+			root.appendChild(hint);
+		}
+		root.appendChild(line(__("This Month Van Cash") + " " + format_currency(data.van_cash || 0)));
+		root.appendChild(line(__("All-Time Net Van Cash") + " " + format_currency(data.van_cash_all_time || 0)));
 		const actions = document.createElement("div");
 		[
 			[__("Money In"), "money_in"],
@@ -35,19 +57,33 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 			const button = document.createElement("button");
 			button.type = "button";
 			button.textContent = pair[0];
-			button.style.minHeight = "44px";
 			button.addEventListener("click", () => openEntry(pair[1], data));
 			actions.appendChild(button);
 		});
 		root.appendChild(actions);
-		(data.rows || []).forEach((row) => {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.style.minHeight = "44px";
-			button.textContent = [row.date, row.doctype, row.party, format_currency(row.amount || 0), row.status].filter(Boolean).join(" · ");
-			button.addEventListener("click", () => frappe.set_route("Form", row.doctype, row.name));
-			root.appendChild(button);
+		root.appendChild(transactions(data.rows || []));
+	}
+	function transactions(rows) {
+		const table = document.createElement("table");
+		const head = document.createElement("tr");
+		[__("Date"), __("Type"), __("Account"), __("Party / Note"), __("Amount"), __("Voucher")].forEach((label) => {
+			const cell = document.createElement("th");
+			cell.textContent = label;
+			head.appendChild(cell);
 		});
+		table.appendChild(head);
+		rows.forEach((row) => {
+			const line = document.createElement("tr");
+			[row.date, row.doctype || row.kind, row.account || "", row.party || row.status || "", format_currency(row.amount || 0), row.name].forEach((value, index) => {
+				const cell = document.createElement("td");
+				if (index === 4) cell.className = "num";
+				cell.textContent = value || "";
+				line.appendChild(cell);
+			});
+			line.addEventListener("click", () => frappe.set_route("Form", row.doctype, row.name));
+			table.appendChild(line);
+		});
+		return table;
 	}
 	function openEntry(kind, data) {
 		const accounts = []
@@ -66,7 +102,7 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 		}
 		fields.push({ fieldname: "notes", fieldtype: "Small Text", label: __("Notes") });
 		const dialog = new frappe.ui.Dialog({
-			title: kind,
+			title: TITLES[kind] || kind,
 			fields: fields,
 			primary_action_label: __("Save"),
 			primary_action(values) {

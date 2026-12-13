@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from melliflous_branding.desk_ux import effective_total
 from melliflous_branding.distributors import secondary_from_lines
 from melliflous_branding.targets import as_date, clean_text, month_bounds
 
@@ -168,7 +169,7 @@ PIPELINE_STAGE_FIELD = {
 	"fieldname": "custom_pipeline_stage",
 	"label": "Pipeline Stage",
 	"fieldtype": "Select",
-	"options": "\nquotation\nsales_order\ninvoiced\ngoods_ready\ndispatched\npayment",
+	"options": "\nquotation\nsales_order\ninvoiced\ngoods_ready\ndispatched\npayment\narchived",
 	"allow_on_submit": 1,
 	"hidden": 1,
 	"read_only": 1,
@@ -215,6 +216,8 @@ STAGE_ALIASES = {
 	"payments": "payment",
 	"none": "none",
 	"no activity yet": "none",
+	"archived": "archived",
+	"settled": "archived",
 }
 
 
@@ -223,6 +226,144 @@ def money(value) -> float:
 		return round(float(value or 0), 2)
 	except (TypeError, ValueError):
 		return 0.0
+
+
+SETTLED_WITHIN = 1.0
+
+
+def settlement_figures(outstanding, rounded_total=None, grand_total=None, amount=None, payments=None, credit_notes=None) -> dict:
+	"""Collected is payments plus credit notes. Pending is outstanding_amount.
+
+	An outstanding within ₹1 of the effective total is unpaid, not a rounding
+	sliver dressed up as a collection. Outstanding within ₹1 of zero is settled.
+	"""
+	total = effective_total(rounded_total, grand_total if money(grand_total) else amount)
+	pending = money(outstanding)
+	credits = money(credit_notes) if credit_notes is not None else None
+	paid = money(payments) if payments is not None else None
+	unpaid = bool(total > 0 and pending >= total - SETTLED_WITHIN)
+	if paid is None and credits is None:
+		# No payment rows were supplied. Do not treat grand-minus-outstanding as cash received.
+		collected = 0.0
+		credits = 0.0
+		paid = 0.0
+	else:
+		collected = round((paid or 0) + (credits or 0), 2)
+		if unpaid and collected <= SETTLED_WITHIN:
+			collected = 0.0
+	settled = pending <= SETTLED_WITHIN and not unpaid
+	percent = 0
+	if settled and (total > 0 or collected > 0):
+		percent = 100
+	elif total > 0:
+		percent = int(round(min(100.0, collected / total * 100)))
+	elif collected + pending > 0:
+		percent = int(round(min(100.0, collected / (collected + pending) * 100)))
+	return {
+		"effective_total": total,
+		"collected": collected,
+		"pending": pending,
+		"paid": paid or 0.0,
+		"credit_notes": credits or 0.0,
+		"percent": percent,
+		"settled": settled,
+		"unpaid": unpaid,
+	}
+
+
+def primary_from_documents(rows) -> float:
+	"""Submitted Sales Invoices only. Drafts and quotations never count."""
+	total = 0.0
+	for row in rows or []:
+		kind = clean_text((row or {}).get("doctype") or (row or {}).get("kind")).casefold().replace(" ", "_")
+		if kind in {"quotation", "quote"}:
+			continue
+		if kind not in {"sales_invoice", "invoice"}:
+			continue
+		if int((row or {}).get("docstatus") or 0) != 1:
+			continue
+		total += effective_total(
+			(row or {}).get("rounded_total"),
+			(row or {}).get("grand_total") or (row or {}).get("grand") or (row or {}).get("amount"),
+		)
+	return money(total)
+
+
+def build_invoice_payment_details(invoice, payments, credit_notes) -> dict:
+	"""Modal payload: effective total, what was collected, and the vouchers behind it."""
+	invoice = invoice or {}
+	pay_rows = []
+	paid = 0.0
+	for row in payments or []:
+		amount = money((row or {}).get("allocated") or (row or {}).get("allocated_amount") or (row or {}).get("amount"))
+		paid += amount
+		pay_rows.append(
+			{
+				"voucher": clean_text((row or {}).get("name") or (row or {}).get("voucher")),
+				"date": str((row or {}).get("posting_date") or (row or {}).get("date") or "")[:10],
+				"mode": clean_text((row or {}).get("mode_of_payment") or (row or {}).get("mode")),
+				"reference": clean_text((row or {}).get("reference_no") or (row or {}).get("reference")),
+				"allocated": amount,
+			}
+		)
+	credit_rows = []
+	credits = 0.0
+	for row in credit_notes or []:
+		amount = effective_total((row or {}).get("rounded_total"), (row or {}).get("grand_total") or (row or {}).get("amount"))
+		credits += amount
+		credit_rows.append(
+			{
+				"voucher": clean_text((row or {}).get("name") or (row or {}).get("voucher")),
+				"date": str((row or {}).get("posting_date") or (row or {}).get("date") or "")[:10],
+				"amount": amount,
+			}
+		)
+	figures = settlement_figures(
+		invoice.get("outstanding_amount") if "outstanding_amount" in invoice or invoice.get("outstanding") is None else invoice.get("outstanding"),
+		invoice.get("rounded_total"),
+		invoice.get("grand_total") or invoice.get("grand"),
+		invoice.get("amount"),
+		paid,
+		credits,
+	)
+	if figures["settled"] and figures["collected"] <= 0 and figures["effective_total"] > 0:
+		figures = dict(figures)
+		figures["collected"] = figures["effective_total"]
+		figures["percent"] = 100
+	return {
+		"invoice": clean_text(invoice.get("name")),
+		"customer": clean_text(invoice.get("customer_name") or invoice.get("customer")),
+		"customer_id": clean_text(invoice.get("customer")),
+		"company": clean_text(invoice.get("company")),
+		"invoice_date": str(invoice.get("posting_date") or invoice.get("invoice_date") or "")[:10],
+		"due_date": str(invoice.get("due_date") or "")[:10],
+		"effective_total": figures["effective_total"],
+		"net": money(invoice.get("net_total") or invoice.get("base_net_total")),
+		"collected": figures["collected"],
+		"credit_notes_total": credits,
+		"pending": figures["pending"],
+		"percent": figures["percent"],
+		"settled": figures["settled"],
+		"payments": pay_rows,
+		"credit_notes": credit_rows,
+	}
+
+
+def payment_exit_error(stage, target, outstanding) -> str:
+	"""Block leaving Payments while more than ₹1 is still outstanding."""
+	if normalize_stage(stage) != "payment":
+		return ""
+	pending = money(outstanding)
+	if pending <= SETTLED_WITHIN:
+		return ""
+	raw = clean_text(target).casefold()
+	if raw in {"", "next", "payment", "payments"}:
+		return ""
+	wanted = normalize_stage(target)
+	if raw != "clear" and wanted == "payment":
+		return ""
+	shown = f"₹{pending:,.2f}"
+	return f"{shown} is still pending. Clear it with a Payment Entry or a Credit Note before leaving Payments."
 
 
 def flag(value) -> bool:
@@ -330,6 +471,8 @@ def derive_order(raw, today) -> dict | None:
 	name = clean_text(raw.get("name"))
 	if not name:
 		return None
+	if normalize_stage(raw.get("pipeline_stage")) == "archived":
+		return None
 	if kind == "quotation":
 		if status in CLOSED_QUOTATION:
 			return None
@@ -362,18 +505,36 @@ def derive_order(raw, today) -> dict | None:
 	if dn_status in (None, ""):
 		dn_status = 1
 	dispatched = flag(raw.get("dispatched")) and int(dn_status) == 1
-	outstanding = money(raw.get("outstanding"))
-	paid = money(raw.get("paid"))
-	if billed and outstanding <= 0 and paid <= 0:
-		paid = money(raw.get("invoice_amount") or raw.get("amount"))
+	bill_total = effective_total(
+		raw.get("rounded_total"),
+		raw.get("grand") or raw.get("invoice_amount") or raw.get("amount"),
+	)
+	paid_hint = raw.get("payments")
+	if paid_hint is None and raw.get("paid") not in (None, ""):
+		paid_hint = raw.get("paid")
+	figures = settlement_figures(
+		raw.get("outstanding"),
+		raw.get("rounded_total"),
+		raw.get("grand") or raw.get("invoice_amount"),
+		raw.get("amount"),
+		paid_hint,
+		raw.get("credit_notes"),
+	)
+	outstanding = figures["pending"]
+	paid = 0.0 if figures["unpaid"] else figures["collected"]
+	if billed and figures["settled"] and paid <= 0:
+		paid = bill_total
+		figures["collected"] = bill_total
+		figures["percent"] = 100 if bill_total else figures["percent"]
 	due = as_date(raw.get("due_date"))
-	overdue = outstanding > 0 and due is not None and due < today
+	overdue = outstanding > SETTLED_WITHIN and due is not None and due < today
 	payment_status = ""
 	complete = False
 	# Money received moves the order on, even when nobody has saved a delivery note.
 	# That missing note was marking paid distributors such as Anil Traders as stuck.
-	paid_off = billed and outstanding <= 0
-	part_paid = billed and outstanding > 0 and paid > 0
+	# Outstanding within ₹1 of the rounded bill is still unpaid, not part-paid.
+	paid_off = billed and figures["settled"] and not figures["unpaid"]
+	part_paid = billed and outstanding > SETTLED_WITHIN and paid > 0 and not figures["unpaid"]
 	if paid_off:
 		stage = "payment"
 		payment_status = "paid"
@@ -427,7 +588,7 @@ def derive_order(raw, today) -> dict | None:
 	else:
 		stage_since = as_date(raw.get("date"))
 	doctype = "Sales Invoice" if kind == "invoice" else "Sales Order"
-	return _present(
+	presented = _present(
 		raw,
 		today,
 		stage=stage,
@@ -440,6 +601,17 @@ def derive_order(raw, today) -> dict | None:
 		billed=billed,
 		overdue=overdue,
 	)
+	presented["amount"] = bill_total or presented["amount"]
+	presented["effective_total"] = figures["effective_total"] or presented["amount"]
+	presented["net"] = money(raw.get("net") or raw.get("base_net_total") or raw.get("net_total"))
+	presented["collected"] = figures["collected"]
+	presented["pending"] = figures["pending"]
+	presented["percent"] = figures["percent"]
+	presented["settled"] = figures["settled"]
+	presented["credit_notes"] = figures["credit_notes"]
+	if figures["settled"] and payment_status == "paid":
+		presented["payment_status"] = "paid"
+	return presented
 
 
 def _present(raw, today, stage, doctype, stage_since, complete, payment_status, dispatched=False, goods_ready=False, billed=False, overdue=False) -> dict:
@@ -645,6 +817,13 @@ def _public_order(order) -> dict:
 		"payment_status": order["payment_status"],
 		"dispatch_text": order["dispatch_text"],
 		"complete": order["complete"],
+		"effective_total": order.get("effective_total", order.get("amount")),
+		"net": order.get("net") or 0,
+		"collected": order.get("collected", 0),
+		"pending": order.get("pending", 0),
+		"percent": order.get("percent", 0),
+		"settled": bool(order.get("settled")),
+		"credit_notes": order.get("credit_notes") or 0,
 	}
 
 
@@ -730,7 +909,10 @@ def documents_for_order(raw, today) -> list:
 			"name": row.get("name"),
 			"customer": raw.get("customer"),
 			"date": row.get("date") or row.get("posting_date") or raw.get("date"),
-			"amount": row.get("amount"),
+			"amount": row.get("rounded_total") or row.get("grand") or row.get("amount"),
+			"rounded_total": row.get("rounded_total"),
+			"grand": row.get("grand"),
+			"net": row.get("net"),
 			"status": row.get("status") or "",
 			"docstatus": row.get("docstatus") or 1,
 			"billed": 1,
@@ -790,8 +972,14 @@ def stage_transition(source, target, today) -> dict:
 	source = source or {}
 	current = normalize_stage(source.get("stage") or source.get("kind"))
 	raw_target = clean_text(target).casefold()
+	blocked = payment_exit_error(current, target, source.get("outstanding"))
+	if blocked:
+		raise ValueError(blocked)
+	archive = False
 	if raw_target == "clear":
 		wanted = current if current in STAGE_FLOW else "quotation"
+		if current == "payment" and money(source.get("outstanding")) <= SETTLED_WITHIN:
+			archive = True
 	else:
 		wanted = normalize_stage(target)
 		if not wanted:
@@ -813,7 +1001,7 @@ def stage_transition(source, target, today) -> dict:
 		action = "receive_payment"
 	day = as_date(today) or date.today()
 	fields = {
-		"custom_pipeline_stage": wanted,
+		"custom_pipeline_stage": "archived" if archive else wanted,
 		"custom_pipeline_stage_on": day.isoformat(),
 	}
 	if wanted in {"goods_ready", "dispatched"}:
@@ -830,6 +1018,7 @@ def stage_transition(source, target, today) -> dict:
 		"customer": clean_text(source.get("customer") or source.get("party_name")),
 		"company": clean_text(source.get("company")),
 		"outstanding": money(source.get("outstanding")),
+		"archived": archive,
 	}
 
 
@@ -986,8 +1175,23 @@ def order_timeline(raw_orders, today) -> list:
 			continue
 		for event in order["events"]:
 			events.append({**event, "date": _iso(event.get("date")), "order_no": order["name"]})
-	events.sort(key=lambda row: (row.get("date") or "", row.get("name") or ""), reverse=True)
-	return events
+	rank = {key: index for index, key in enumerate(STAGE_FLOW)}
+	best = {}
+	ordered_keys = []
+	for event in events:
+		key = (clean_text(event.get("doctype")), clean_text(event.get("name")))
+		if not key[1]:
+			key = ("", str(id(event)))
+		if key not in best:
+			ordered_keys.append(key)
+			best[key] = event
+			continue
+		# One row per invoice. Goods Ready replaces the earlier Invoiced line for the same voucher.
+		if rank.get(event.get("stage"), 0) >= rank.get(best[key].get("stage"), 0):
+			best[key] = event
+	collapsed = [best[key] for key in ordered_keys]
+	collapsed.sort(key=lambda row: (row.get("date") or "", row.get("name") or ""), reverse=True)
+	return collapsed
 
 
 def dispatch_sources(raw_orders, today) -> list:

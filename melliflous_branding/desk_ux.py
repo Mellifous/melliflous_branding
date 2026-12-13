@@ -60,22 +60,127 @@ def allowed_company(requested, allowed, sees_all=False) -> str:
 	return name if name in permitted else ""
 
 
-def sales_chart(days, primary, secondary) -> dict:
+def effective_total(rounded_total=None, grand_total=None) -> float:
+	"""The rupee the books show. A positive rounded total wins; otherwise the grand total."""
+	rounded = money(rounded_total)
+	if rounded > 0:
+		return rounded
+	return money(grand_total)
+
+
+def effective_total_sql(rounded_column, grand_column) -> str:
+	"""SQL for effective_total. Columns are already quoted or plain identifiers from this module."""
+	if rounded_column:
+		return f"case when ifnull({rounded_column}, 0) > 0 then {rounded_column} else ifnull({grand_column}, 0) end"
+	return f"ifnull({grand_column}, 0)"
+
+
+def report_period(period, today) -> dict:
+	"""Named windows for Command Home and Smart Reports.
+
+	`7`, `30`, `90` are rolling day counts ending today. This month starts on
+	the 1st. Last month is the previous calendar month. All time has no start.
+	"""
+	today = as_date(today) or date.today()
+	key = clean(period).casefold().replace("-", "_").replace(" ", "_")
+	aliases = {
+		"7": "7_days",
+		"7_days": "7_days",
+		"7d": "7_days",
+		"30": "30_days",
+		"30_days": "30_days",
+		"30d": "30_days",
+		"90": "90_days",
+		"90_days": "90_days",
+		"90d": "90_days",
+		"this_month": "this_month",
+		"mtd": "this_month",
+		"month": "this_month",
+		"last_month": "last_month",
+		"all": "all_time",
+		"all_time": "all_time",
+	}
+	kind = aliases.get(key, "this_month")
+	if kind == "7_days":
+		start, end = today - timedelta(days=6), today
+		prev_end = start - timedelta(days=1)
+		prev_start = prev_end - timedelta(days=6)
+	elif kind == "30_days":
+		start, end = today - timedelta(days=29), today
+		prev_end = start - timedelta(days=1)
+		prev_start = prev_end - timedelta(days=29)
+	elif kind == "90_days":
+		start, end = today - timedelta(days=89), today
+		prev_end = start - timedelta(days=1)
+		prev_start = prev_end - timedelta(days=89)
+	elif kind == "last_month":
+		end = today.replace(day=1) - timedelta(days=1)
+		start = end.replace(day=1)
+		prev_end = start - timedelta(days=1)
+		prev_start = prev_end.replace(day=1)
+	elif kind == "all_time":
+		start, end = date(2000, 1, 1), today
+		prev_start = prev_end = None
+	else:
+		kind = "this_month"
+		start, end = today.replace(day=1), today
+		prev_end = start - timedelta(days=1)
+		prev_start = prev_end.replace(day=1)
+	days = []
+	if kind != "all_time":
+		cursor = start
+		while cursor <= end:
+			days.append(cursor.isoformat())
+			cursor += timedelta(days=1)
+	return {
+		"key": kind,
+		"start": start.isoformat(),
+		"end": end.isoformat(),
+		"previous_start": prev_start.isoformat() if prev_start else "",
+		"previous_end": prev_end.isoformat() if prev_end else "",
+		"days": days,
+	}
+
+
+def sales_chart(days, primary, secondary, invoice_counts=None, previous_total=None, target=None) -> dict:
 	"""Two series. primary_total is not primary plus secondary."""
 	points = []
+	counts = invoice_counts or {}
+	invoice_count = 0
 	for day in days or []:
 		key = str(day)[:10]
+		count = int(counts.get(key) or 0) if isinstance(counts, dict) else 0
+		invoice_count += count
 		points.append(
 			{
 				"date": key,
 				"primary": money((primary or {}).get(key)),
 				"secondary": money((secondary or {}).get(key)),
+				"invoices": count,
 			}
 		)
+	if not isinstance(counts, dict):
+		invoice_count = int(counts or 0)
+	primary_total = round(sum(row["primary"] for row in points), 2)
+	secondary_total = round(sum(row["secondary"] for row in points), 2)
+	total = round(primary_total + secondary_total, 2)
+	delta = None
+	previous = None
+	if previous_total is not None:
+		previous = money(previous_total)
+		delta = round((total - previous) / previous * 100, 1) if previous else (100.0 if total else 0.0)
+	goal = money(target) if target not in (None, "") else 0.0
+	target_pct = round(primary_total / goal * 100, 1) if goal else None
 	return {
 		"points": points,
-		"primary_total": round(sum(row["primary"] for row in points), 2),
-		"secondary_total": round(sum(row["secondary"] for row in points), 2),
+		"primary_total": primary_total,
+		"secondary_total": secondary_total,
+		"total": total,
+		"invoice_count": invoice_count,
+		"previous_total": previous,
+		"delta_pct": delta,
+		"target": goal or None,
+		"target_pct": target_pct,
 	}
 
 
@@ -282,21 +387,38 @@ def receivable_ageing(rows, today) -> list:
 	return found
 
 
+def resolve_unit_cost(incoming_rate=0, bin_rate=0, valuation_rate=0, last_purchase_rate=0, price_list_rate=0) -> float:
+	"""First positive rate wins: invoice incoming, bin, item valuation, last purchase, buying price list."""
+	for value in (incoming_rate, bin_rate, valuation_rate, last_purchase_rate, price_list_rate):
+		amount = money(value)
+		if amount > 0:
+			return amount
+	return 0.0
+
+
 def bill_profit(rows) -> list:
 	found = []
 	for row in rows or []:
 		revenue = money(row.get("revenue"))
 		cost = money(row.get("cost"))
-		profit = round(revenue - cost, 2)
-		margin = round(profit / revenue * 100, 1) if revenue else None
+		# A zero cost is missing data, not a 100% margin.
+		missing = bool(revenue > 0 and cost <= 0)
+		if row.get("cost_set") is True:
+			missing = False
+		elif row.get("cost_set") is False and cost <= 0:
+			missing = True
+		profit = None if missing else round(revenue - cost, 2)
+		margin = None if missing or not revenue else round(profit / revenue * 100, 1)
 		found.append(
 			{
 				"name": clean(row.get("name")),
 				"party": clean(row.get("party")),
 				"revenue": revenue,
-				"cost": cost,
+				"cost": None if missing else cost,
+				"cost_label": "Cost not set" if missing else "",
 				"profit": profit,
 				"margin": margin,
+				"margin_label": "—" if missing else "",
 				"low": margin is not None and margin < 5,
 			}
 		)
@@ -326,13 +448,23 @@ def stock_health(bins, batches, today) -> dict:
 	}
 
 
-def gst_exports() -> list:
-	return [
-		{"label": "GSTR-1", "report": "GSTR-1"},
-		{"label": "GSTR-3B", "report": "GSTR-3B"},
-		{"label": "Sales Register", "report": "Sales Register"},
-		{"label": "Purchase Register", "report": "Purchase Register"},
-	]
+GST_REPORT_CANDIDATES = (
+	("GST Sales Register", "GST Sales Register"),
+	("GST Purchase Register", "GST Purchase Register"),
+	("GSTR-1", "GSTR-1"),
+	("GSTR-3B", "GSTR-3B"),
+	("GSTR-3B Details", "GSTR-3B Details"),
+	("GST Itemised Sales Register", "GST Itemised Sales Register"),
+	("HSN-wise-summary of outward supplies", "HSN-wise-summary of outward supplies"),
+	("Sales Register", "Sales Register"),
+	("Purchase Register", "Purchase Register"),
+)
+
+
+def gst_exports(existing=None) -> list:
+	"""Only reports that exist on this site. Missing names are not links."""
+	have = {clean(name) for name in existing or [] if clean(name)}
+	return [{"label": label, "report": report} for label, report in GST_REPORT_CANDIDATES if report in have]
 
 
 def match_party(name, parties) -> str:

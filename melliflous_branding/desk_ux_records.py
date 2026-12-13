@@ -22,6 +22,8 @@ from melliflous_branding.desk_ux import (
 	allowed_company,
 	bill_profit,
 	cash_bank_total,
+	effective_total,
+	effective_total_sql,
 	gst_exports,
 	party_rows_sql,
 	khata_timeline,
@@ -32,6 +34,8 @@ from melliflous_branding.desk_ux import (
 	party_tone,
 	receivable_ageing,
 	reminder_message,
+	report_period,
+	resolve_unit_cost,
 	sales_chart,
 	stock_health,
 	van_transfer,
@@ -82,19 +86,30 @@ def _can(doctype, ptype="read") -> bool:
 
 
 @frappe.whitelist()
-def load_command_home(company=None, division=None) -> dict:
+def load_command_home(company=None, division=None, days=None, period=None) -> dict:
 	company = _company(company)
 	division = _division(company, division)
 	today = getdate(frappe.utils.today())
-	days = [(today - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
-	primary = _sum_by_day("Sales Invoice", "posting_date", "base_grand_total", company, division, days[0], days[-1])
-	secondary = _secondary_by_day(company, division, days[0], days[-1])
-	chart = sales_chart(days, primary, secondary)
+	window = report_period(period or days or "7", today)
+	span = window["days"] or [window["start"], window["end"]]
+	amount_sql = _invoice_amount_sql("Sales Invoice")
+	primary = _sum_by_day("Sales Invoice", "posting_date", amount_sql, company, division, window["start"], window["end"])
+	secondary = _secondary_by_day(company, division, window["start"], window["end"])
+	counts = _count_by_day("Sales Invoice", "posting_date", company, division, window["start"], window["end"])
+	previous = None
+	if window["previous_start"] and window["previous_end"]:
+		prev_primary = _sum_by_day("Sales Invoice", "posting_date", amount_sql, company, division, window["previous_start"], window["previous_end"])
+		prev_secondary = _secondary_by_day(company, division, window["previous_start"], window["previous_end"])
+		previous = round(sum(prev_primary.values()) + sum(prev_secondary.values()), 2)
+	chart = sales_chart(span, primary, secondary, counts, previous, _month_target(company, window["start"]))
+	chart["period"] = window["key"]
 	accounts = _account_balances(company) if _can("Account") else []
 	bins, low = _stock_rows(company)
+	van = _van_cash(company, division)
 	return {
 		"company": company,
 		"division": division,
+		"period": window["key"],
 		"kpis": {
 			"to_collect": _outstanding("Sales Invoice", "customer", company, division) if _can("Sales Invoice") else 0,
 			"to_pay": _outstanding("Purchase Invoice", "supplier", company, division) if _can("Purchase Invoice") else 0,
@@ -102,7 +117,9 @@ def load_command_home(company=None, division=None) -> dict:
 			"stock_value": stock_health(bins, _expiring(today), today)["stock_value"],
 			"low_stock": stock_health(low, [], today)["low_stock"],
 			"expiring": stock_health([], _expiring(today), today)["expiring"],
-			"van_cash": _van_cash(company, division),
+			"van_cash": van["month"],
+			"van_cash_all_time": van["all_time"],
+			"van_cash_holders": van["holders"],
 		},
 		"chart": chart,
 		"transactions": latest_transactions(_recent(company, division)),
@@ -129,7 +146,15 @@ def parties(company=None, division=None, bucket="all", search="", party_type="")
 	rows.sort(key=lambda row: (-abs(row["balance"]), row["party_name"].casefold()))
 	collect = round(sum(row["balance"] for row in rows if row["balance"] > 0), 2)
 	pay = round(sum(-row["balance"] for row in rows if row["balance"] < 0), 2)
-	return {"company": company, "division": division, "rows": rows[:300], "to_collect": collect, "to_pay": pay}
+	return {
+		"company": company,
+		"division": division,
+		"rows": rows[:300],
+		"to_collect": collect,
+		"to_pay": pay,
+		"net": round(collect - pay, 2),
+		"count": len(rows),
+	}
 
 
 @frappe.whitelist()
@@ -194,11 +219,14 @@ def load_cashbook(company=None, division=None) -> dict:
 	company = _company(company)
 	division = _division(company, division)
 	accounts = _account_balances(company) if _can("Account") else []
+	van = _van_cash(company, division)
 	return {
 		"company": company,
 		"division": division,
 		"accounts": account_cards(accounts),
-		"van_cash": _van_cash(company, division),
+		"van_cash": van["month"],
+		"van_cash_all_time": van["all_time"],
+		"van_cash_holders": van["holders"],
 		"rows": _cash_rows(company, division),
 		"modes": list(MODES[:3]),
 	}
@@ -297,24 +325,109 @@ def create_scanned_draft(side, company, payload=None) -> dict:
 
 
 @frappe.whitelist()
-def smart_report(report, company=None, division=None) -> dict:
+def smart_report(report, company=None, division=None, period=None, days=None) -> dict:
 	company = _company(company)
 	division = _division(company, division)
 	report = str(report or "ageing").casefold()
 	today = getdate(frappe.utils.today())
+	window = report_period(period or days or "this_month", today)
 	if report == "profit":
 		rows = bill_profit(_profit_rows(company, division))
 	elif report == "stock":
 		bins, low = _stock_rows(company)
-		rows = {"health": stock_health(bins, _expiring(today), today), "low": low[:40], "expiring": _expiring(today)[:40]}
+		rows = {"health": stock_health(bins, _expiring(today), today), "low": low[:40], "expiring": _expiring(today)[:40], "bins": bins[:40]}
 	elif report == "staff":
-		rows = _staff_sales(company, division)
+		rows = _staff_sales(company, division, window["start"], window["end"])
+		rows["period"] = window["key"]
 	elif report == "gst":
-		rows = gst_exports()
+		rows = {"links": gst_exports(_existing_reports()), "summary": _gst_summary(company, division, window["start"], window["end"])}
 	else:
 		report = "ageing"
 		rows = receivable_ageing(_ageing_rows(company, division), today)
-	return {"report": report, "company": company, "division": division, "rows": rows}
+	return {"report": report, "company": company, "division": division, "period": window["key"], "rows": rows}
+
+
+def _invoice_amount_sql(doctype) -> str:
+	rounded = ""
+	grand = "grand_total"
+	if frappe.db.has_column(doctype, "rounded_total"):
+		rounded = "rounded_total"
+	if frappe.db.has_column(doctype, "base_grand_total"):
+		grand = "base_grand_total"
+	elif not frappe.db.has_column(doctype, "grand_total"):
+		grand = "0"
+	return effective_total_sql(rounded, grand)
+
+
+def _count_by_day(doctype, date_field, company, division, start, end) -> dict:
+	if not frappe.db.table_exists(doctype):
+		return {}
+	division_sql, params = _division_sql(doctype, division, [start, end, company])
+	rows = frappe.db.sql(
+		f"""
+		select {date_field} as day, count(name) as total
+		from `tab{doctype}`
+		where docstatus = 1 and {date_field} between %s and %s and company = %s {division_sql}
+		group by {date_field}
+		""",
+		tuple(params),
+		as_dict=True,
+	)
+	return {str(row.day)[:10]: int(row.total or 0) for row in rows}
+
+
+def _month_target(company, start) -> float:
+	if not frappe.db.table_exists("Customer Primary Target"):
+		return 0.0
+	try:
+		row = frappe.db.sql(
+			"""
+			select coalesce(sum(target_amount), 0)
+			from `tabCustomer Primary Target`
+			where company = %s and period_type = 'Monthly' and from_date = %s
+			""",
+			(company, str(start)[:8] + "01" if len(str(start)) >= 8 else start),
+		)
+	except Exception:
+		return 0.0
+	return money(row[0][0] if row else 0)
+
+
+def _existing_reports() -> list:
+	if not frappe.db.table_exists("Report"):
+		return []
+	try:
+		return frappe.get_all("Report", pluck="name", limit=500)
+	except Exception:
+		return []
+
+
+def _gst_summary(company, division, start, end) -> list:
+	return [
+		_gst_side("Outward supplies", "Sales Invoice", company, division, start, end),
+		_gst_side("Inward supplies", "Purchase Invoice", company, division, start, end),
+	]
+
+
+def _gst_side(label, doctype, company, division, start, end) -> dict:
+	blank = {"side": label, "vouchers": 0, "taxable": 0, "tax": 0, "total": 0}
+	if not frappe.db.table_exists(doctype) or not _can(doctype):
+		return blank
+	amount = _invoice_amount_sql(doctype)
+	net = "base_net_total" if frappe.db.has_column(doctype, "base_net_total") else ("net_total" if frappe.db.has_column(doctype, "net_total") else "0")
+	tax = "total_taxes_and_charges" if frappe.db.has_column(doctype, "total_taxes_and_charges") else "0"
+	division_sql, params = _division_sql(doctype, division, [start, end, company])
+	row = frappe.db.sql(
+		f"""
+		select count(name) as vouchers, coalesce(sum({net}), 0) as taxable,
+			coalesce(sum({tax}), 0) as tax, coalesce(sum({amount}), 0) as total
+		from `tab{doctype}`
+		where docstatus = 1 and posting_date between %s and %s and company = %s {division_sql}
+		""",
+		tuple(params),
+	)
+	found = row[0] if row else (0, 0, 0, 0)
+	return {"side": label, "vouchers": int(found[0] or 0), "taxable": money(found[1]), "tax": money(found[2]), "total": money(found[3])}
 
 
 def _outstanding(doctype, party_field, company, division) -> float:
@@ -447,33 +560,16 @@ def _expiring(today) -> list:
 	)
 
 
-def _van_cash(company, division) -> float:
-	from melliflous_branding.vans import cash_balances
+def _van_cash(company, division) -> dict:
+	from melliflous_branding.van_records import van_cash_rows
+	from melliflous_branding.vans import summarize_van_cash
 
-	if not frappe.db.table_exists("Van Daily Report"):
-		return 0.0
-	filters = {"docstatus": 1}
-	if company and frappe.db.has_column("Van Daily Report", "company"):
-		filters["company"] = company
-	if division and frappe.db.has_column("Van Daily Report", "division"):
-		filters["division"] = division
+	empty = {"month": 0.0, "all_time": 0.0, "holders": 0, "balances": []}
 	try:
-		reports = frappe.get_list("Van Daily Report", filters=filters, fields=["cash_held_by", "cash"], limit=500)
+		reports, transfers = van_cash_rows(company, division)
+		return summarize_van_cash(reports, transfers, getdate(frappe.utils.today()))
 	except Exception:
-		return 0.0
-	transfers = []
-	if frappe.db.table_exists("Cash Transfer"):
-		try:
-			transfers = frappe.get_list(
-				"Cash Transfer",
-				filters={"company": company} if company else {},
-				fields=["from_holder", "to_holder", "to_bank", "amount"],
-				limit=200,
-			)
-		except Exception:
-			transfers = []
-	rows = cash_balances(reports, transfers)
-	return round(sum(money(row.get("balance")) for row in rows if money(row.get("balance")) > 0), 2)
+		return empty
 
 
 def _recent(company, division) -> list:
@@ -555,10 +651,13 @@ def _khata_entries(party_type, party, company, date_from, date_to) -> list:
 	sign = 1 if party_type == "Customer" else -1
 	entries = []
 	if _can(invoice):
+		fields = ["name", "posting_date", "grand_total", "outstanding_amount", "due_date", "status"]
+		if frappe.db.has_column(invoice, "rounded_total"):
+			fields.append("rounded_total")
 		rows = frappe.get_list(
 			invoice,
 			filters={"company": company, party_field: party, "docstatus": 1},
-			fields=["name", "posting_date", "grand_total", "outstanding_amount", "due_date", "status"],
+			fields=fields,
 			limit=200,
 		)
 		today = getdate(frappe.utils.today())
@@ -567,6 +666,7 @@ def _khata_entries(party_type, party, company, date_from, date_to) -> list:
 				continue
 			due = row.due_date
 			overdue = money(row.outstanding_amount) > 0 and due and getdate(due) < today
+			total = effective_total(row.get("rounded_total"), row.grand_total)
 			entries.append(
 				{
 					"date": str(row.posting_date),
@@ -574,8 +674,9 @@ def _khata_entries(party_type, party, company, date_from, date_to) -> list:
 					"label": "You Gave" if sign > 0 else "You Got",
 					"doctype": invoice,
 					"name": row.name,
-					"effect": money(row.grand_total) * sign,
+					"effect": total * sign,
 					"amount": money(row.outstanding_amount),
+					"total": total,
 					"overdue": overdue,
 				}
 			)
@@ -934,10 +1035,10 @@ def _profit_rows(company, division) -> list:
 	if not _can("Sales Invoice"):
 		return []
 	division_sql, params = _division_sql("Sales Invoice", division, [company])
-	amount = "base_net_total" if frappe.db.has_column("Sales Invoice", "base_net_total") else "net_total"
-	return frappe.db.sql(
+	amount = _invoice_amount_sql("Sales Invoice")
+	invoices = frappe.db.sql(
 		f"""
-		select name, customer_name as party, {amount} as revenue, 0 as cost
+		select name, customer_name as party, {amount} as revenue
 		from `tabSales Invoice`
 		where docstatus = 1 and company = %s {division_sql}
 		order by posting_date desc
@@ -946,28 +1047,165 @@ def _profit_rows(company, division) -> list:
 		tuple(params),
 		as_dict=True,
 	)
+	names = [row.name for row in invoices]
+	lines = _invoice_item_costs(names)
+	found = []
+	for row in invoices:
+		cost = 0.0
+		covered = True
+		item_lines = lines.get(row.name) or []
+		if not item_lines:
+			covered = False
+		for line in item_lines:
+			unit = resolve_unit_cost(
+				line.get("incoming_rate"),
+				line.get("bin_rate"),
+				line.get("valuation_rate"),
+				line.get("last_purchase_rate"),
+				line.get("price_list_rate"),
+			)
+			if unit <= 0:
+				covered = False
+			cost += unit * money(line.get("qty") or 0)
+		found.append(
+			{
+				"name": row.name,
+				"party": row.party,
+				"revenue": money(row.revenue),
+				"cost": round(cost, 2),
+				"cost_set": covered and cost > 0,
+			}
+		)
+	return found
 
 
-def _staff_sales(company, division) -> dict:
-	primary = []
-	if frappe.db.table_exists("Sales Team") and _can("Sales Invoice"):
-		primary = frappe.db.sql(
+def _invoice_item_costs(names) -> dict:
+	grouped = {name: [] for name in names or []}
+	if not names or not frappe.db.table_exists("Sales Invoice Item"):
+		return grouped
+	incoming = "item.incoming_rate" if frappe.db.has_column("Sales Invoice Item", "incoming_rate") else "0"
+	rows = frappe.db.sql(
+		f"""
+		select item.parent as parent, item.item_code as item_code, item.qty as qty, {incoming} as incoming_rate
+		from `tabSales Invoice Item` item
+		where item.parent in %s
+		""",
+		(tuple(names),),
+		as_dict=True,
+	)
+	codes = sorted({row.item_code for row in rows if row.item_code})
+	valuation = {}
+	last_purchase = {}
+	if codes and frappe.db.table_exists("Item"):
+		item_fields = ["name"]
+		if frappe.db.has_column("Item", "valuation_rate"):
+			item_fields.append("valuation_rate")
+		if frappe.db.has_column("Item", "last_purchase_rate"):
+			item_fields.append("last_purchase_rate")
+		for item in frappe.get_all("Item", filters={"name": ["in", codes]}, fields=item_fields, limit=len(codes)):
+			valuation[item.name] = item.get("valuation_rate")
+			last_purchase[item.name] = item.get("last_purchase_rate")
+	bins = {}
+	if codes and frappe.db.table_exists("Bin") and frappe.db.has_column("Bin", "valuation_rate"):
+		for bin_row in frappe.db.sql(
 			"""
-			select st.sales_person as person, coalesce(sum(si.base_net_total), 0) as amount
-			from `tabSales Team` st
-			inner join `tabSales Invoice` si on si.name = st.parent
-			where si.docstatus = 1 and si.company = %s and st.parenttype = 'Sales Invoice'
-			group by st.sales_person
+			select item_code, max(valuation_rate) as valuation_rate
+			from `tabBin`
+			where item_code in %s and valuation_rate > 0
+			group by item_code
+			""",
+			(tuple(codes),),
+			as_dict=True,
+		):
+			bins[bin_row.item_code] = bin_row.valuation_rate
+	prices = _buying_prices(codes)
+	for row in rows:
+		grouped.setdefault(row.parent, []).append(
+			{
+				"qty": row.qty,
+				"incoming_rate": row.incoming_rate,
+				"bin_rate": bins.get(row.item_code),
+				"valuation_rate": valuation.get(row.item_code),
+				"last_purchase_rate": last_purchase.get(row.item_code),
+				"price_list_rate": prices.get(row.item_code),
+			}
+		)
+	return grouped
+
+
+def _buying_prices(codes) -> dict:
+	if not codes or not frappe.db.table_exists("Item Price"):
+		return {}
+	buying = ""
+	if frappe.db.table_exists("Price List") and frappe.db.has_column("Price List", "buying"):
+		buying = "and pl.buying = 1"
+	rate = "ip.price_list_rate" if frappe.db.has_column("Item Price", "price_list_rate") else "0"
+	try:
+		rows = frappe.db.sql(
+			f"""
+			select ip.item_code as item_code, max({rate}) as rate
+			from `tabItem Price` ip
+			left join `tabPrice List` pl on pl.name = ip.price_list
+			where ip.item_code in %s {buying}
+			group by ip.item_code
+			""",
+			(tuple(codes),),
+			as_dict=True,
+		)
+	except Exception:
+		return {}
+	return {row.item_code: row.rate for row in rows}
+
+
+def _staff_sales(company, division, start=None, end=None) -> dict:
+	"""Primary from the sales team, else the customer's salesman, else the invoice owner. Secondary is van sales."""
+	primary = []
+	if _can("Sales Invoice") and frappe.db.table_exists("Sales Invoice"):
+		amount = _invoice_amount_sql("Sales Invoice")
+		person = "si.owner"
+		joins = ""
+		if frappe.db.table_exists("Sales Team"):
+			joins += " left join `tabSales Team` st on st.parent = si.name and st.parenttype = 'Sales Invoice'"
+			person = "coalesce(nullif(st.sales_person, ''), si.owner)"
+		salesman = ""
+		if frappe.db.table_exists("Customer"):
+			for column in ("sales_person", "account_manager"):
+				if frappe.db.has_column("Customer", column):
+					salesman = column
+					break
+		if salesman:
+			joins += " left join `tabCustomer` cust on cust.name = si.customer"
+			if "st.sales_person" in person:
+				person = f"coalesce(nullif(st.sales_person, ''), nullif(cust.`{salesman}`, ''), si.owner)"
+			else:
+				person = f"coalesce(nullif(cust.`{salesman}`, ''), si.owner)"
+		params = [company]
+		window = ""
+		if start and end:
+			window = "and si.posting_date between %s and %s"
+			params.extend([start, end])
+		division_sql, params = _division_sql("Sales Invoice", division, params, alias="si")
+		primary = frappe.db.sql(
+			f"""
+			select {person} as person, coalesce(sum({amount}), 0) as amount, count(distinct si.name) as invoices
+			from `tabSales Invoice` si
+			{joins}
+			where si.docstatus = 1 and si.company = %s {window} {division_sql}
+			group by person
 			order by amount desc
 			limit 30
 			""",
-			(company,),
+			tuple(params),
 			as_dict=True,
 		)
 	secondary = []
 	if frappe.db.table_exists("Van Daily Report"):
 		params = []
 		company_sql = ""
+		window = ""
+		if start and end:
+			window = "and date between %s and %s"
+			params.extend([start, end])
 		if company and frappe.db.has_column("Van Daily Report", "company"):
 			company_sql = "and company = %s"
 			params.append(company)
@@ -976,7 +1214,7 @@ def _staff_sales(company, division) -> dict:
 			f"""
 			select worked_by as person, coalesce(sum(sales), 0) as amount
 			from `tabVan Daily Report`
-			where docstatus = 1 {company_sql} {division_sql}
+			where docstatus = 1 {window} {company_sql} {division_sql}
 			group by worked_by
 			order by amount desc
 			limit 30

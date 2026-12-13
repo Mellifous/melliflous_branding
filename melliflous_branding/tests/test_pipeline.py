@@ -18,12 +18,15 @@ from melliflous_branding.pipeline import (
 	column_list,
 	clean_dispatch_details,
 	delivery_note_draft,
+	build_invoice_payment_details,
 	derive_order,
 	dispatch_caption,
 	dispatch_sources,
 	documents_for_order,
 	next_stage,
 	order_timeline,
+	payment_exit_error,
+	primary_from_documents,
 	stage_transition,
 	progress_tone,
 	secondary_figures,
@@ -838,6 +841,158 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertIn("division: filters.division", page)
 		query = (PACKAGE / "distributor_records.py").read_text().split("def distributor_link_query", 1)[1].split("\ndef _page_int", 1)[0]
 		self.assertIn("selling_customer_names", query)
+
+
+class PaymentStageTests(unittest.TestCase):
+	def test_rounded_unpaid_invoice_is_not_part_paid(self):
+		row = derive_order(
+			order(
+				kind="invoice",
+				name="SI-ROUND",
+				date="2026-12-01",
+				invoice_date="2026-12-01",
+				grand=1000.4,
+				rounded_total=1000,
+				amount=1000.4,
+				outstanding=1000,
+				paid=0.4,
+			),
+			TODAY,
+		)
+		self.assertNotEqual(row["payment_status"], "part_paid")
+		self.assertEqual(row["collected"], 0)
+		self.assertEqual(row["pending"], 1000)
+		self.assertFalse(row["settled"])
+
+	def test_collected_and_pending_on_a_part_payment(self):
+		row = derive_order(
+			order(
+				kind="invoice",
+				name="SI-PART",
+				date="2026-12-01",
+				invoice_date="2026-12-01",
+				rounded_total=107071,
+				amount=107071,
+				outstanding=57071,
+				paid=50000,
+				dispatched=1,
+				dn_docstatus=1,
+			),
+			TODAY,
+		)
+		self.assertEqual(row["stage"], "payment")
+		self.assertEqual(row["collected"], 50000)
+		self.assertEqual(row["pending"], 57071)
+		self.assertEqual(row["percent"], 47)
+
+	def test_timeline_keeps_one_row_per_invoice(self):
+		events = order_timeline(
+			[
+				order(
+					kind="invoice",
+					name="SI/337",
+					date="2026-12-01",
+					invoice_name="SI/337",
+					invoice_date="2026-12-01",
+					outstanding=1000,
+					goods_ready=1,
+					amount=1000,
+				)
+			],
+			TODAY,
+		)
+		names = [row["name"] for row in events if row["name"] == "SI/337"]
+		self.assertEqual(len(names), 1)
+		self.assertEqual(events[0]["text"], "Goods ready")
+
+	def test_quotations_are_not_primary_achieved(self):
+		self.assertEqual(
+			primary_from_documents(
+				[
+					{"doctype": "Quotation", "docstatus": 0, "grand_total": 2500},
+					{"doctype": "Quotation", "docstatus": 1, "grand_total": 4000},
+					{"doctype": "Sales Invoice", "docstatus": 0, "grand_total": 800},
+					{"doctype": "Sales Invoice", "docstatus": 1, "rounded_total": 1000, "grand_total": 1000.4},
+				]
+			),
+			1000,
+		)
+		board = build_pipeline(
+			[
+				{
+					"customer": "Radha",
+					"customer_name": "Radha",
+					"primary_achieved": 1000,
+					"primary_target": 5000,
+					"orders": [order(kind="quotation", name="QTN-R", date="2026-12-01", docstatus=1, status="Open", amount=9000)],
+				}
+			],
+			TODAY,
+			*MONTH,
+		)
+		card = {row["key"]: row for row in board["stages"]}["quotation"]["cards"][0]
+		self.assertEqual(card["primary"]["achieved"], 1000)
+		self.assertNotEqual(card["primary"]["achieved"], 10000)
+
+	def test_invoice_payment_details_and_settlement_lock(self):
+		open_bill = build_invoice_payment_details(
+			{
+				"name": "SI-1",
+				"customer": "Radha",
+				"customer_name": "Radha Traders",
+				"posting_date": "2026-12-01",
+				"due_date": "2026-12-15",
+				"rounded_total": 107071,
+				"grand_total": 107071.4,
+				"net_total": 90738,
+				"outstanding_amount": 107071,
+			},
+			[],
+			[],
+		)
+		self.assertEqual(open_bill["effective_total"], 107071)
+		self.assertEqual(open_bill["collected"], 0)
+		self.assertEqual(open_bill["pending"], 107071)
+		self.assertEqual(open_bill["percent"], 0)
+		self.assertFalse(open_bill["settled"])
+		self.assertIn("still pending", payment_exit_error("payment", "clear", 107071))
+		with self.assertRaises(ValueError):
+			stage_transition({"doctype": "Sales Invoice", "name": "SI-1", "stage": "payment", "outstanding": 107071}, "clear", TODAY)
+		with self.assertRaises(ValueError):
+			stage_transition({"doctype": "Sales Invoice", "name": "SI-1", "stage": "payment", "outstanding": 57071}, "invoiced", TODAY)
+
+		settled = build_invoice_payment_details(
+			{
+				"name": "SI-2",
+				"customer": "Radha",
+				"posting_date": "2026-12-01",
+				"due_date": "2026-12-15",
+				"rounded_total": 1000,
+				"grand_total": 1000,
+				"outstanding_amount": 0,
+			},
+			[{"name": "PE-1", "posting_date": "2026-12-02", "mode_of_payment": "Cash", "reference_no": "UPI1", "allocated": 400}],
+			[{"name": "SI-RET", "posting_date": "2026-12-03", "rounded_total": 600, "grand_total": 600}],
+		)
+		self.assertEqual(settled["collected"], 1000)
+		self.assertEqual(settled["credit_notes_total"], 600)
+		self.assertEqual(settled["payments"][0]["voucher"], "PE-1")
+		self.assertEqual(settled["credit_notes"][0]["amount"], 600)
+		self.assertTrue(settled["settled"])
+		self.assertEqual(payment_exit_error("payment", "clear", 0), "")
+		self.assertEqual(payment_exit_error("payment", "clear", 0.4), "")
+		archived = stage_transition({"doctype": "Sales Invoice", "name": "SI-2", "stage": "payment", "outstanding": 0.4}, "clear", TODAY)
+		self.assertTrue(archived["archived"])
+		self.assertEqual(archived["fields"]["custom_pipeline_stage"], "archived")
+		hidden = derive_order(order(kind="invoice", name="SI-2", date="2026-12-01", outstanding=0, pipeline_stage="archived"), TODAY)
+		self.assertIsNone(hidden)
+		records = (PACKAGE / "pipeline_records.py").read_text()
+		self.assertIn("def invoice_payment_details", records)
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		self.assertIn("invoice_payment_details", page)
+		self.assertIn("Collected", page)
+		self.assertIn("applyOptimisticMove", page)
+		self.assertNotIn("loadPipeline();", page.split("function moveStage", 1)[1].split("function openInvoicePayments", 1)[0])
 
 
 def _bill(doctype, name, customer, amount, docstatus=1):

@@ -512,7 +512,7 @@ function draw(host, data, scope) {
 			{ label: "Target", text: (row) => rupee(row.target, true) },
 			{ label: "Days Worked", text: (row) => String(row.days ?? 0) },
 		], (row) => (row.worked_by && row.worked_by !== "Unassigned" ? attr("data-person", row.worked_by) : listAttrs(span, "Van Daily Report", "date"))) +
-		sectionBlock("Cash", "M3 10h18v8H3zM5 6h14l2 4H3z", true, null, null, cashBody(data.cash || {}, span)) +
+		sectionBlock(cashHeading(data.cash || {}), "M3 10h18v8H3zM5 6h14l2 4H3z", true, null, null, cashBody(data.cash || {}, span)) +
 		sectionBlock("Exceptions", "M12 9v4M12 17h.01", false, data.exceptions, [
 			{ label: "Van", text: (row) => row.van || "—" },
 			{ label: "Issue", text: (row) => issueLabel(row.kind) },
@@ -750,6 +750,14 @@ function sectionBlock(title, path, open, rows, fields, bodyOrOpen) {
 	);
 }
 
+function cashHeading(cash) {
+	const holders = Number(cash.holders);
+	const count = Number.isFinite(holders) ? holders : (cash.balances || []).filter((row) => Number(row.balance) > 0).length;
+	const month = cash.month != null ? cash.month : (cash.balances || []).reduce((sum, row) => sum + (Number(row.balance) || 0), 0);
+	const allTime = cash.all_time != null ? " · All-time net " + rupee(cash.all_time, false) : "";
+	return "Cash · " + count + " holders · " + rupee(month, false) + allTime;
+}
+
 function cashBody(cash, span) {
 	const balances = cash.balances || [];
 	const transfers = cash.transfers || [];
@@ -803,6 +811,7 @@ function issueLabel(kind) {
 		"0%": "No sales",
 		"<70% target": "Under 70% of target",
 		mismatch: "Cash mismatch",
+		"Future-dated": "Future-dated",
 		idle: "Van idle",
 		"frequent absence": "Often absent",
 		"low strike": "Low strike rate",
