@@ -136,8 +136,23 @@
 
 	let lastCard = 0;
 
+	function cardTile(node) {
+		// The picture is an img.app-icon inside <a class="desktop-icon">.
+		// closest() stops on that image, which has no title, and the anchor's
+		// target=_blank then opens a new tab. Walk up to the node that holds the title.
+		let current = node && node.nodeType === 1 ? node : node && node.parentElement;
+		while (current && current !== document.documentElement) {
+			if (current.matches && current.matches(".desktop-icon, .app-icon, .icon-link")) {
+				const title = current.querySelector(".icon-title, .app-icon-title, .desktop-icon-title, .app-title");
+				if (title && CARDS[fold(title.textContent)]) return current;
+			}
+			current = current.parentElement;
+		}
+		return null;
+	}
+
 	function openCard(event) {
-		const tile = event.target && event.target.closest && event.target.closest(".desktop-icon, .app-icon, .icon-link");
+		const tile = cardTile(event.target);
 		if (!tile) return;
 		const title = tile.querySelector(".icon-title, .app-icon-title, .desktop-icon-title, .app-title");
 		const route = CARDS[fold(title ? title.textContent : "")];
@@ -150,7 +165,14 @@
 		lastCard = now;
 		event.preventDefault();
 		event.stopPropagation();
-		if (tile.tagName === "A") tile.setAttribute("href", "/desk/" + route);
+		// An External link of /desk/command-home is prefixed with the site origin, and
+		// Frappe sets target=_blank because that href starts with http. Drop the target
+		// and route here, so the card stays on /desk/<route>.
+		const anchor = tile.closest("a");
+		if (anchor) {
+			anchor.removeAttribute("target");
+			anchor.setAttribute("href", "/desk/" + route);
+		}
 		if (window.frappe && frappe.set_route) frappe.set_route(route);
 		else window.location.assign("/desk/" + route);
 	}
