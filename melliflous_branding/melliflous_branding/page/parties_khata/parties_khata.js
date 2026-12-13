@@ -156,7 +156,11 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 				cell.textContent = value || "";
 				line.appendChild(cell);
 			});
-			line.addEventListener("click", () => row.doctype && row.name && frappe.set_route("Form", row.doctype, row.name));
+			line.addEventListener("click", () => {
+				if (!row.doctype || !row.name) return;
+				if (window.melliflousOpenDoc) window.melliflousOpenDoc(row.doctype, row.name);
+				else frappe.set_route("Form", row.doctype, row.name);
+			});
 			table.appendChild(line);
 		});
 		return table;
@@ -219,7 +223,11 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 	function linkRow(text, doctype, name) {
 		const button = el("button", "mx-party", text);
 		button.type = "button";
-		button.addEventListener("click", () => doctype && name && frappe.set_route("Form", doctype, name));
+		button.addEventListener("click", () => {
+			if (!doctype || !name) return;
+			if (window.melliflousOpenDoc) window.melliflousOpenDoc(doctype, name);
+			else frappe.set_route("Form", doctype, name);
+		});
 		return button;
 	}
 	function el(tag, className, text) {

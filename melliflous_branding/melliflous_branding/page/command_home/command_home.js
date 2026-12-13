@@ -1,5 +1,5 @@
 frappe.pages["command-home"].on_page_load = function (wrapper) {
-	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Home"), single_column: true });
+	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Hisab 360"), single_column: true });
 	const root = document.createElement("div");
 	root.className = "mx-home";
 	page.main.append(root);
@@ -173,7 +173,7 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 				[__("Receive Payment"), () => go(KPI_ROUTES.to_collect)],
 				[__("Make Payment"), () => go(KPI_ROUTES.to_pay)],
 				[__("Journal Entry"), () => frappe.new_doc("Journal Entry")],
-				[__("General Ledger"), () => frappe.set_route("query-report", "General Ledger")],
+				[__("General Ledger"), () => (window.melliflousOpenReport ? window.melliflousOpenReport("General Ledger") : frappe.set_route("cash-bank"))],
 			]],
 		].forEach((group) => {
 			const row = el("div", "mx-actions");
@@ -279,7 +279,10 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 			main.appendChild(el("span", "mx-txn-meta", [row.doctype, row.name, row.status].filter(Boolean).join(" · ")));
 			line.appendChild(main);
 			line.appendChild(el("strong", "mx-txn-amt", money(row.amount)));
-			line.addEventListener("click", () => frappe.set_route("Form", row.doctype, row.name));
+			line.addEventListener("click", () => {
+				if (window.melliflousOpenDoc) window.melliflousOpenDoc(row.doctype, row.name);
+				else frappe.set_route("Form", row.doctype, row.name);
+			});
 			list.appendChild(line);
 		});
 		box.appendChild(list);

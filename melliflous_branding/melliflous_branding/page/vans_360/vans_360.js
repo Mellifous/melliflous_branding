@@ -943,7 +943,8 @@ function openDrill(node) {
 	const doc = node.dataset.doc;
 	const name = node.dataset.name;
 	if (doc && name) {
-		frappe.set_route("Form", doc, name);
+		if (window.melliflousOpenDoc) window.melliflousOpenDoc(doc, name);
+		else frappe.set_route("Form", doc, name);
 		return;
 	}
 	const list = node.dataset.list;

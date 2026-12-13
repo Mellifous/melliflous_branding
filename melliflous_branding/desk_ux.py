@@ -316,6 +316,88 @@ def reminder_message(party, total_due, overdue) -> str:
 	return "\n".join(lines)
 
 
+# A rupee or less left on a submitted bill is treated as paid. Paise dust stays off the panel.
+PAID_DUST = 1.0
+
+
+def record_payment_plan(outstanding, received=0, mode="Cash", fully_paid=False, split_amount=0, split_mode="") -> dict:
+	"""What Save Payment may file against a submitted invoice. Nothing is saved.
+
+	Mark as Fully Paid takes the whole balance due. A split is a second Payment
+	Entry. The total cannot pass the outstanding amount.
+	"""
+	due = money(outstanding)
+	empty = {"ok": False, "error": "", "legs": [], "received": 0.0, "balance": max(due, 0.0), "outstanding": due}
+	if due <= PAID_DUST:
+		empty["error"] = "This invoice is already paid."
+		return empty
+	if flag(fully_paid):
+		first, second = due, 0.0
+	else:
+		first, second = money(received), money(split_amount)
+	if first < 0 or second < 0:
+		empty["error"] = "Amount cannot be negative."
+		return empty
+	if first <= 0 and second <= 0:
+		empty["error"] = "Enter the amount received."
+		return empty
+	if second > 0 and not clean(split_mode):
+		empty["error"] = "Choose a split mode."
+		return empty
+	total = round(first + second, 2)
+	if total - due > 0.009:
+		empty["error"] = "That is more than the balance due."
+		return empty
+	legs = []
+	if first > 0:
+		legs.append({"mode": clean(mode) or "Cash", "amount": first})
+	if second > 0:
+		legs.append({"mode": clean(split_mode), "amount": second})
+	return {
+		"ok": True,
+		"error": "",
+		"legs": legs,
+		"received": total,
+		"balance": round(due - total, 2),
+		"outstanding": due,
+	}
+
+
+def hisab_destination(doctype, name="") -> dict:
+	"""Where a tap in Hisab 360 should land. A Sales Invoice stays the fast form.
+
+	Customers and suppliers open Parties & Khata. Payments open Cash & Bank.
+	Anything without a Hisab page stays on its own form.
+	"""
+	kind = clean(doctype)
+	label = clean(name)
+	if kind in {"Customer", "Supplier"}:
+		return {"route": ["parties-khata"], "options": {"party": label, "party_type": kind}}
+	if kind == "Payment Entry":
+		return {"route": ["cash-bank"], "options": {"voucher": label}}
+	if kind == "Sales Invoice":
+		return {"route": ["Form", "Sales Invoice", label], "options": {"melliflous_fast": 1}}
+	if kind:
+		return {"route": ["Form", kind, label], "options": {}}
+	return {"route": [], "options": {}}
+
+
+def hisab_report(report) -> dict:
+	"""Known books open Smart Reports. A report this desk does not replace stays classic."""
+	text = clean(report).casefold()
+	if any(word in text for word in ("receivable", "payable", "ageing", "aging")):
+		return {"route": ["smart-reports"], "options": {"tab": "ageing"}}
+	if "stock" in text:
+		return {"route": ["smart-reports"], "options": {"tab": "stock"}}
+	if "profit" in text:
+		return {"route": ["smart-reports"], "options": {"tab": "profit"}}
+	if "general ledger" in text or text == "gl":
+		return {"route": ["cash-bank"], "options": {}}
+	if text:
+		return {"route": ["query-report", clean(report)], "options": {}}
+	return {"route": [], "options": {}}
+
+
 def payment_plan(grand, received=0, mode="Cash", fully_paid=False, split_amount=0, split_mode="") -> dict:
 	"""Amount received, one optional split, and the balance still due. Nothing is saved."""
 	total = money(grand)

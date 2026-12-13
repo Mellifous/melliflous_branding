@@ -116,7 +116,13 @@ frappe.pages["smart-reports"].on_page_load = function (wrapper) {
 		const body = document.createElement("tbody");
 		rows.forEach((row) => {
 			const line = document.createElement("tr");
-			line.appendChild(cell(row.name));
+			const invoice = cell(row.name);
+			invoice.style.cursor = "pointer";
+			invoice.addEventListener("click", () => {
+				if (window.melliflousOpenDoc) window.melliflousOpenDoc("Sales Invoice", row.name);
+				else frappe.set_route("Form", "Sales Invoice", row.name);
+			});
+			line.appendChild(invoice);
 			line.appendChild(cell(row.party));
 			line.appendChild(cell(format_currency(row.revenue || 0), true));
 			line.appendChild(cell(row.cost == null || row.cost_label ? __("Cost not set") : format_currency(row.cost || 0), true));
@@ -163,7 +169,10 @@ frappe.pages["smart-reports"].on_page_load = function (wrapper) {
 			const button = document.createElement("button");
 			button.type = "button";
 			button.textContent = row.label;
-			button.addEventListener("click", () => frappe.set_route("query-report", row.report));
+			button.addEventListener("click", () => {
+				if (window.melliflousOpenReport) window.melliflousOpenReport(row.report);
+				else frappe.set_route("query-report", row.report);
+			});
 			root.appendChild(button);
 		});
 		if (!(payload.links || []).length) {

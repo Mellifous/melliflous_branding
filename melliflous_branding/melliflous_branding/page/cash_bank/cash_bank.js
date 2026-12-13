@@ -80,7 +80,10 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 				cell.textContent = value || "";
 				line.appendChild(cell);
 			});
-			line.addEventListener("click", () => frappe.set_route("Form", row.doctype, row.name));
+			line.addEventListener("click", () => {
+				if (window.melliflousOpenDoc) window.melliflousOpenDoc(row.doctype, row.name);
+				else frappe.set_route("Form", row.doctype, row.name);
+			});
 			table.appendChild(line);
 		});
 		return table;

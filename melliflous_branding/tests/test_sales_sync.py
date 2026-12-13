@@ -7,8 +7,17 @@ from datetime import date, datetime
 from pathlib import Path
 
 from melliflous_branding import hooks
-from melliflous_branding.desk import filter_desktop_icons, filter_legacy_home
-from melliflous_branding.desk_cards import LANDING_CARDS, LANDING_REDIRECTS, legacy_home_updates
+from melliflous_branding.branding import tone_for
+from melliflous_branding.desk import filter_app_rows, filter_desktop_icons, filter_legacy_home
+from melliflous_branding.desk_cards import (
+	LANDING_CARDS,
+	LANDING_REDIRECTS,
+	card_by_label,
+	icon_click_route,
+	legacy_home_icon_plan,
+	legacy_home_updates,
+	place_hisab_360_app,
+)
 from melliflous_branding.desk_cards_records import landing_icon_payload, landing_icon_updates
 from melliflous_branding.desk_ux import amount_sql_is_usable, chart_day, effective_total_sql, sales_chart
 from melliflous_branding.distributors import build_dashboard
@@ -249,11 +258,12 @@ class LandingCardTests(unittest.TestCase):
 		icons = filter_desktop_icons(
 			[
 				{"label": "Home", "link": "Home"},
+				{"label": "Hisab 360", "link": "/desk/command-home", "icon_type": "Link", "parent_icon": None},
 				{"label": "Command Home", "link": "command-home"},
 				{"label": "Selling", "link": "selling"},
 			]
 		)
-		self.assertEqual([row["label"] for row in icons], ["Command Home", "Selling"])
+		self.assertEqual([row["label"] for row in icons], ["Hisab 360", "Command Home", "Selling"])
 		self.assertEqual(filter_legacy_home([{"label": "Home"}, {"label": "Buying"}]), [{"label": "Buying"}])
 		updates = legacy_home_updates(
 			[
@@ -265,6 +275,7 @@ class LandingCardTests(unittest.TestCase):
 		self.assertIn("command_home.js", "\n".join(hooks.app_include_js))
 		page = json.loads((PACKAGE / "melliflous_branding/page/command_home/command_home.json").read_text())
 		self.assertEqual(page["name"], "command-home")
+		self.assertEqual(page["title"], "Hisab 360")
 
 	def test_desktop_icons_use_frappe_v16_link_types(self):
 		"""Page is not a Desktop Icon link type. Insert and a later save both reject it."""
@@ -288,9 +299,17 @@ class LandingCardTests(unittest.TestCase):
 			self.assertEqual(saved["link"], "/desk/" + card["route"])
 			self.assertFalse(saved.get("link_to"))
 		command = landing_icon_payload(LANDING_CARDS[0], fields, 1)
-		self.assertEqual(command["label"], "Command Home")
+		self.assertEqual(command["label"], "Hisab 360")
+		self.assertEqual(command["icon_type"], "Link")
 		self.assertEqual(command["link_type"], "External")
 		self.assertEqual(command["link"], "/desk/command-home")
+		self.assertNotIn("parent_icon", command)
+		wide = set(fields)
+		wide.update(("app", "parent_icon"))
+		placed_icon = landing_icon_payload(LANDING_CARDS[0], wide, 1)
+		self.assertEqual(placed_icon["app"], "melliflous_branding")
+		self.assertIsNone(placed_icon["parent_icon"])
+		self.assertEqual(placed_icon["icon_type"], "Link")
 		selling = next(card for card in LANDING_CARDS if card["label"] == "Selling")
 		kept = landing_icon_updates(
 			{"link_type": "Workspace Sidebar", "link_to": "Selling", "link": "", "hidden": 0},
@@ -304,9 +323,70 @@ class LandingCardTests(unittest.TestCase):
 		self.assertIn('"/desk/" + route', script)
 		self.assertIn("parentElement", script)
 		self.assertNotIn('set_route("command-home")', script)
+		self.assertIn('"hisab 360": "command-home"', script)
+		self.assertIn('"command home": "command-home"', script)
 		records = (PACKAGE / "desk_cards_records.py").read_text()
 		self.assertNotIn('card["link_type"]', records)
 		self.assertNotIn("card['link_to']", records)
+		self.assertIn("legacy_home_icon_plan", records)
+		self.assertIn("rename_doc", records)
+
+	def test_hisab_360_is_on_the_desk_tiles_and_the_apps_grid(self):
+		"""First shortcut and an Access card. Both open /desk/command-home in this tab."""
+		theme = (PACKAGE / "public/js/desk_theme.js").read_text()
+		block = theme.split("const SHORTCUTS = [", 1)[1].split("];", 1)[0]
+		self.assertLess(block.index('label: "Hisab 360"'), block.index('label: "New Quotation"'))
+		hisab = block.split('label: "Hisab 360"', 1)[1].split("},", 1)[0]
+		self.assertIn('href: "/desk/command-home"', hisab)
+		self.assertIn('route: "command-home"', hisab)
+		self.assertIn('tone: "tone-brand"', hisab)
+		self.assertNotIn("target", hisab)
+		self.assertNotIn("card:", hisab)
+		bar = theme.split("function shortcutBar()", 1)[1].split("function attendanceBadge", 1)[0]
+		self.assertIn('removeAttribute("target")', bar)
+		self.assertIn("frappe.set_route(item.route)", bar)
+		self.assertNotIn('setAttribute("target"', bar)
+		home = (PACKAGE / "melliflous_branding/page/command_home/command_home.js").read_text()
+		self.assertIn('title: __("Hisab 360")', home)
+		self.assertNotIn('title: __("Home")', home)
+		self.assertNotIn("Command Home", home)
+		rows = place_hisab_360_app(
+			[
+				{"app_title": "ERPNext", "app_name": "erpnext", "on_apps_screen": True, "sequence_id": 1},
+				{"app_title": "Distributor 360", "app_name": "distributor_360", "on_apps_screen": True},
+				{"app_title": "Vans 360", "app_name": "vans_360", "on_apps_screen": True},
+				{"app_title": "Framework", "app_name": "frappe", "on_apps_screen": True},
+			]
+		)
+		self.assertEqual(
+			[row["app_title"] for row in rows],
+			["ERPNext", "Hisab 360", "Distributor 360", "Vans 360", "Framework"],
+		)
+		tile = rows[1]
+		self.assertEqual(tile["app_route"], "/desk/command-home")
+		self.assertEqual(tile["app_name"], "hisab_360")
+		self.assertTrue(tile["on_apps_screen"])
+		self.assertEqual(tile["dock"], [])
+		again = place_hisab_360_app(rows + [{"app_title": "Command Home", "app_route": "/desk/command-home"}])
+		self.assertEqual([row["app_title"] for row in again], [row["app_title"] for row in rows])
+		self.assertEqual([row["app_title"] for row in place_hisab_360_app(None)], ["Hisab 360"])
+		filtered = filter_app_rows(rows)
+		kept = next(row for row in filtered if row["app_title"] == "Hisab 360")
+		self.assertTrue(kept["on_apps_screen"])
+		self.assertEqual(kept["app_route"], "/desk/command-home")
+		framework = next(row for row in filtered if row["app_title"] == "Framework")
+		self.assertFalse(framework["on_apps_screen"])
+		self.assertEqual(card_by_label("Command Home")["label"], "Hisab 360")
+		self.assertEqual(card_by_label("Hisab 360")["route"], "command-home")
+		self.assertEqual(icon_click_route({"label": "Hisab 360"}), "command-home")
+		self.assertEqual(icon_click_route({"label": "Command Home", "link": "/desk/command-home"}), "/desk/command-home")
+		self.assertEqual(legacy_home_icon_plan(["Selling"]), {"action": ""})
+		self.assertEqual(legacy_home_icon_plan(["Command Home"]), {"action": "rename", "to": "Hisab 360"})
+		self.assertEqual(legacy_home_icon_plan(["Command Home", "Hisab 360"]), {"action": "hide"})
+		boot = (PACKAGE / "boot.py").read_text()
+		self.assertLess(boot.index("place_hisab_360_app"), boot.index("apply_simple_boot"))
+		self.assertIn("v0_34.rename_hisab_card", (PACKAGE / "patches.txt").read_text())
+		self.assertEqual(tone_for("Hisab 360"), "brand")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,10 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
-"""The desk opens on app cards. Command Home is one card, not the landing itself.
+"""The desk opens on app cards. Hisab 360 is one card, not the landing itself.
 
 No Frappe import. Opening /desk or /app stays on this grid. The old Home
 workspace, the one with the profit chart, stays hidden so it is not a second home.
+The page route stays /desk/command-home. Only the visible label is Hisab 360.
 """
 
 from __future__ import annotations
@@ -15,10 +16,17 @@ def fold(value) -> str:
 	return " ".join(str(value or "").split()).casefold()
 
 
+# Visible name on the desk. The Page document and the URL stay command-home.
+HISAB_TITLE = "Hisab 360"
+HISAB_ROUTE = "/desk/command-home"
+HISAB_APP = "hisab_360"
+HISAB_LOGO = "/assets/melliflous_branding/images/melliflous_icon_512.png"
+HISAB_SEQUENCE = 12
+
 # Page cards first, then the core ERPNext workspaces. Each route is what a click
 # opens on a phone and on a wide desk.
 LANDING_CARDS: tuple[dict, ...] = (
-	{"label": "Command Home", "route": "command-home", "link_type": "Page", "link_to": "command-home", "icon": "home"},
+	{"label": HISAB_TITLE, "route": "command-home", "link_type": "Page", "link_to": "command-home", "icon": "home"},
 	{"label": "Parties & Khata", "route": "parties-khata", "link_type": "Page", "link_to": "parties-khata", "icon": "users"},
 	{"label": "Distributor 360", "route": "distributor-360", "link_type": "Page", "link_to": "distributor-360", "icon": "organization"},
 	{"label": "Vans 360", "route": "vans-360", "link_type": "Page", "link_to": "vans-360", "icon": "truck"},
@@ -41,12 +49,68 @@ LANDING_REDIRECTS: tuple[dict, ...] = (
 
 def card_by_label(label) -> dict | None:
 	wanted = fold(label)
+	# The card used to be saved as Command Home. Clicks on that label still open it.
+	if wanted == "command home":
+		wanted = fold(HISAB_TITLE)
 	for card in LANDING_CARDS:
 		if fold(card["label"]) == wanted:
 			return card
 	if wanted == "accounts":
 		return card_by_label("Accounting")
 	return None
+
+
+def hisab_360_boot_app() -> dict:
+	"""One apps-screen row. /desk reads boot.app_data, not Desktop Icon."""
+	return {
+		"on_apps_screen": True,
+		"sequence_id": HISAB_SEQUENCE,
+		"app_name": HISAB_APP,
+		"app_title": HISAB_TITLE,
+		"app_route": HISAB_ROUTE,
+		"desk_route": "",
+		"app_logo_url": HISAB_LOGO,
+		"dock": [],
+	}
+
+
+def _is_hisab_row(row) -> bool:
+	if not isinstance(row, dict):
+		return False
+	title = fold(row.get("app_title") or row.get("title"))
+	route = str(row.get("app_route") or row.get("route") or "").rstrip("/")
+	return row.get("app_name") == HISAB_APP or title in {"hisab 360", "command home"} or route in {
+		HISAB_ROUTE,
+		"/app/command-home",
+	}
+
+
+def place_hisab_360_app(app_data) -> list:
+	"""Hisab 360 on the apps grid, directly before Distributor 360.
+
+	The live /desk grid is this list. ensure_landing_cards writes a Desktop Icon,
+	and that row never reaches the grid: an Apps desktop does not read Desktop
+	Icon, and a Link icon with no workspace sidebar is dropped. parent_icon stays
+	empty so the card is not filed under a folder the grid then hides. Simple
+	mode and Full desk both keep the row; this function does not look at the switch.
+	Calling it again does not add a second copy. The route stays /desk/command-home.
+	"""
+	rest = [row for row in (app_data or []) if not _is_hisab_row(row)]
+	tile = hisab_360_boot_app()
+	for index, row in enumerate(rest):
+		if isinstance(row, dict) and fold(row.get("app_title") or row.get("title")) == "distributor 360":
+			return rest[:index] + [tile] + rest[index:]
+	return [tile, *rest]
+
+
+def legacy_home_icon_plan(labels) -> dict:
+	"""Rename a saved Command Home icon to Hisab 360, or hide it when both exist."""
+	folded = {fold(label) for label in labels or []}
+	if "command home" not in folded:
+		return {"action": ""}
+	if "hisab 360" in folded:
+		return {"action": "hide"}
+	return {"action": "rename", "to": HISAB_TITLE}
 
 
 def is_legacy_home_workspace(row) -> bool:
