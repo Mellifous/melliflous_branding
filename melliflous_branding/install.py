@@ -48,6 +48,7 @@ def run_post_migrate():
 		("Quick Actions workspace", _quick_actions),
 		("Manual e-invoice", _einvoice),
 		("Inline payment", _inline_payment),
+		("Single home", _single_home),
 	)
 	for label, step in steps:
 		run_migrate_step(label, step)
@@ -195,3 +196,9 @@ def _inline_payment():
 	from melliflous_branding.inline_payment_records import ensure_inline_payment
 
 	ensure_inline_payment()
+
+
+def _single_home():
+	from melliflous_branding.single_home import ensure_single_home
+
+	ensure_single_home()

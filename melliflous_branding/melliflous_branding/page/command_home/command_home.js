@@ -1,17 +1,26 @@
 frappe.pages["command-home"].on_page_load = function (wrapper) {
-	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Command Home"), single_column: true });
+	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Home"), single_column: true });
 	const root = document.createElement("div");
 	root.className = "mx-home";
 	page.main.append(root);
 	const style = document.createElement("style");
 	style.textContent = MX_CSS;
 	document.head.appendChild(style);
-	const state = { hidden: false, salesHidden: false, series: "both", period: "7", data: null };
+	const state = {
+		hidden: false,
+		salesHidden: false,
+		series: "both",
+		period: "7",
+		moreOpen: false,
+		data: null,
+	};
 	try {
 		state.hidden = sessionStorage.getItem("melliflous-hide-money") === "1";
 		state.salesHidden = window.localStorage.getItem("melliflous-hide-sales") === "1";
+		state.moreOpen = !window.matchMedia("(max-width: 720px)").matches;
 	} catch (error) {
 		state.hidden = false;
+		state.moreOpen = false;
 	}
 	const KPI_ROUTES = {
 		to_collect: "/desk/parties-khata?tab=collect",
@@ -44,6 +53,10 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		if (state.hidden) return "₹ ••••";
 		return format_currency(value || 0);
 	}
+	function salesMoney(value) {
+		if (state.hidden || state.salesHidden) return "₹ ••••";
+		return format_currency(value || 0);
+	}
 	function go(path) {
 		const route = String(path || "");
 		const tab = (route.split("tab=")[1] || "").split("&")[0];
@@ -66,36 +79,103 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		const data = state.data || {};
 		const kpis = data.kpis || {};
 		root.innerHTML = "";
-		root.appendChild(actions());
+		root.appendChild(topbar());
 		root.appendChild(kpisRow(kpis));
+		root.appendChild(strip(kpis));
+		root.appendChild(quickNav());
+		root.appendChild(moreActions());
 		root.appendChild(chart(data.chart || {}));
 		root.appendChild(table(data.transactions || []));
+		root.appendChild(appsLink());
 	}
-	function actions() {
-		const wrap = el("div", "mx-groups");
-		const groups = [
+	function topbar() {
+		const row = el("div", "mx-top");
+		const invoice = el("button", "mx-primary", __("+ New Invoice"));
+		invoice.type = "button";
+		invoice.addEventListener("click", () => frappe.new_doc("Sales Invoice"));
+		const eye = el("button", "mx-eye", state.hidden ? __("Show ₹") : __("Hide ₹"));
+		eye.type = "button";
+		eye.setAttribute("aria-label", state.hidden ? __("Show amounts") : __("Hide amounts"));
+		eye.addEventListener("click", () => {
+			state.hidden = !state.hidden;
+			try { sessionStorage.setItem("melliflous-hide-money", state.hidden ? "1" : "0"); } catch (error) {}
+			draw();
+		});
+		row.appendChild(invoice);
+		row.appendChild(eye);
+		return row;
+	}
+	function kpisRow(kpis) {
+		const wrap = el("div", "mx-kpis");
+		wrap.appendChild(kpi(__("To Collect"), money(kpis.to_collect), "is-in", KPI_ROUTES.to_collect));
+		wrap.appendChild(kpi(__("To Pay"), money(kpis.to_pay), "is-out", KPI_ROUTES.to_pay));
+		wrap.appendChild(kpi(__("Cash + Bank"), money(kpis.cash_bank), "", KPI_ROUTES.cash_bank));
+		const van = kpi(__("Van Cash"), money(kpis.van_cash), "", KPI_ROUTES.van_cash);
+		van.appendChild(el("span", "mx-sub", __("All-time net") + " " + money(kpis.van_cash_all_time)));
+		wrap.appendChild(van);
+		return wrap;
+	}
+	function strip(kpis) {
+		const row = el("div", "mx-strip");
+		[
+			[__("Stock Value"), money(kpis.stock_value), KPI_ROUTES.stock],
+			[__("Low Stock"), String(kpis.low_stock || 0), KPI_ROUTES.low],
+			[__("Expiring"), String(kpis.expiring || 0), KPI_ROUTES.expiring],
+		].forEach((item, index) => {
+			if (index) row.appendChild(el("span", "mx-dot", "·"));
+			const button = el("button", "mx-strip-btn", item[0] + " " + item[1]);
+			button.type = "button";
+			button.addEventListener("click", () => go(item[2]));
+			row.appendChild(button);
+		});
+		return row;
+	}
+	function quickNav() {
+		const wrap = el("nav", "mx-nav");
+		[
+			[__("Parties & Khata"), () => frappe.set_route("parties-khata")],
+			[__("Distributor 360"), () => frappe.set_route("distributor-360")],
+			[__("Vans 360"), () => frappe.set_route("vans-360")],
+			[__("Cash & Bank"), () => frappe.set_route("cash-bank")],
+			[__("Smart Reports"), () => frappe.set_route("smart-reports")],
+			[__("Bill Scanner"), () => frappe.set_route("bill-scanner")],
+		].forEach((pair) => {
+			const button = el("button", "mx-tile", pair[0]);
+			button.type = "button";
+			button.addEventListener("click", pair[1]);
+			wrap.appendChild(button);
+		});
+		return wrap;
+	}
+	function moreActions() {
+		const box = el("section", "mx-more" + (state.moreOpen ? " is-open" : ""));
+		const toggle = el("button", "mx-more-toggle", __("More actions (Selling · Purchase · Accounts)"));
+		toggle.type = "button";
+		toggle.setAttribute("aria-expanded", state.moreOpen ? "true" : "false");
+		toggle.addEventListener("click", () => {
+			state.moreOpen = !state.moreOpen;
+			draw();
+		});
+		box.appendChild(toggle);
+		const body = el("div", "mx-more-body");
+		[
 			[__("Selling"), [
 				[__("+ Sales Invoice"), () => frappe.new_doc("Sales Invoice")],
 				[__("New Quotation"), () => frappe.new_doc("Quotation")],
 				[__("New Sales Order"), () => frappe.new_doc("Sales Order")],
-				[__("Distributor 360"), () => frappe.set_route("distributor-360")],
-				[__("Vans 360"), () => frappe.set_route("vans-360")],
 			]],
 			[__("Purchase"), [
 				[__("+ Purchase Invoice"), () => frappe.new_doc("Purchase Invoice")],
 				[__("New Purchase Order"), () => frappe.new_doc("Purchase Order")],
 				[__("Purchase Receipt"), () => frappe.new_doc("Purchase Receipt")],
-				[__("AI Bill Scanner"), () => frappe.set_route("bill-scanner")],
 			]],
 			[__("Accounts"), [
-				[__("Parties & Khata"), () => frappe.set_route("parties-khata")],
-				[__("Cash & Bank"), () => frappe.set_route("cash-bank")],
-				[__("Smart Reports"), () => frappe.set_route("smart-reports")],
 				[__("Receive Payment"), () => go(KPI_ROUTES.to_collect)],
 				[__("Make Payment"), () => go(KPI_ROUTES.to_pay)],
+				[__("Journal Entry"), () => frappe.new_doc("Journal Entry")],
+				[__("General Ledger"), () => frappe.set_route("query-report", "General Ledger")],
 			]],
-		];
-		groups.forEach((group) => {
+		].forEach((group) => {
 			const row = el("div", "mx-actions");
 			row.appendChild(el("span", "mx-group", group[0]));
 			group[1].forEach((pair) => {
@@ -104,54 +184,26 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 				button.addEventListener("click", pair[1]);
 				row.appendChild(button);
 			});
-			wrap.appendChild(row);
+			body.appendChild(row);
 		});
-		return wrap;
-	}
-	function kpisRow(kpis) {
-		const wrap = el("div", "mx-kpis");
-		const eye = el("button", "mx-btn", state.hidden ? __("Show") : __("Hide"));
-		eye.type = "button";
-		eye.setAttribute("aria-label", __("Hide amounts"));
-		eye.addEventListener("click", () => {
-			state.hidden = !state.hidden;
-			try { sessionStorage.setItem("melliflous-hide-money", state.hidden ? "1" : "0"); } catch (error) {}
-			draw();
-		});
-		wrap.appendChild(kpi(__("To Collect"), money(kpis.to_collect), "is-in", KPI_ROUTES.to_collect));
-		wrap.appendChild(kpi(__("To Pay"), money(kpis.to_pay), "is-out", KPI_ROUTES.to_pay));
-		wrap.appendChild(kpi(__("Cash + Bank"), money(kpis.cash_bank), "", KPI_ROUTES.cash_bank));
-		wrap.appendChild(kpi(__("Stock Value"), money(kpis.stock_value), "", KPI_ROUTES.stock));
-		wrap.appendChild(kpi(__("Low Stock"), String(kpis.low_stock || 0), "", KPI_ROUTES.low));
-		wrap.appendChild(kpi(__("Expiring in 60d"), String(kpis.expiring || 0), "", KPI_ROUTES.expiring));
-		const van = kpi(__("Van Cash"), money(kpis.van_cash), "", KPI_ROUTES.van_cash);
-		van.appendChild(el("span", "mx-sub", __("This month") + " · " + __("All-time net") + " " + money(kpis.van_cash_all_time)));
-		wrap.appendChild(van);
-		wrap.appendChild(eye);
-		return wrap;
+		box.appendChild(body);
+		return box;
 	}
 	function chart(payload) {
 		const box = el("section", "mx-card");
 		const head = el("div", "mx-row");
 		head.appendChild(el("h2", "", __("Sales")));
-		[["7", __("7 Days")], ["30", __("30 Days")], ["this_month", __("This Month")], ["90", __("90 Days")]].forEach((pair) => {
+		const periods = el("div", "mx-periods");
+		[["7", __("7d")], ["30", __("30d")], ["this_month", __("This Month")], ["90", __("90d")]].forEach((pair) => {
 			const button = el("button", "mx-btn" + (state.period === pair[0] ? " is-on" : ""), pair[1]);
 			button.type = "button";
 			button.addEventListener("click", () => {
 				state.period = pair[0];
 				load();
 			});
-			head.appendChild(button);
+			periods.appendChild(button);
 		});
-		["primary", "secondary", "both"].forEach((name) => {
-			const button = el("button", "mx-btn" + (state.series === name ? " is-on" : ""), __(name === "both" ? "Both" : name === "primary" ? "Primary" : "Secondary"));
-			button.type = "button";
-			button.addEventListener("click", () => {
-				state.series = name;
-				draw();
-			});
-			head.appendChild(button);
-		});
+		head.appendChild(periods);
 		const hide = el("button", "mx-btn" + (state.salesHidden ? " is-on" : ""), state.salesHidden ? __("Show Sales") : __("Hide Sales"));
 		hide.type = "button";
 		hide.addEventListener("click", () => {
@@ -161,6 +213,17 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		});
 		head.appendChild(hide);
 		box.appendChild(head);
+		const series = el("div", "mx-periods");
+		["primary", "secondary", "both"].forEach((name) => {
+			const button = el("button", "mx-btn" + (state.series === name ? " is-on" : ""), __(name === "both" ? "Both" : name === "primary" ? "Primary" : "Secondary"));
+			button.type = "button";
+			button.addEventListener("click", () => {
+				state.series = name;
+				draw();
+			});
+			series.appendChild(button);
+		});
+		box.appendChild(series);
 		if (state.salesHidden) {
 			box.appendChild(el("p", "mx-note", __("Sales figures are hidden on this panel.")));
 			return box;
@@ -169,9 +232,9 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		const delta = payload.delta_pct;
 		const badge = delta == null ? "" : (delta > 0 ? "+" : "") + delta + "% " + __("vs previous");
 		[
-			[__("Total Sales"), money(payload.total)],
-			[__("Primary"), money(payload.primary_total)],
-			[__("Secondary"), money(payload.secondary_total)],
+			[__("Total Sales"), salesMoney(payload.total)],
+			[__("Primary"), salesMoney(payload.primary_total)],
+			[__("Secondary"), salesMoney(payload.secondary_total)],
 			[__("Invoice Count"), String(payload.invoice_count || 0)],
 		].forEach((pair) => {
 			const cell = el("div", "mx-figure");
@@ -188,35 +251,48 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 			fill.style.width = pct + "%";
 			track.appendChild(fill);
 			box.appendChild(track);
-			box.appendChild(el("p", "mx-note", __("{0}% of monthly target {1}", [String(payload.target_pct || 0), money(payload.target)])));
+			box.appendChild(el("p", "mx-note", __("{0}% of monthly target {1}", [String(payload.target_pct || 0), salesMoney(payload.target)])));
 		}
 		const max = Math.max(1, ...(payload.points || []).map((point) => Math.max(point.primary || 0, point.secondary || 0)));
+		const bars = el("div", "mx-bars");
 		(payload.points || []).forEach((point) => {
 			const line = el("div", "mx-bar");
-			line.appendChild(el("span", "", (point.date || "").slice(5)));
-			if (state.series !== "secondary") line.appendChild(bar(point.primary, max, "is-in", money(point.primary)));
-			if (state.series !== "primary") line.appendChild(bar(point.secondary, max, "is-van", money(point.secondary)));
-			box.appendChild(line);
+			line.appendChild(el("span", "mx-date", (point.date || "").slice(5)));
+			if (state.series !== "secondary") line.appendChild(bar(point.primary, max, "is-in", salesMoney(point.primary)));
+			if (state.series !== "primary") line.appendChild(bar(point.secondary, max, "is-van", salesMoney(point.secondary)));
+			bars.appendChild(line);
 		});
-		box.appendChild(el("p", "mx-note", __("Primary {0} · Secondary {1}. Secondary is van daily sales and is not added into primary.", [money(payload.primary_total), money(payload.secondary_total)])));
+		box.appendChild(bars);
+		box.appendChild(el("p", "mx-note", __("Primary {0} · Secondary {1}. Secondary is van daily sales and is not added into primary.", [salesMoney(payload.primary_total), salesMoney(payload.secondary_total)])));
 		return box;
 	}
 	function table(rows) {
 		const box = el("section", "mx-card");
 		box.appendChild(el("h2", "", __("Latest transactions")));
-		const grid = el("table", "mx-table");
-		const head = document.createElement("tr");
-		[__("Date"), __("Type"), __("No"), __("Party"), __("Amount"), __("Status")].forEach((label) => head.appendChild(el("th", "", label)));
-		grid.appendChild(head);
+		const list = el("div", "mx-txns");
 		rows.forEach((row) => {
-			const line = document.createElement("tr");
-			line.style.cursor = "pointer";
+			const line = el("button", "mx-txn");
+			line.type = "button";
+			line.appendChild(el("span", "mx-date", (row.date || "").slice(5)));
+			const main = el("span", "mx-txn-main", "");
+			main.appendChild(el("span", "mx-txn-party", row.party || row.name || ""));
+			main.appendChild(el("span", "mx-txn-meta", [row.doctype, row.name, row.status].filter(Boolean).join(" · ")));
+			line.appendChild(main);
+			line.appendChild(el("strong", "mx-txn-amt", money(row.amount)));
 			line.addEventListener("click", () => frappe.set_route("Form", row.doctype, row.name));
-			[row.date, row.doctype, row.name, row.party, money(row.amount), row.status].forEach((value) => line.appendChild(el("td", "", value || "")));
-			grid.appendChild(line);
+			list.appendChild(line);
 		});
-		box.appendChild(grid);
+		box.appendChild(list);
 		return box;
+	}
+	function appsLink() {
+		const link = el("button", "mx-apps", __("All apps"));
+		link.type = "button";
+		link.addEventListener("click", () => {
+			try { sessionStorage.setItem("melliflous-home", "apps"); } catch (error) {}
+			frappe.set_route("");
+		});
+		return link;
 	}
 	function kpi(label, value, tone, route) {
 		const node = el("button", "mx-kpi " + tone, "");
@@ -242,27 +318,46 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 };
 
 const MX_CSS = [
-	".mx-home{display:flex;flex-direction:column;gap:12px;padding-bottom:72px}",
-	".mx-groups{display:flex;flex-direction:column;gap:8px}",
-	".mx-actions,.mx-kpis,.mx-row,.mx-figures{display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
-	".mx-group{min-width:5.5rem;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#78716c}",
-	".mx-btn,.mx-kpi{min-height:44px;border:1px solid #ead9c8;border-radius:12px;background:#fff;padding:8px 12px;cursor:pointer}",
-	".mx-btn.is-on{background:#1c1917;color:#fff}",
-	".mx-kpi{display:flex;flex-direction:column;align-items:flex-start;min-width:9rem;font-variant-numeric:tabular-nums}",
+	".mx-home{display:flex;flex-direction:column;gap:14px;padding:2px 2px calc(96px + env(safe-area-inset-bottom))}",
+	".mx-top{display:flex;gap:8px;align-items:center}",
+	".mx-primary{flex:1;min-height:48px;border:0;border-radius:14px;background:#c8102e;color:#fff;font-weight:700;font-size:16px;cursor:pointer}",
+	".mx-eye{flex:0 0 auto;min-width:44px;min-height:48px;border:1px solid #ead9c8;border-radius:14px;background:#fff;padding:8px 12px;font-weight:700;cursor:pointer}",
+	".mx-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}",
+	".mx-nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}",
+	".mx-kpi,.mx-tile{min-width:0;min-height:72px;border:1px solid #ead9c8;border-radius:16px;background:#fff;padding:10px 12px;cursor:pointer;text-align:left}",
+	".mx-kpi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;font-variant-numeric:tabular-nums}",
+	".mx-tile{display:flex;align-items:center;justify-content:center;text-align:center;font-weight:600;line-height:1.2}",
+	".mx-kpi strong{font-size:1.2rem;font-weight:700}",
 	".mx-kpi.is-in strong{color:#15803d}.mx-kpi.is-out strong{color:#b91c1c}",
-	".mx-sub{font-size:12px;color:#78716c}",
-	".mx-figure{display:flex;flex-direction:column;min-width:7rem;font-variant-numeric:tabular-nums}",
+	".mx-label,.mx-sub{font-size:12px;color:#78716c}",
+	".mx-strip{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:0 2px}",
+	".mx-strip-btn{border:0;background:transparent;color:#44403c;min-height:36px;padding:0;font-size:13px;cursor:pointer}",
+	".mx-dot{color:#a8a29e}",
+	".mx-more-toggle{width:100%;min-height:44px;border:1px solid #ead9c8;border-radius:14px;background:#fffaf3;text-align:left;padding:8px 12px;font-weight:600;cursor:pointer}",
+	".mx-more-body{display:flex;flex-direction:column;gap:8px;margin-top:8px}",
+	".mx-more:not(.is-open) .mx-more-body{display:none}",
+	".mx-actions,.mx-row,.mx-figures{display:flex;flex-wrap:wrap;gap:8px;align-items:center}",
+	".mx-group{min-width:5.5rem;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#78716c}",
+	".mx-btn{min-height:36px;border:1px solid #ead9c8;border-radius:999px;background:#fff;padding:6px 10px;cursor:pointer;flex-shrink:0}",
+	".mx-btn.is-on{background:#1c1917;color:#fff}",
+	".mx-periods{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;max-width:100%}",
+	".mx-figure{display:flex;flex-direction:column;min-width:6.5rem;font-variant-numeric:tabular-nums}",
 	".mx-delta{border-radius:99px;padding:4px 8px;font-size:12px;font-weight:700}",
 	".mx-delta.is-in{background:#dcfce7;color:#15803d}.mx-delta.is-out{background:#fee2e2;color:#b91c1c}",
 	".mx-target{height:8px;background:#f5f5f4;border-radius:99px;overflow:hidden}",
 	".mx-target-fill{display:block;height:100%;background:#15803d}",
 	".mx-card{border:1px solid #ead9c8;border-radius:16px;padding:12px;background:#fffaf3}",
-	".mx-bar{display:flex;gap:8px;align-items:center;min-height:28px}",
-	".mx-fill{display:inline-block;height:10px;border-radius:99px;background:#4f46e5}",
+	".mx-bars{display:flex;flex-direction:column;gap:4px;max-height:240px;overflow:auto}",
+	".mx-bar{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;min-height:28px}",
+	".mx-date{white-space:nowrap;flex-shrink:0;min-width:44px}",
+	".mx-fill{display:inline-block;height:10px;border-radius:99px;background:#4f46e5;min-width:4px}",
 	".mx-fill.is-in{background:#15803d}.mx-fill.is-van{background:#0f766e}",
-	".mx-table{width:100%;border-collapse:collapse}",
-	".mx-table td,.mx-table th{text-align:left;padding:8px;border-bottom:1px solid #ead9c8;font-variant-numeric:tabular-nums}",
-	".mx-table td.num,.mx-table th.num{text-align:right}",
-	".mx-note{color:#57534e}",
-	"@media (max-width:720px){.mx-table{display:block;overflow:auto}}",
+	".mx-txn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;border:0;border-bottom:1px solid #ead9c8;background:transparent;padding:6px 0;text-align:left;cursor:pointer}",
+	".mx-txn-main{display:flex;flex-direction:column;flex:1;min-width:0}",
+	".mx-txn-party{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}",
+	".mx-txn-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#78716c;font-size:12px}",
+	".mx-txn-amt{flex-shrink:0;font-variant-numeric:tabular-nums}",
+	".mx-note{color:#57534e;margin:8px 0 0}",
+	".mx-apps{align-self:center;border:0;background:transparent;color:#78716c;min-height:44px;text-decoration:underline;cursor:pointer}",
+	"@media (max-width:720px){.mx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mx-nav{grid-template-columns:repeat(3,minmax(0,1fr))}.mx-tile{min-height:64px}}",
 ].join("");
