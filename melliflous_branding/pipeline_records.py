@@ -21,6 +21,7 @@ from melliflous_branding.pipeline import (
 	PIPELINE_STAGE_ON_FIELD,
 	WATCHED_DOCTYPES,
 	apply_dispatch_cleaning,
+	board_customers,
 	build_pipeline,
 	clean_dispatch_details,
 	delivery_note_draft,
@@ -79,8 +80,13 @@ def ensure_dispatch_fields() -> None:
 
 
 @frappe.whitelist()
-def distributor_pipeline(company=None, territory=None, month=None, stage=None):
-	"""The All distributors board. Every open quotation, order, and invoice is counted."""
+def distributor_pipeline(company=None, territory=None, month=None, stage=None, division=None):
+	"""The All distributors board. Every open quotation, order, and invoice is counted.
+
+	A customer with a Distributor profile is included, and so is any customer
+	with a non-cancelled quotation, sales order, or sales invoice for this
+	company and division. Missing a profile does not hide the documents.
+	"""
 	from melliflous_branding.company_records import refuse_company
 	from melliflous_branding.distributor_records import _require_360, _visible_profiles
 	from melliflous_branding.target_records import company_currency
@@ -90,24 +96,29 @@ def distributor_pipeline(company=None, territory=None, month=None, stage=None):
 	if not company:
 		frappe.throw(_("Pick a company."))
 	refuse_company(company)
+	if division is None:
+		division = frappe.defaults.get_user_default("division")
+	division = clean_text(division)
 	today = getdate(frappe.utils.today())
 	start, end = _month(month, today)
 	territory = clean_text(territory)
 	profiles = _visible_profiles(company)
-	territories = sorted({clean_text(row.get("territory")) for row in profiles if clean_text(row.get("territory"))})
+	selling = _selling_customers(company, division)
+	merged = board_customers(profiles, selling)
+	territories = sorted({clean_text(row.get("territory")) for row in merged if clean_text(row.get("territory"))})
 	if territory:
-		profiles = [row for row in profiles if clean_text(row.get("territory")) == territory]
+		merged = [row for row in merged if clean_text(row.get("territory")) == territory]
 	customers = []
-	for row in profiles:
+	for row in merged:
 		customer = clean_text(row.get("customer"))
 		if customer and customer not in customers:
 			customers.append(customer)
-	orders = _order_facts(customers, company, start, end, today)
+	orders = _order_facts(customers, company, start, end, today, division)
 	primary_target = _primary_targets(customers, company, start)
 	primary_done = _primary_achieved(customers, company, start, end)
 	secondary = _secondary(customers, company, start, end)
 	built = []
-	for row in profiles:
+	for row in merged:
 		customer = clean_text(row.get("customer"))
 		if not customer:
 			continue
@@ -118,6 +129,7 @@ def distributor_pipeline(company=None, territory=None, month=None, stage=None):
 				"customer_name": clean_text(row.get("customer_name")) or customer,
 				"company": company,
 				"territory": clean_text(row.get("territory")),
+				"has_profile": bool(row.get("has_profile")),
 				"primary_achieved": primary_done.get(customer, 0),
 				"primary_target": primary_target.get(customer),
 				"secondary_achieved": second.get("achieved", 0),
@@ -129,6 +141,7 @@ def distributor_pipeline(company=None, territory=None, month=None, stage=None):
 	board["company"] = company
 	board["currency"] = company_currency(company)
 	board["territory"] = territory
+	board["division"] = division
 	board["territories"] = territories
 	board["can_dispatch"] = _may_dispatch()
 	board["watched"] = list(WATCHED_DOCTYPES)
@@ -314,18 +327,18 @@ def _month(month, today):
 	return month_bounds(picked)
 
 
-def _order_facts(customers, company, start, end, today) -> dict:
+def _order_facts(customers, company, start, end, today, division=None) -> dict:
 	found = {customer: [] for customer in customers}
 	if not customers:
 		return found
 	window_from = lookback_start(start, today)
-	sales_orders = _sales_orders(customers, company, window_from, end)
-	invoices = _invoices(customers, company, window_from, end)
+	sales_orders = _sales_orders(customers, company, window_from, end, division)
+	invoices = _invoices(customers, company, window_from, end, division)
 	invoice_links = _child_links("Sales Invoice Item", [row.name for row in invoices], "sales_order")
-	notes = _delivery_notes(customers, company, window_from, end)
+	notes = _delivery_notes(customers, company, window_from, end, division)
 	note_links = _delivery_links([row.name for row in notes])
-	picks = _pick_lists(customers, company, window_from, end)
-	quotes = _quotations(customers, company, window_from, end)
+	picks = _pick_lists(customers, company, window_from, end, division)
+	quotes = _quotations(customers, company, window_from, end, division)
 
 	invoices_for_order = {}
 	linked_invoices = set()
@@ -496,7 +509,7 @@ def _latest(rows, field):
 	return chosen
 
 
-def _sales_orders(customers, company, start, end):
+def _sales_orders(customers, company, start, end, division=None):
 	if not frappe.db.table_exists("Sales Order"):
 		return []
 	columns = _columns("Sales Order")
@@ -509,18 +522,20 @@ def _sales_orders(customers, company, start, end):
 	per_billed = ", `per_billed` as per_billed" if "per_billed" in columns else ", 0 as per_billed"
 	status = ", `status` as status" if "status" in columns else ", '' as status"
 	stage_sql = _stage_sql(columns)
+	division_sql, division_params = _and_division(columns, division)
 	rows = []
 	for chunk in _chunks(customers):
 		rows.extend(
 			frappe.db.sql(
 				f"""
-				select name, customer, transaction_date, docstatus, {amount} as amount
+				select `name`, `customer`, `transaction_date`, `docstatus`, {amount} as amount
 					{status} {per_billed} {goods} {stage_sql}
 				from `tabSales Order`
-				where docstatus = 1 and customer in %s and company = %s
-					and transaction_date between %s and %s
+				where `docstatus` = 1 and `customer` in %s and `company` = %s
+					and `transaction_date` between %s and %s
+					{division_sql}
 				""",
-				(chunk, company, start, end),
+				(chunk, company, start, end, *division_params),
 				as_dict=True,
 			)
 		)
@@ -531,21 +546,22 @@ def _sales_orders(customers, company, start, end):
 		open_rows.extend(
 			frappe.db.sql(
 				f"""
-				select name, customer, transaction_date, docstatus, {amount} as amount
+				select `name`, `customer`, `transaction_date`, `docstatus`, {amount} as amount
 					{status} {per_billed} {goods} {stage_sql}
 				from `tabSales Order`
-				where docstatus = 1 and customer in %s and company = %s
-					and ifnull(status, '') not in ('Completed', 'Closed', 'Cancelled')
-					and transaction_date >= %s
+				where `docstatus` = 1 and `customer` in %s and `company` = %s
+					and ifnull(`status`, '') not in ('Completed', 'Closed', 'Cancelled')
+					and `transaction_date` >= %s
+					{division_sql}
 				""",
-				(chunk, company, start),
+				(chunk, company, start, *division_params),
 				as_dict=True,
 			)
 		)
 	return _unique(rows + open_rows)
 
 
-def _invoices(customers, company, start, end):
+def _invoices(customers, company, start, end, division=None):
 	if not frappe.db.table_exists("Sales Invoice"):
 		return []
 	columns = _columns("Sales Invoice")
@@ -561,30 +577,32 @@ def _invoices(customers, company, start, end):
 	status = "`status`" if "status" in columns else "''"
 	stage_sql = _stage_sql(columns)
 	goods = ", `custom_goods_ready` as goods_ready" if "custom_goods_ready" in columns else ""
+	division_sql, division_params = _and_division(columns, division)
 	rows = []
 	for chunk in _chunks(customers):
 		rows.extend(
 			frappe.db.sql(
 				f"""
-				select name, customer, posting_date, docstatus,
+				select `name`, `customer`, `posting_date`, `docstatus`,
 					{amount} as amount, {grand} as grand, {outstanding} as outstanding,
 					{due} as due_date, {is_return} as is_return, {status} as status
 					{goods} {stage_sql}
 				from `tabSales Invoice`
-				where docstatus = 1 and customer in %s and company = %s
+				where `docstatus` = 1 and `customer` in %s and `company` = %s
 					and (
-						posting_date between %s and %s
+						`posting_date` between %s and %s
 						or ifnull({outstanding}, 0) > 0
 					)
+					{division_sql}
 				""",
-				(chunk, company, start, end),
+				(chunk, company, start, end, *division_params),
 				as_dict=True,
 			)
 		)
 	return _unique(rows)
 
 
-def _delivery_notes(customers, company, start, end):
+def _delivery_notes(customers, company, start, end, division=None):
 	if not frappe.db.table_exists("Delivery Note"):
 		return []
 	columns = _columns("Delivery Note")
@@ -593,25 +611,27 @@ def _delivery_notes(customers, company, start, end):
 	goods = ", `custom_goods_ready` as goods_ready" if "custom_goods_ready" in columns else ", 0 as goods_ready"
 	dispatch_date = ", `custom_dispatch_date` as dispatch_date" if "custom_dispatch_date" in columns else ", null as dispatch_date"
 	vehicle = ", `custom_vehicle_no` as vehicle" if "custom_vehicle_no" in columns else ", '' as vehicle"
+	division_sql, division_params = _and_division(columns, division)
 	rows = []
 	for chunk in _chunks(customers):
 		rows.extend(
 			frappe.db.sql(
 				f"""
-				select name, customer, posting_date, docstatus
+				select `name`, `customer`, `posting_date`, `docstatus`
 					{goods} {dispatch_date} {vehicle}
 				from `tabDelivery Note`
-				where docstatus < 2 and customer in %s and company = %s
-					and posting_date between %s and %s
+				where `docstatus` < 2 and `customer` in %s and `company` = %s
+					and `posting_date` between %s and %s
+					{division_sql}
 				""",
-				(chunk, company, start, end),
+				(chunk, company, start, end, *division_params),
 				as_dict=True,
 			)
 		)
 	return rows
 
 
-def _quotations(customers, company, start, end):
+def _quotations(customers, company, start, end, division=None):
 	if not frappe.db.table_exists("Quotation"):
 		return []
 	columns = _columns("Quotation")
@@ -621,24 +641,27 @@ def _quotations(customers, company, start, end):
 	amount = _amount(columns)
 	if not amount:
 		return []
-	company_sql = "and company = %s" if "company" in columns else ""
-	who = "and ifnull(quotation_to, 'Customer') = 'Customer'" if "quotation_to" in columns else ""
+	company_sql = "and `company` = %s" if "company" in columns else ""
+	who = "and ifnull(`quotation_to`, 'Customer') = 'Customer'" if "quotation_to" in columns else ""
 	stage_sql = _stage_sql(columns)
+	division_sql, division_params = _and_division(columns, division)
 	rows = []
 	for chunk in _chunks(customers):
 		params = [chunk, start, end]
 		if company_sql:
 			params.insert(1, company)
+		params.extend(division_params)
 		rows.extend(
 			frappe.db.sql(
 				f"""
-				select name, `{party}` as customer, transaction_date, docstatus, status,
+				select `name`, `{party}` as customer, `transaction_date`, `docstatus`, `status`,
 					{amount} as amount {stage_sql}
 				from `tabQuotation`
-				where docstatus < 2 and `{party}` in %s
+				where `docstatus` < 2 and `{party}` in %s
 					{company_sql} {who}
-					and transaction_date between %s and %s
-					and ifnull(status, '') not in ('Lost', 'Ordered', 'Expired', 'Cancelled')
+					and `transaction_date` between %s and %s
+					and ifnull(`status`, '') not in ('Lost', 'Ordered', 'Expired', 'Cancelled')
+					{division_sql}
 				""",
 				tuple(params),
 				as_dict=True,
@@ -647,31 +670,34 @@ def _quotations(customers, company, start, end):
 	return rows
 
 
-def _pick_lists(customers, company, start, end):
+def _pick_lists(customers, company, start, end, division=None):
 	if not frappe.db.table_exists("Pick List") or not frappe.db.table_exists("Pick List Item"):
 		return []
 	item_columns = _columns("Pick List Item")
 	head_columns = _columns("Pick List")
 	if "sales_order" not in item_columns or "customer" not in head_columns:
 		return []
-	when = "pl.date" if "date" in head_columns else "pl.creation"
-	company_sql = "and pl.company = %s" if "company" in head_columns else ""
+	when = "pl.`date`" if "date" in head_columns else "pl.`creation`"
+	company_sql = "and pl.`company` = %s" if "company" in head_columns else ""
+	division_sql, division_params = _and_division(head_columns, division, "pl")
 	rows = []
 	for chunk in _chunks(customers):
 		params = [chunk, start, end]
 		if company_sql:
 			params.insert(1, company)
+		params.extend(division_params)
 		rows.extend(
 			frappe.db.sql(
 				f"""
-				select item.sales_order as sales_order, item.parent as name,
-					{when} as posting_date, pl.customer as customer, pl.docstatus as docstatus
+				select item.`sales_order` as sales_order, item.`parent` as name,
+					{when} as posting_date, pl.`customer` as customer, pl.`docstatus` as docstatus
 				from `tabPick List Item` item
-				inner join `tabPick List` pl on pl.name = item.parent
-				where pl.docstatus = 1 and pl.customer in %s
+				inner join `tabPick List` pl on pl.`name` = item.`parent`
+				where pl.`docstatus` = 1 and pl.`customer` in %s
 					{company_sql}
 					and {when} between %s and %s
-					and ifnull(item.sales_order, '') != ''
+					and ifnull(item.`sales_order`, '') != ''
+					{division_sql}
 				""",
 				tuple(params),
 				as_dict=True,
@@ -914,6 +940,112 @@ def _plain_source(doc) -> dict:
 		"company": doc.get("company"),
 		"items": items,
 	}
+
+
+def selling_customer_names(company, division=None) -> list:
+	"""Customers with a non-cancelled quotation, order, or invoice for this company."""
+	names = []
+	for row in _selling_customers(company, division):
+		customer = clean_text(row.get("customer"))
+		if customer and customer not in names:
+			names.append(customer)
+	return names
+
+
+def _selling_customers(company, division) -> list:
+	"""One row per non-cancelled selling document in this company and division."""
+	rows = []
+	specs = (
+		("Quotation", "party_name"),
+		("Sales Order", "customer"),
+		("Sales Invoice", "customer"),
+	)
+	for doctype, party in specs:
+		if not frappe.db.table_exists(doctype):
+			continue
+		columns = _columns(doctype)
+		if party not in columns:
+			continue
+		name_sql = "doc.`customer_name`" if "customer_name" in columns else "''"
+		territory_sql = "doc.`territory`" if "territory" in columns else "''"
+		params = []
+		company_sql = ""
+		if company and "company" in columns:
+			company_sql = "and doc.`company` = %s"
+			params.append(company)
+		division_sql = ""
+		if division and "division" in columns:
+			division_sql = "and doc.`division` = %s"
+			params.append(division)
+		who = ""
+		if doctype == "Quotation" and "quotation_to" in columns:
+			who = "and ifnull(doc.`quotation_to`, 'Customer') = 'Customer'"
+		found = frappe.db.sql(
+			f"""
+			select doc.`{party}` as customer, {name_sql} as customer_name,
+				{territory_sql} as territory, doc.`docstatus` as docstatus
+			from `tab{doctype}` doc
+			where doc.`docstatus` < 2 and ifnull(doc.`{party}`, '') != ''
+				{company_sql} {division_sql} {who}
+			""",
+			tuple(params),
+			as_dict=True,
+		)
+		for row in found or []:
+			rows.append(
+				{
+					"customer": clean_text(row.customer),
+					"customer_name": clean_text(row.customer_name),
+					"territory": clean_text(row.territory),
+					"company": company,
+					"docstatus": row.docstatus,
+					"doctype": doctype,
+				}
+			)
+	return _label_customers(rows)
+
+
+def _label_customers(rows) -> list:
+	missing = []
+	for row in rows:
+		customer = clean_text(row.get("customer"))
+		if customer and (not clean_text(row.get("customer_name")) or not clean_text(row.get("territory"))):
+			if customer not in missing:
+				missing.append(customer)
+	labels = _customer_labels(missing)
+	for row in rows:
+		detail = labels.get(clean_text(row.get("customer"))) or {}
+		if not clean_text(row.get("customer_name")):
+			row["customer_name"] = clean_text(detail.get("customer_name"))
+		if not clean_text(row.get("territory")):
+			row["territory"] = clean_text(detail.get("territory"))
+	return rows
+
+
+def _customer_labels(names) -> dict:
+	if not names or not frappe.db.table_exists("Customer"):
+		return {}
+	fields = ["name", "customer_name"]
+	if frappe.db.has_column("Customer", "territory"):
+		fields.append("territory")
+	found = {}
+	for chunk in _chunks(names):
+		for row in frappe.get_list(
+			"Customer",
+			filters={"name": ["in", list(chunk)]},
+			fields=fields,
+			limit_page_length=len(chunk),
+		):
+			found[row.name] = row
+	return found
+
+
+def _and_division(columns, division, alias="") -> tuple:
+	"""Qualified division predicate. Empty when this table has no division, or none is selected."""
+	if not division or "division" not in (columns or []):
+		return "", []
+	column = f"{alias}.`division`" if alias else "`division`"
+	return f"and {column} = %s", [division]
 
 
 def _columns(doctype) -> set:

@@ -2,8 +2,8 @@
  "doctype": "Page",
  "icon": "credit-card",
  "module": "Melliflous Branding",
- "name": "cash-bank-book",
- "page_name": "cash-bank-book",
+ "name": "cash-bank",
+ "page_name": "cash-bank",
  "roles": [
   {"role": "System Manager"},
   {"role": "Accounts User"},
@@ -13,5 +13,5 @@
  ],
  "standard": "Yes",
  "system_page": 1,
- "title": "Cash & Bank"
+ "title": "Cash, Bank & Expenses"
 }

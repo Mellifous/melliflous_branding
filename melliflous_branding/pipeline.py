@@ -657,6 +657,7 @@ def _quiet_card(distributor) -> dict:
 		"customer_name": clean_text(distributor.get("customer_name")) or clean_text(distributor.get("customer")),
 		"territory": clean_text(distributor.get("territory")),
 		"company": clean_text(distributor.get("company")),
+		"has_profile": bool(distributor.get("has_profile", True)),
 		"stage": "none",
 		"stage_label": "No activity yet",
 		"colour": "slate",
@@ -687,6 +688,7 @@ def _card(distributor, latest, orders) -> dict:
 		"customer_name": clean_text(distributor.get("customer_name")) or clean_text(distributor.get("customer")),
 		"territory": clean_text(distributor.get("territory")),
 		"company": clean_text(distributor.get("company")),
+		"has_profile": bool(distributor.get("has_profile", True)),
 		"stage": latest["stage"],
 		"stage_label": latest["stage_label"],
 		"colour": latest["colour"],
@@ -829,6 +831,73 @@ def stage_transition(source, target, today) -> dict:
 		"company": clean_text(source.get("company")),
 		"outstanding": money(source.get("outstanding")),
 	}
+
+
+_PROFILE_KEYS = ("owner", "visit_frequency", "account_manager", "salesman", "last_visit_date")
+
+
+def board_customers(profiles, selling) -> list:
+	"""Customers with a Distributor profile, plus anyone with a live selling document.
+
+	`selling` rows are quotations, sales orders, and sales invoices. A cancelled
+	row (docstatus 2) does not add a customer. Customers who only appear on a
+	document are marked has_profile False so the board can say "No profile".
+	"""
+	chosen = []
+	seen = set()
+	for profile in profiles or []:
+		customer = clean_text(profile.get("customer") or profile.get("name"))
+		if not customer or customer in seen:
+			continue
+		seen.add(customer)
+		explicit = profile.get("has_profile")
+		if explicit in (True, False):
+			has_profile = bool(explicit)
+		else:
+			has_profile = any(key in profile for key in _PROFILE_KEYS)
+		chosen.append(
+			{
+				"customer": customer,
+				"customer_name": clean_text(profile.get("customer_name")) or customer,
+				"territory": clean_text(profile.get("territory")),
+				"company": clean_text(profile.get("company")),
+				"has_profile": has_profile,
+			}
+		)
+	extras = {}
+	for row in selling or []:
+		if int(row.get("docstatus") or 0) == 2:
+			continue
+		customer = clean_text(row.get("customer"))
+		if not customer or customer in seen or customer in extras:
+			slot = extras.get(customer)
+			if slot is not None:
+				_fill_customer(slot, row)
+			continue
+		slot = {
+			"customer": customer,
+			"customer_name": "",
+			"territory": "",
+			"company": clean_text(row.get("company")),
+			"has_profile": False,
+		}
+		_fill_customer(slot, row)
+		extras[customer] = slot
+	for customer in sorted(extras, key=lambda name: (extras[name]["customer_name"] or name).casefold()):
+		row = extras[customer]
+		if not row["customer_name"]:
+			row["customer_name"] = customer
+		chosen.append(row)
+	return chosen
+
+
+def _fill_customer(slot, row) -> None:
+	name = clean_text(row.get("customer_name"))
+	if name and not slot["customer_name"]:
+		slot["customer_name"] = name
+	territory = clean_text(row.get("territory"))
+	if territory and not slot["territory"]:
+		slot["territory"] = territory
 
 
 def build_pipeline(distributors, today, month_start, month_end, stage="") -> dict:

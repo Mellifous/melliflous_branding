@@ -1,4 +1,4 @@
-frappe.pages["cash-bank-book"].on_page_load = function (wrapper) {
+frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Cash, Bank & Expenses"), single_column: true });
 	const root = document.createElement("div");
 	page.main.append(root);

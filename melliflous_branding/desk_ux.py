@@ -217,6 +217,29 @@ def cash_bank_total(accounts) -> float:
 	return round(sum(money(row.get("balance")) for row in accounts or []), 2)
 
 
+def party_rows_sql(party_doctype, name_field, invoice, party_field, group_field="", mobile=False, division=False) -> str:
+	"""Party balance query. Every joined column is qualified so MySQL cannot call it ambiguous.
+
+	`division` lives on both the party and the invoice. The invoice alias `i` owns it.
+	"""
+	sign = 1 if party_doctype == "Customer" else -1
+	mobile_sql = "coalesce(p.`mobile_no`, '')" if mobile else "''"
+	group_sql = f"coalesce(p.`{group_field}`, '')" if group_field else "''"
+	division_sql = "and i.`division` = %s" if division else ""
+	return f"""
+		select p.`name` as name, p.`{name_field}` as party_name,
+			{mobile_sql} as mobile, {group_sql} as party_group,
+			coalesce(sum(i.`outstanding_amount`), 0) * {int(sign)} as balance
+		from `tab{party_doctype}` p
+		left join `tab{invoice}` i
+			on i.`{party_field}` = p.`name`
+			and i.`docstatus` = 1
+			and i.`company` = %s
+			{division_sql}
+		group by p.`name`, p.`{name_field}`, {mobile_sql}, {group_sql}
+	"""
+
+
 def receivable_ageing(rows, today) -> list:
 	today = as_date(today) or date.today()
 	grouped = {}

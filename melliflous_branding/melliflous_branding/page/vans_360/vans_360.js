@@ -17,6 +17,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		view: "van",
 		custom: false,
 		drill: "",
+		van: "",
 	};
 	const root = document.createElement("div");
 	root.className = "vans-360";
@@ -50,7 +51,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		'<button type="button" data-view="territory">Territory</button>' +
 		"</div></div>" +
 		'<div class="vans-filter-panel" hidden>' +
-		'<div class="vans-company"></div><div class="vans-division"></div>' +
+		'<div class="vans-company"></div><div class="vans-division"></div><div class="vans-van"></div>' +
 		"</div>" +
 		'<div class="vans-range">' +
 		'<div class="vans-kind" role="group" aria-label="' + esc(__("Range")) + '">' +
@@ -107,6 +108,23 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		const next = divisionControl.get_value() || "";
 		if (next === state.division) return;
 		state.division = next;
+		load();
+	}
+
+	const vanControl = makeLink(root.querySelector(".vans-van"), {
+		fieldname: "van",
+		fieldtype: "Link",
+		options: "Van",
+		label: __("All vans"),
+		change: onVan,
+		onchange: onVan,
+	});
+
+	function onVan() {
+		if (booting || !vanControl) return;
+		const next = vanControl.get_value() || "";
+		if (next === state.van) return;
+		state.van = next;
 		load();
 	}
 
@@ -271,6 +289,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 				preset: "Custom",
 				start: state.start,
 				end: state.end,
+				van: state.van || "",
 			},
 			callback(response) {
 				if (id !== requestId) return;
@@ -508,6 +527,11 @@ function draw(host, data, scope) {
 		sellingSection(data);
 }
 
+function sellingVan(row) {
+	if (row && row.van) return esc(row.van);
+	return '<span class="vans-untagged">' + esc("Untagged") + " · " + esc("No van") + "</span>";
+}
+
 function sellingSection(data) {
 	const rows = (data && data.selling) || [];
 	const lines = rows
@@ -522,7 +546,7 @@ function sellingSection(data) {
 				" · " +
 				esc(row.name) +
 				"</button><span>" +
-				esc(row.van || "") +
+				sellingVan(row) +
 				"</span><span>" +
 				esc(prettyDate(row.date)) +
 				"</span><span>" +
@@ -1063,6 +1087,7 @@ const VANS_CSS = `
 .vans-item dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 0; }
 .vans-item dt { font-size: 11px; color: #57534e; font-weight: 600; }
 .vans-item dd { margin: 0; font-weight: 700; color: #1c1917; overflow-wrap: anywhere; }
+.vans-untagged { color: #78716c; }
 .vans-empty { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: #57534e; font-size: 14px; }
 .vans-empty svg { flex: 0 0 auto; }
 @media (min-width: 800px) {

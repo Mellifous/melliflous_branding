@@ -1,6 +1,8 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
 
+import json
+import re
 import unittest
 from datetime import date
 from pathlib import Path
@@ -15,6 +17,7 @@ from melliflous_branding.desk_ux import (
 	match_item,
 	match_party,
 	parse_bill_text,
+	party_rows_sql,
 	payment_plan,
 	receivable_ageing,
 	reminder_message,
@@ -143,6 +146,54 @@ class DeskUxTests(unittest.TestCase):
 		self.assertIn("pypdf", scanner)
 		self.assertIn("pdfplumber", scanner)
 		self.assertIn("melliflous_bill_vision_key", scanner)
+
+	def test_parties_sql_qualifies_division(self):
+		sql = party_rows_sql(
+			"Customer",
+			"customer_name",
+			"Sales Invoice",
+			"customer",
+			group_field="customer_group",
+			mobile=True,
+			division=True,
+		)
+		bare = re.sub(r"\bas\s+[A-Za-z_][A-Za-z0-9_]*", "", sql)
+		for column in ("division", "company", "customer", "name"):
+			self.assertNotRegex(bare, rf"(?<![\w.`]){column}\b")
+		self.assertIn("i.`division` = %s", sql)
+		self.assertIn("i.`company` = %s", sql)
+		self.assertIn("i.`customer` = p.`name`", sql)
+		self.assertIn("from `tabCustomer` p", sql)
+		self.assertIn("left join `tabSales Invoice` i", sql)
+		records = (PACKAGE / "desk_ux_records.py").read_text()
+		party = records.split("def _party_rows", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("party_rows_sql", party)
+		self.assertNotIn("and division =", party)
+		for filename in ("desk_ux_records.py", "van_records.py", "pipeline_records.py"):
+			text = (PACKAGE / filename).read_text()
+			for match in re.finditer(r'"""(.*?)"""', text, re.S):
+				statement = match.group(1)
+				if not re.search(r"\bjoin\b", statement, re.I):
+					continue
+				stripped = re.sub(r"\bas\s+[A-Za-z_][A-Za-z0-9_]*", "", statement)
+				for column in ("division", "company", "customer", "name"):
+					self.assertNotRegex(stripped, rf"(?<![\w.`]){column}\b", msg=filename)
+
+	def test_cash_bank_page_uses_the_desk_slug(self):
+		page = json.loads((PACKAGE / "melliflous_branding/page/cash_bank/cash_bank.json").read_text())
+		self.assertEqual(page["doctype"], "Page")
+		self.assertEqual(page["module"], "Melliflous Branding")
+		self.assertEqual(page["name"], "cash-bank")
+		self.assertEqual(page["page_name"], "cash-bank")
+		self.assertEqual(page["standard"], "Yes")
+		self.assertFalse((PACKAGE / "melliflous_branding/page/cash_bank_book").exists())
+		script = (PACKAGE / "melliflous_branding/page/cash_bank/cash_bank.js").read_text()
+		self.assertIn('frappe.pages["cash-bank"]', script)
+		self.assertNotIn("cash-bank-book", script)
+		home = (PACKAGE / "melliflous_branding/page/command_home/command_home.js").read_text()
+		self.assertIn('frappe.set_route("cash-bank")', home)
+		self.assertNotIn("cash-bank-book", home)
+		self.assertIn("v0_31.rename_cash_bank_page", (PACKAGE / "patches.txt").read_text())
 
 
 if __name__ == "__main__":

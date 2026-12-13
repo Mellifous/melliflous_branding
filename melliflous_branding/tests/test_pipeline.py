@@ -13,6 +13,7 @@ from melliflous_branding.pipeline import (
 	STAGES,
 	WATCHED_DOCTYPES,
 	apply_dispatch_cleaning,
+	board_customers,
 	build_pipeline,
 	column_list,
 	clean_dispatch_details,
@@ -743,6 +744,111 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertIn("Create draft", script)
 		self.assertNotIn(".submit(", script)
 		self.assertIn("v0_27.ensure_dispatch", (PACKAGE / "patches.txt").read_text())
+
+	def test_customers_without_a_profile_still_show_their_bills(self):
+		profiles = [
+			{
+				"customer": "Anil Traders - 1",
+				"customer_name": "Anil Traders - 1",
+				"territory": "Motihari",
+				"owner": "Administrator",
+				"has_profile": True,
+			}
+		]
+		selling = [
+			_bill("Sales Invoice", "SI/2026/27/335", "Anil Traders - 1", 1000),
+			_bill("Sales Invoice", "SI/2026/27/337", "Shree Radha Supplier", 2000),
+			_bill("Quotation", "SKG-QTN-2612-004", "Shree Radha Supplier", 400, docstatus=0),
+			_bill("Sales Invoice", "SI/2026/27/336", "SHREE BALAJI ENTERPRISES", 3000),
+			_bill("Quotation", "SKG-QTN-2612-003", "SHREE BALAJI ENTERPRISES", 500, docstatus=0),
+			_bill("Quotation", "SKG-QTN-2612-005", "ATHARV AGENCY", 600, docstatus=0),
+			_bill("Sales Order", "SO-ATHARV", "ATHARV AGENCY", 150),
+			_bill("Quotation", "SKG-QTN-2612-002", "SUBHARTI JANKALYAN SAMITI", 700, docstatus=0),
+			_bill("Sales Invoice", "SI-GONE", "Cancelled Shop", 9999, docstatus=2),
+		]
+		rows = board_customers(profiles, selling)
+		by_name = {row["customer"]: row for row in rows}
+		self.assertEqual(
+			set(by_name),
+			{
+				"Anil Traders - 1",
+				"Shree Radha Supplier",
+				"SHREE BALAJI ENTERPRISES",
+				"ATHARV AGENCY",
+				"SUBHARTI JANKALYAN SAMITI",
+			},
+		)
+		self.assertTrue(by_name["Anil Traders - 1"]["has_profile"])
+		self.assertFalse(by_name["Shree Radha Supplier"]["has_profile"])
+		self.assertFalse(by_name["ATHARV AGENCY"]["has_profile"])
+		orders = {}
+		kinds = {"Sales Invoice": "invoice", "Quotation": "quotation", "Sales Order": "sales_order"}
+		for row in selling:
+			if int(row["docstatus"]) == 2:
+				continue
+			kind = kinds[row["doctype"]]
+			orders.setdefault(row["customer"], []).append(
+				order(
+					kind=kind,
+					name=row["name"],
+					customer=row["customer"],
+					date="2026-12-01",
+					amount=row["amount"],
+					docstatus=row["docstatus"],
+					status="Open" if kind == "quotation" else "To Bill",
+					outstanding=row["amount"] if kind == "invoice" else 0,
+					invoice_name=row["name"] if kind == "invoice" else "",
+					invoice_date="2026-12-01" if kind == "invoice" else None,
+					invoice_amount=row["amount"] if kind == "invoice" else 0,
+					due_date="2026-12-20" if kind == "invoice" else None,
+				)
+			)
+		board = build_pipeline([{**row, "orders": orders.get(row["customer"], [])} for row in rows], TODAY, *MONTH)
+		columns = {column["key"]: column for column in board["stages"]}
+		self.assertEqual(columns["invoiced"]["count"], 3)
+		self.assertEqual(columns["invoiced"]["total"], 6000)
+		self.assertEqual(
+			set(self._listed(columns["invoiced"])[1]),
+			{"SI/2026/27/335", "SI/2026/27/337", "SI/2026/27/336"},
+		)
+		self.assertEqual(columns["quotation"]["count"], 4)
+		self.assertEqual(columns["quotation"]["total"], 2200)
+		self.assertEqual(
+			set(self._listed(columns["quotation"])[1]),
+			{"SKG-QTN-2612-004", "SKG-QTN-2612-003", "SKG-QTN-2612-005", "SKG-QTN-2612-002"},
+		)
+		self.assertEqual(self._listed(columns["sales_order"]), ("Sales Order", ["SO-ATHARV"]))
+		self.assertEqual(columns["sales_order"]["total"], 150)
+		shree = [card for card in columns["invoiced"]["cards"] if card["customer"] == "Shree Radha Supplier"][0]
+		self.assertFalse(shree["has_profile"])
+		anil = [card for card in columns["invoiced"]["cards"] if card["customer"] == "Anil Traders - 1"][0]
+		self.assertTrue(anil["has_profile"])
+		records = (PACKAGE / "pipeline_records.py").read_text()
+		pipeline = records.split("def distributor_pipeline", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("board_customers", pipeline)
+		self.assertIn("_selling_customers", pipeline)
+		self.assertIn("_order_facts(customers, company, start, end, today, division)", pipeline)
+		self.assertIn("doc.`division`", records)
+		self.assertIn("doc.`company`", records)
+		selling_sql = records.split("def _selling_customers", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("doc.`{party}`", selling_sql)
+		self.assertIn("doc.`docstatus` < 2", selling_sql)
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		self.assertIn("No profile", page)
+		self.assertIn("division: filters.division", page)
+		query = (PACKAGE / "distributor_records.py").read_text().split("def distributor_link_query", 1)[1].split("\ndef _page_int", 1)[0]
+		self.assertIn("selling_customer_names", query)
+
+
+def _bill(doctype, name, customer, amount, docstatus=1):
+	return {
+		"doctype": doctype,
+		"name": name,
+		"customer": customer,
+		"customer_name": customer,
+		"amount": amount,
+		"docstatus": docstatus,
+	}
 
 
 if __name__ == "__main__":

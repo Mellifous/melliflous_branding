@@ -1203,10 +1203,16 @@ def distributor_link_query(doctype, txt, searchfield, start, page_len, filters, 
 	from melliflous_branding.distributors import order_link_matches
 
 	company = _link_company(filters)
+	division = _link_text(filters, "division")
 	preferred = []
 	if company:
 		for row in _visible_profiles(company):
 			name = clean_text(row.get("customer") or row.get("name"))
+			if name and name not in preferred:
+				preferred.append(name)
+		from melliflous_branding.pipeline_records import selling_customer_names
+
+		for name in selling_customer_names(company, division):
 			if name and name not in preferred:
 				preferred.append(name)
 	rows = _customer_link_rows(txt)
@@ -1234,13 +1240,17 @@ def _page_int(value, default) -> int:
 
 
 def _link_company(filters) -> str:
+	return _link_text(filters, "company")
+
+
+def _link_text(filters, key) -> str:
 	if isinstance(filters, str):
 		try:
 			filters = json.loads(filters) if filters else {}
 		except Exception:
 			return ""
 	if isinstance(filters, dict):
-		return clean_text(filters.get("company"))
+		return clean_text(filters.get(key))
 	return ""
 
 
