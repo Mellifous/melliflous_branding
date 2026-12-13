@@ -66,7 +66,8 @@ class SingleHomePageTests(unittest.TestCase):
 		script = (PACKAGE / "public/js/command_home.js").read_text()
 		for path in ("/desk/home", "/app/home", "/desk", "/app"):
 			self.assertIn(path, script)
-		self.assertIn('frappe.set_route("command-home")', script)
+		self.assertNotIn('frappe.set_route("command-home")', script)
+		self.assertIn('frappe.set_route("desktop")', script)
 		self.assertIn("melliflous-home", script)
 		self.assertIn("workspaces", script)
 		self.assertIn(".navbar-bottom", script)
@@ -74,7 +75,7 @@ class SingleHomePageTests(unittest.TestCase):
 		self.assertNotIn('addEventListener("keyup"', script)
 		self.assertIn("standard_home_kind", script)
 		hooks = (PACKAGE / "hooks.py").read_text()
-		self.assertIn("command_home.js?v=20261213home", hooks)
+		self.assertIn("command_home.js?v=", hooks)
 		install = (PACKAGE / "install.py").read_text()
 		self.assertIn("ensure_single_home", install)
 		self.assertIn("v0_32.single_command_home", (PACKAGE / "patches.txt").read_text())

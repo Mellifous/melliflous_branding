@@ -165,8 +165,13 @@ def sync_simple_desk() -> None:
 	"""Set or restore Workspace.is_hidden. Safe to run more than once."""
 	if not _settings_ready() or not frappe.db.table_exists("tabWorkspace"):
 		return
+	from melliflous_branding.desk_cards import legacy_home_updates
+
 	rows = frappe.get_all("Workspace", fields=["name", "label", "is_hidden"])
 	updates, memory = plan_workspace_visibility(rows, simple_mode_enabled(), _read_memory())
+	# The old Home workspace stays hidden even when simple mode is turned off,
+	# so the profit-chart Home never sits beside the app cards.
+	updates.extend(legacy_home_updates(rows))
 	for row in updates:
 		frappe.db.set_value("Workspace", row["name"], "is_hidden", row["is_hidden"], update_modified=False)
 	_write_memory(memory)

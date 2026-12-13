@@ -903,16 +903,30 @@ def choose_month_target(rows, month_start) -> dict | None:
 
 
 def primary_for_month(invoices, month_start) -> float:
-	"""Submitted Sales Invoice net for one calendar month. A credit note subtracts."""
+	"""Submitted sales for one calendar month.
+
+	Rows that carry rounded_total or grand_total use the shared primary total:
+	returns are left out, and the amount is the rounded total or else the grand
+	total. Older bundles that only stored a net amount still subtract a credit note.
+	"""
 	start, end = month_bounds(month_start)
 	if not start:
 		return 0.0
+	return primary_between(invoices, start, end)
+
+
+def primary_between(invoices, start, end) -> float:
+	from melliflous_branding.sales_sync import primary_total, rows_use_canonical
+
+	start_d, end_d = as_date(start), as_date(end)
+	if rows_use_canonical(invoices):
+		return primary_total(invoices, start=start_d, end=end_d)
 	total = 0.0
 	for row in invoices or []:
 		if int(row.get("docstatus") or 1) != 1:
 			continue
 		posted = as_date(row.get("posting_date"))
-		if not posted or posted < start or posted > end:
+		if not posted or (start_d and posted < start_d) or (end_d and posted > end_d):
 			continue
 		raw = row.get("amount")
 		if raw in (None, ""):
@@ -937,7 +951,11 @@ def target_history(rows, invoices, today) -> list:
 		chosen = choose_month_target(months[start], start)
 		if not chosen:
 			continue
-		achieved = primary_for_month(invoices, start)
+		_start, _end = month_bounds(start)
+		today_d = as_date(today)
+		if today_d and (_start.year, _start.month) == (today_d.year, today_d.month) and today_d < _end:
+			_end = today_d
+		achieved = primary_between(invoices, _start, _end)
 		progress = month_target_progress(achieved, chosen)
 		history.append(
 			{
@@ -984,6 +1002,28 @@ def secondary_from_lines(rows) -> dict:
 	return totals
 
 
+def _vans_from_reports(reports, company="") -> list:
+	"""A van row for each report, so the shared secondary total can see the link."""
+	vans = []
+	seen = set()
+	for row in reports or []:
+		code = clean_text(row.get("van"))
+		if not code or code in seen:
+			continue
+		seen.add(code)
+		van = {
+			"name": code,
+			"code": code,
+			"distributor": row.get("distributor") or "",
+			"territory": row.get("territory") or "",
+		}
+		booked = clean_text(row.get("company")) or clean_text(company)
+		if booked:
+			van["company"] = booked
+		vans.append(van)
+	return vans
+
+
 def build_dashboard(bundle, today, growth_pct=GROWTH_DEFAULT, settings=None) -> dict:
 	"""KPIs, the 12-month chart, the buying pattern, and the lists for Distributor 360."""
 	bundle = bundle or {}
@@ -1003,12 +1043,40 @@ def build_dashboard(bundle, today, growth_pct=GROWTH_DEFAULT, settings=None) -> 
 	sales_orders = [row for row in bundle.get("sales_orders") or [] if _in_company(row, company)]
 	draft_invoices = [row for row in bundle.get("draft_invoices") or [] if _in_company(row, company)]
 
-	primary = { (start.year, start.month): primary_for_month(invoices, start) for start in months }
+	primary = {}
+	for start in months:
+		_month_start, month_end = month_bounds(start)
+		if today and (start.year, start.month) == (today.year, today.month) and today < month_end:
+			month_end = today
+		primary[(start.year, start.month)] = primary_between(invoices, _month_start, month_end)
 
 	secondary = {}
 	filed = set()
 	van_lines = None
-	if "van_sales" in bundle:
+	linked_reports = bundle.get("van_reports") or []
+	if linked_reports:
+		from melliflous_branding.sales_sync import secondary_picture
+
+		picture = secondary_picture(
+			bundle.get("vans") or _vans_from_reports(linked_reports, company),
+			linked_reports,
+			company=company,
+			customer=customer,
+			territory=clean_text(bundle.get("territory")),
+			start=window_start,
+			end=window_end,
+		)
+		for day_text, amount in picture["by_day"].items():
+			day = as_date(day_text)
+			if not day:
+				continue
+			if today and (day.year, day.month) == (today.year, today.month) and day > today:
+				continue
+			key = (day.year, day.month)
+			filed.add(key)
+			secondary[key] = money(secondary.get(key, 0) + amount)
+		van_lines = {}
+	elif "van_sales" in bundle:
 		van_lines = secondary_from_lines(bundle.get("van_sales"))
 		for key, slot in van_lines.items():
 			filed.add(key)

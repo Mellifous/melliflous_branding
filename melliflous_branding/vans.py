@@ -508,7 +508,9 @@ def fleet_overview(vans, reports, today, start, end) -> dict:
 	start_d, end_d = as_date(start), as_date(end)
 	today_d = as_date(today) or end_d
 	live = [row for row in vans or [] if clean(row.get("status")) == "Live"]
-	sales = 0.0
+	from melliflous_branding.sales_sync import secondary_from_reports
+
+	sales = secondary_from_reports(reports, start_d, end_d)["total"]
 	visited = 0
 	productive = 0
 	mismatch_count = 0
@@ -520,7 +522,6 @@ def fleet_overview(vans, reports, today, start, end) -> dict:
 	for row in reports or []:
 		if not _in_period(row.get("date"), start_d, end_d):
 			continue
-		sales += money(row.get("sales"))
 		visited += whole(row.get("counters_visited"))
 		productive += whole(row.get("productive_counters"))
 		if money(row.get("mismatch")):

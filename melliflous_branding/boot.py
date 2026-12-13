@@ -58,6 +58,12 @@ def boot_session(bootinfo):
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not apply the simple desk")
 	try:
+		from melliflous_branding.desk import filter_legacy_home
+
+		bootinfo.desktop_icons = filter_legacy_home(getattr(bootinfo, "desktop_icons", None))
+	except Exception:
+		frappe.logger("melliflous_branding").exception("Could not hide the old Home card")
+	try:
 		from melliflous_branding.invoice_admin_records import apply_invoice_boot
 
 		apply_invoice_boot(bootinfo)

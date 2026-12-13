@@ -1,6 +1,7 @@
-// One home screen. /desk, /app, /desk/home, /app/home, and the mobile Home
-// button open Command Home. "All apps" on that page sets melliflous-home=apps
-// and this file leaves the apps screen alone. It does not watch keystrokes.
+// The desk opens on the app cards. /desk and /app stay there. /desk/home,
+// /app/home, and the mobile Home button come back to that grid instead of
+// the old Home workspace. Command Home is a card, not an automatic jump.
+// "All apps" is left alone. It does not watch keystrokes.
 // The path rules mirror melliflous_branding.single_home.standard_home_kind.
 (function () {
 	const BOTTOM = ".navbar-bottom, .bottom-nav, .mobile-nav, .nav-mobile, .mobile-menu, footer";
@@ -70,19 +71,18 @@
 		}
 	}
 
-	function openCommandHome() {
-		if (!window.frappe || !frappe.set_route || onCommandHome()) return;
+	function showCards() {
+		if (!window.frappe || !frappe.set_route || desktopHome()) return;
 		try {
 			if (frappe.route_flags) frappe.route_flags.replace_route = true;
 		} catch (error) {}
-		frappe.set_route("command-home");
+		frappe.set_route("desktop");
 	}
 
 	function maybeOpen() {
-		const kind = homeKind();
-		if (!kind) return;
-		if (kind === "desktop" && appsChosen()) return;
-		openCommandHome();
+		// Only the old Home workspace is sent to the card grid. /desk and /app already are that grid.
+		if (homeKind() !== "workspace") return;
+		showCards();
 	}
 
 	function labelOf(node) {
@@ -110,17 +110,57 @@
 		return !!hit.closest(BOTTOM);
 	}
 
+	const CARDS = {
+		"command home": "command-home",
+		"parties & khata": "parties-khata",
+		"parties and khata": "parties-khata",
+		"distributor 360": "distributor-360",
+		"vans 360": "vans-360",
+		"cash & bank": "cash-bank",
+		"cash and bank": "cash-bank",
+		"smart reports": "smart-reports",
+		"bill scanner": "bill-scanner",
+		"selling": "selling",
+		"buying": "buying",
+		"stock": "stock",
+		"accounting": "accounting",
+		"accounts": "accounting",
+	};
+
 	function onClick(event) {
 		if (!pointsAtHome(event.target)) return;
 		event.preventDefault();
 		event.stopPropagation();
-		openCommandHome();
+		showCards();
+	}
+
+	let lastCard = 0;
+
+	function openCard(event) {
+		const tile = event.target && event.target.closest && event.target.closest(".desktop-icon, .app-icon, .icon-link");
+		if (!tile) return;
+		const title = tile.querySelector(".icon-title, .app-icon-title, .desktop-icon-title, .app-title");
+		const route = CARDS[fold(title ? title.textContent : "")];
+		if (!route) return;
+		const now = Date.now();
+		if (now - lastCard < 400) {
+			event.preventDefault();
+			return;
+		}
+		lastCard = now;
+		event.preventDefault();
+		event.stopPropagation();
+		if (tile.tagName === "A") tile.setAttribute("href", "/desk/" + route);
+		if (window.frappe && frappe.set_route) frappe.set_route(route);
+		else window.location.assign("/desk/" + route);
 	}
 
 	function start() {
 		if (document.documentElement && !document.documentElement.dataset.melliflousHome) {
 			document.documentElement.dataset.melliflousHome = "1";
 			document.addEventListener("click", onClick, true);
+			document.addEventListener("click", openCard, true);
+			document.addEventListener("touchend", openCard, true);
 		}
 		if (window.frappe && frappe.router && frappe.router.on) {
 			frappe.router.on("change", function () {
