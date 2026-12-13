@@ -683,6 +683,31 @@ def exceptions(vans, reports, start, end) -> list:
 	return found
 
 
+def selling_documents(rows) -> list:
+	"""Every quotation, sales order, and invoice. Same-day rows stay separate."""
+	found = []
+	seen = set()
+	for row in rows or []:
+		doctype = clean(row.get("doctype"))
+		name = clean(row.get("name"))
+		if not doctype or not name or (doctype, name) in seen:
+			continue
+		seen.add((doctype, name))
+		found.append(
+			{
+				"doctype": doctype,
+				"name": name,
+				"van": clean(row.get("van")),
+				"customer": clean(row.get("customer")),
+				"date": str(row.get("date") or row.get("posting_date") or row.get("transaction_date") or "")[:10],
+				"amount": money(row.get("amount") or row.get("grand_total")),
+				"status": clean(row.get("status")),
+			}
+		)
+	found.sort(key=lambda row: (row["date"], row["name"]), reverse=True)
+	return found
+
+
 def reported_vs_invoiced(reports, invoices, start, end) -> list:
 	"""Unbilled van-days are worked days with no submitted invoice for that van."""
 	start_d, end_d = as_date(start), as_date(end)
@@ -703,6 +728,10 @@ def reported_vs_invoiced(reports, invoices, start, end) -> list:
 		billed.add(key)
 		slot = reported.setdefault(key, {"van": key[0], "date": key[1], "reported": 0.0, "invoiced": 0.0})
 		slot["invoiced"] = money(slot["invoiced"] + money(row.get("grand_total")))
+		names = slot.setdefault("invoices", [])
+		invoice_name = clean(row.get("name"))
+		if invoice_name and invoice_name not in names:
+			names.append(invoice_name)
 	rows = []
 	for key, slot in reported.items():
 		slot["unbilled"] = 0 if key in billed else 1

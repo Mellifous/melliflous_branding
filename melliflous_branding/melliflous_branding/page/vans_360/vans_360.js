@@ -174,6 +174,12 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 			openVanPayment(receiveVan.dataset.receiveVan || "");
 			return;
 		}
+		const khata = event.target.closest("[data-khata]");
+		if (khata && root.contains(khata) && khata.dataset.khata) {
+			frappe.route_options = { party: khata.dataset.khata, party_type: "Customer", company: state.company || "" };
+			frappe.set_route("parties-khata");
+			return;
+		}
 		const person = event.target.closest("[data-person]");
 		if (person && root.contains(person) && person.dataset.person) {
 			frappe.route_options = { person: person.dataset.person };
@@ -498,7 +504,44 @@ function draw(host, data, scope) {
 				{ label: "Van", text: (row) => row.code || row.name || "—" },
 				{ label: "Area", text: (row) => row.area || "—" },
 			].concat(canReceivePayment() ? [{ label: "Collect", text: () => "Receive payment" }] : []), (row) => canReceivePayment() ? attr("data-receive-van", row.code || row.name || "") : "")
-			: "");
+			: "") +
+		sellingSection(data);
+}
+
+function sellingSection(data) {
+	const rows = (data && data.selling) || [];
+	const lines = rows
+		.map((row) => {
+			return (
+				'<div class="vans-report-row">' +
+				'<button type="button" class="vans-tap"' +
+				attr("data-doc", row.doctype) +
+				attr("data-name", row.name) +
+				' style="min-height:44px;border:0;background:transparent;font:inherit;text-align:left">' +
+				esc(row.doctype) +
+				" · " +
+				esc(row.name) +
+				"</button><span>" +
+				esc(row.van || "") +
+				"</span><span>" +
+				esc(prettyDate(row.date)) +
+				"</span><span>" +
+				esc(rupee(row.amount, true)) +
+				"</span>" +
+				(row.customer
+					? '<button type="button" class="vans-tap" style="min-height:44px"' +
+						attr("data-khata", row.customer) +
+						">Khata</button>"
+					: "<span></span>") +
+				"</div>"
+			);
+		})
+		.join("");
+	return (
+		'<section class="vans-report"><div class="vans-report-bar"><h2>Bills & orders</h2></div>' +
+		(lines || '<p class="vans-empty">No quotations, sales orders, or invoices in this period.</p>') +
+		"</section>"
+	);
 }
 
 function reportSection(data, scope) {

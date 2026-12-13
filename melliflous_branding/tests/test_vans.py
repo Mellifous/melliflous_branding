@@ -34,6 +34,7 @@ from melliflous_branding.vans import (
 	report_name,
 	report_table,
 	reported_vs_invoiced,
+	selling_documents,
 	rows_to_csv,
 	seed_vans,
 	sees_division,
@@ -287,6 +288,34 @@ class TestVans(unittest.TestCase):
 		billed = [row for row in compared if row["date"] == "2026-11-02"][0]
 		self.assertEqual(billed["invoiced"], 4800)
 		self.assertEqual(billed["unbilled"], 0)
+		many = reported_vs_invoiced(
+			[],
+			[
+				{"name": "SI-1", "van": "V01", "posting_date": "2026-11-02", "grand_total": 100, "docstatus": 1},
+				{"name": "SI-2", "van": "V01", "posting_date": "2026-11-02", "grand_total": 200, "docstatus": 1},
+				{"name": "SI-3", "van": "V01", "posting_date": "2026-11-02", "grand_total": 300, "docstatus": 1},
+			],
+			start,
+			end,
+		)
+		same_day = [row for row in many if row["date"] == "2026-11-02"][0]
+		self.assertEqual(same_day["invoiced"], 600)
+		self.assertEqual(same_day["invoices"], ["SI-1", "SI-2", "SI-3"])
+		listed = selling_documents(
+			[
+				{"doctype": "Quotation", "name": "QTN-1", "van": "V01", "grand_total": 10, "transaction_date": "2026-11-01"},
+				{"doctype": "Quotation", "name": "QTN-2", "van": "V01", "grand_total": 20, "transaction_date": "2026-11-02"},
+				{"doctype": "Sales Order", "name": "SO-1", "van": "V01", "grand_total": 30, "transaction_date": "2026-11-02"},
+				{"doctype": "Sales Order", "name": "SO-2", "van": "V01", "grand_total": 40, "transaction_date": "2026-11-03"},
+				{"doctype": "Quotation", "name": "QTN-1", "van": "V01", "grand_total": 10, "transaction_date": "2026-11-01"},
+			]
+		)
+		self.assertEqual([(row["doctype"], row["name"]) for row in listed], [
+			("Sales Order", "SO-2"),
+			("Sales Order", "SO-1"),
+			("Quotation", "QTN-2"),
+			("Quotation", "QTN-1"),
+		])
 		beats = beat_status(
 			[{"beat_name": "Motihari East", "van": "V01", "planned_counters": 20, "every_n_days": 1, "active": 1}],
 			reports,

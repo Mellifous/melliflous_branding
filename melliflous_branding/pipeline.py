@@ -14,8 +14,11 @@ from melliflous_branding.distributors import secondary_from_lines
 from melliflous_branding.targets import as_date, clean_text, month_bounds
 
 STUCK_ORDER_DAYS = 3
-STUCK_INVOICE_DAYS = 2
+# A bill is not "stuck" the day after it is raised. Two days flagged every
+# invoiced distributor who had not typed a delivery note, including paid ones.
+STUCK_INVOICE_DAYS = 7
 LOOKBACK_DAYS = 180
+STAGE_FLOW = ("quotation", "sales_order", "invoiced", "goods_ready", "dispatched", "payment")
 
 STAGES = (
 	{"key": "none", "label": "No activity yet", "colour": "slate", "hex": "#94a3b8", "tint": "#f8fafc"},
@@ -157,7 +160,29 @@ GOODS_READY_FIELD = {
 	"label": "Goods Ready",
 	"fieldtype": "Check",
 	"insert_after": "delivery_date",
+	"allow_on_submit": 1,
 	"description": "Tick when the goods are packed and waiting to go. This does not submit the order.",
+}
+
+PIPELINE_STAGE_FIELD = {
+	"fieldname": "custom_pipeline_stage",
+	"label": "Pipeline Stage",
+	"fieldtype": "Select",
+	"options": "\nquotation\nsales_order\ninvoiced\ngoods_ready\ndispatched\npayment",
+	"allow_on_submit": 1,
+	"hidden": 1,
+	"read_only": 1,
+	"no_copy": 1,
+}
+
+PIPELINE_STAGE_ON_FIELD = {
+	"fieldname": "custom_pipeline_stage_on",
+	"label": "Pipeline Stage On",
+	"fieldtype": "Date",
+	"allow_on_submit": 1,
+	"hidden": 1,
+	"read_only": 1,
+	"no_copy": 1,
 }
 
 DETAIL_TO_FIELD = {
@@ -310,12 +335,17 @@ def derive_order(raw, today) -> dict | None:
 			return None
 		if docstatus > 1:
 			return None
+		stage = "quotation"
+		override = normalize_stage(raw.get("pipeline_stage"))
+		if override and override != "none":
+			stage = override
+		since = as_date(raw.get("pipeline_stage_on")) if override and override != "none" else None
 		return _present(
 			raw,
 			today,
-			stage="quotation",
+			stage=stage,
 			doctype="Quotation",
-			stage_since=as_date(raw.get("date")) or today,
+			stage_since=since or as_date(raw.get("date")) or today,
 			complete=False,
 			payment_status="",
 		)
@@ -340,15 +370,19 @@ def derive_order(raw, today) -> dict | None:
 	overdue = outstanding > 0 and due is not None and due < today
 	payment_status = ""
 	complete = False
-	if dispatched:
-		if outstanding <= 0 and billed:
-			stage = "payment"
-			payment_status = "paid"
-			complete = True
-		elif outstanding > 0 and paid > 0:
-			stage = "payment"
-			payment_status = "overdue" if overdue else "part_paid"
-		elif overdue:
+	# Money received moves the order on, even when nobody has saved a delivery note.
+	# That missing note was marking paid distributors such as Anil Traders as stuck.
+	paid_off = billed and outstanding <= 0
+	part_paid = billed and outstanding > 0 and paid > 0
+	if paid_off:
+		stage = "payment"
+		payment_status = "paid"
+		complete = True
+	elif part_paid:
+		stage = "payment"
+		payment_status = "overdue" if overdue else "part_paid"
+	elif dispatched:
+		if overdue:
 			stage = "payment"
 			payment_status = "overdue"
 		else:
@@ -361,8 +395,28 @@ def derive_order(raw, today) -> dict | None:
 		stage = "invoiced"
 	else:
 		stage = "sales_order"
+	override = normalize_stage(raw.get("pipeline_stage"))
+	if override and override != "none":
+		stage = override
+		if stage != "payment":
+			complete = False
+			payment_status = ""
+		elif paid_off:
+			payment_status = "paid"
+			complete = True
+		elif part_paid:
+			payment_status = "overdue" if overdue else "part_paid"
+			complete = False
+		elif overdue:
+			payment_status = "overdue"
+			complete = False
+		else:
+			payment_status = ""
+			complete = False
 
-	if stage == "goods_ready":
+	if override and override != "none":
+		stage_since = as_date(raw.get("pipeline_stage_on")) or today
+	elif stage == "goods_ready":
 		stage_since = as_date(raw.get("goods_ready_on")) or as_date(raw.get("invoice_date")) or as_date(raw.get("date"))
 	elif stage == "invoiced":
 		stage_since = as_date(raw.get("invoice_date")) or as_date(raw.get("date"))
@@ -390,11 +444,16 @@ def derive_order(raw, today) -> dict | None:
 
 def _present(raw, today, stage, doctype, stage_since, complete, payment_status, dispatched=False, goods_ready=False, billed=False, overdue=False) -> dict:
 	meta = stage_meta(stage)
+	reset = bool(normalize_stage(raw.get("pipeline_stage")))
+	if reset:
+		stage_since = as_date(raw.get("pipeline_stage_on")) or stage_since
 	days = _days_between(today, stage_since)
-	invoice_days = _days_between(today, raw.get("invoice_date") or stage_since)
+	invoice_days = days if reset else _days_between(today, raw.get("invoice_date") or stage_since)
 	stuck = False
 	reason = ""
-	if stage == "sales_order" and days > STUCK_ORDER_DAYS:
+	if payment_status == "paid":
+		stuck = False
+	elif stage == "sales_order" and days > STUCK_ORDER_DAYS:
 		stuck = True
 		reason = f"Sales order not invoiced for {days} days"
 	elif stage == "invoiced" and invoice_days > STUCK_INVOICE_DAYS:
@@ -621,6 +680,8 @@ def _card(distributor, latest, orders) -> dict:
 	primary = target_progress(distributor.get("primary_achieved"), distributor.get("primary_target"))
 	secondary = target_progress(distributor.get("secondary_achieved"), distributor.get("secondary_target"))
 	nested = [_public_order(order) for order in sorted(orders, key=lambda row: (row.get("date") or date.min, row["name"]), reverse=True)]
+	stuck_rows = [order for order in orders if order.get("stuck")]
+	amount = round(sum(money(order.get("amount")) for order in orders), 2)
 	return {
 		"customer": clean_text(distributor.get("customer")),
 		"customer_name": clean_text(distributor.get("customer_name")) or clean_text(distributor.get("customer")),
@@ -633,20 +694,148 @@ def _card(distributor, latest, orders) -> dict:
 		"tint": latest["tint"],
 		"order_no": latest["name"],
 		"order_doctype": latest["doctype"],
-		"amount": latest["amount"],
+		"amount": amount,
 		"days": latest["days"],
-		"stuck": latest["stuck"],
-		"stuck_reason": latest["stuck_reason"],
+		"stuck": bool(stuck_rows),
+		"stuck_reason": stuck_rows[0]["stuck_reason"] if stuck_rows else "",
 		"payment_status": latest["payment_status"],
 		"dispatch_text": latest["dispatch_text"],
 		"primary": primary,
 		"secondary": secondary,
+		"document_count": len(nested),
+		"documents": nested,
 		"orders": nested if len(nested) > 1 else [],
 	}
 
 
+def documents_for_order(raw, today) -> list:
+	"""Every invoice on an order, plus the order itself when some of it is still unbilled.
+
+	A sales order used to keep only its latest invoice, so three bills became one card.
+	"""
+	raw = raw or {}
+	kind = clean_text(raw.get("kind")).casefold().replace(" ", "_")
+	invoices = [row for row in (raw.get("invoices") or []) if clean_text((row or {}).get("name"))]
+	if kind != "sales_order" or not invoices:
+		order = derive_order(raw, today)
+		return [order] if order else []
+	docs = []
+	covered = 0.0
+	for row in invoices:
+		covered += money(row.get("amount"))
+		shaped = {
+			"kind": "invoice",
+			"name": row.get("name"),
+			"customer": raw.get("customer"),
+			"date": row.get("date") or row.get("posting_date") or raw.get("date"),
+			"amount": row.get("amount"),
+			"status": row.get("status") or "",
+			"docstatus": row.get("docstatus") or 1,
+			"billed": 1,
+			"invoice_name": row.get("name"),
+			"invoice_date": row.get("date") or row.get("posting_date"),
+			"invoice_amount": row.get("amount"),
+			"outstanding": row.get("outstanding"),
+			"paid": row.get("paid"),
+			"due_date": row.get("due_date"),
+			"goods_ready": row.get("goods_ready", raw.get("goods_ready")),
+			"goods_ready_on": row.get("goods_ready_on") or raw.get("goods_ready_on"),
+			"dispatched": row.get("dispatched", raw.get("dispatched")),
+			"dn_docstatus": row.get("dn_docstatus", raw.get("dn_docstatus")),
+			"dn_name": row.get("dn_name") or raw.get("dn_name"),
+			"dispatch_date": row.get("dispatch_date") or raw.get("dispatch_date"),
+			"vehicle": row.get("vehicle") or raw.get("vehicle"),
+			"pipeline_stage": row.get("pipeline_stage") or "",
+			"pipeline_stage_on": row.get("pipeline_stage_on"),
+		}
+		order = derive_order(shaped, today)
+		if order:
+			docs.append(order)
+	per = money(raw.get("per_billed"))
+	status = clean_text(raw.get("status")).casefold()
+	fully = per >= 99.9 or status in {"completed", "closed"} or covered + 0.05 >= money(raw.get("amount"))
+	remainder = round(money(raw.get("amount")) - covered, 2)
+	if not fully and remainder > 0.05:
+		left = dict(raw)
+		left["invoices"] = []
+		left["billed"] = 0
+		left["invoice_name"] = ""
+		left["invoice_date"] = ""
+		left["per_billed"] = 0
+		left["outstanding"] = 0
+		left["paid"] = 0
+		left["amount"] = remainder
+		left["dispatched"] = 0
+		left["goods_ready"] = 0
+		order = derive_order(left, today)
+		if order:
+			docs.append(order)
+	return docs
+
+
+def next_stage(stage) -> str:
+	key = normalize_stage(stage)
+	if key not in STAGE_FLOW:
+		return ""
+	index = STAGE_FLOW.index(key)
+	if index + 1 >= len(STAGE_FLOW):
+		return "payment"
+	return STAGE_FLOW[index + 1]
+
+
+def stage_transition(source, target, today) -> dict:
+	"""What one click writes. The next document stays a draft. Nothing here submits."""
+	source = source or {}
+	current = normalize_stage(source.get("stage") or source.get("kind"))
+	raw_target = clean_text(target).casefold()
+	if raw_target == "clear":
+		wanted = current if current in STAGE_FLOW else "quotation"
+	else:
+		wanted = normalize_stage(target)
+		if not wanted:
+			wanted = next_stage(current)
+	if wanted not in STAGE_FLOW:
+		raise ValueError("Pick a pipeline stage.")
+	doctype = clean_text(source.get("doctype"))
+	create = ""
+	action = ""
+	if wanted == "clear":
+		create = ""
+	elif wanted == "sales_order" and doctype == "Quotation":
+		create = "Sales Order"
+	elif wanted == "invoiced" and doctype in {"Quotation", "Sales Order"}:
+		create = "Sales Invoice"
+	elif wanted == "dispatched" and doctype in {"Sales Order", "Sales Invoice", "Quotation"}:
+		create = "Delivery Note"
+	elif wanted == "payment":
+		action = "receive_payment"
+	day = as_date(today) or date.today()
+	fields = {
+		"custom_pipeline_stage": wanted,
+		"custom_pipeline_stage_on": day.isoformat(),
+	}
+	if wanted in {"goods_ready", "dispatched"}:
+		fields["custom_goods_ready"] = 1
+	return {
+		"source_doctype": doctype,
+		"source_name": clean_text(source.get("name")),
+		"target": wanted,
+		"target_label": stage_meta(wanted)["label"],
+		"create": create,
+		"action": action,
+		"fields": fields,
+		"docstatus": 0,
+		"customer": clean_text(source.get("customer") or source.get("party_name")),
+		"company": clean_text(source.get("company")),
+		"outstanding": money(source.get("outstanding")),
+	}
+
+
 def build_pipeline(distributors, today, month_start, month_end, stage="") -> dict:
-	"""One box per distributor, in the column of its latest open order."""
+	"""Every open quotation, order, and invoice, in the column of its own stage.
+
+	A distributor with three invoices is three invoices, not one card for the latest.
+	"""
 	today = as_date(today) or date.today()
 	start = as_date(month_start) or month_bounds(today)[0]
 	end = as_date(month_end) or month_bounds(today)[1]
@@ -655,42 +844,50 @@ def build_pipeline(distributors, today, month_start, month_end, stage="") -> dic
 	for distributor in distributors or []:
 		derived = []
 		for raw in distributor.get("orders") or []:
-			order = derive_order(raw, today)
-			if not order:
-				continue
-			if not _in_month(order, start, end, today):
-				continue
-			derived.append(order)
+			for order in documents_for_order(raw, today):
+				if not _in_month(order, start, end, today):
+					continue
+				derived.append(order)
 		if not derived:
 			if not wanted or wanted == "none":
 				columns["none"].append(
 					(
 						_quiet_card(distributor),
-						{
-							"doctype": "Customer",
-							"name": clean_text(distributor.get("customer")) or clean_text(distributor.get("customer_name")),
-						},
+						[
+							{
+								"doctype": "Customer",
+								"name": clean_text(distributor.get("customer")) or clean_text(distributor.get("customer_name")),
+							}
+						],
 					)
 				)
 			continue
-		open_orders = [order for order in derived if not order["complete"]]
-		pool = open_orders or derived
-		latest = max(pool, key=lambda order: (order.get("date") or date.min, order["name"]))
-		if wanted and latest["stage"] != wanted:
-			continue
-		columns[latest["stage"]].append((_card(distributor, latest, derived), _counted_document(latest)))
+		by_stage = {}
+		for order in derived:
+			by_stage.setdefault(order["stage"], []).append(order)
+		for stage_key, orders in by_stage.items():
+			if wanted and stage_key != wanted:
+				continue
+			latest = max(orders, key=lambda order: (order.get("date") or date.min, order["name"]))
+			columns[stage_key].append(
+				(_card(distributor, latest, orders), [_counted_document(order) for order in orders])
+			)
 	stages = []
 	for meta in STAGES:
 		entries = columns[meta["key"]]
 		entries.sort(key=lambda entry: (not entry[0]["stuck"], -int(entry[0]["days"]), entry[0]["customer_name"].casefold()))
 		cards = [entry[0] for entry in entries]
+		documents = []
+		for entry in entries:
+			rows = entry[1] if isinstance(entry[1], list) else [entry[1]]
+			documents.extend(rows)
 		stages.append(
 			{
 				**meta,
-				"count": len(cards),
+				"count": len(documents),
 				"total": round(sum(card["amount"] for card in cards), 2),
 				"cards": cards,
-				"list": column_list([entry[1] for entry in entries], STAGE_LIST_DOCTYPE[meta["key"]]),
+				"list": column_list(documents, STAGE_LIST_DOCTYPE[meta["key"]]),
 			}
 		)
 	shown = sum(len(columns[key]) for key in STAGE_KEYS)

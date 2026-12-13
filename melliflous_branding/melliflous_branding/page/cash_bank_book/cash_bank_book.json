@@ -1,0 +1,17 @@
+{
+ "doctype": "Page",
+ "icon": "credit-card",
+ "module": "Melliflous Branding",
+ "name": "cash-bank-book",
+ "page_name": "cash-bank-book",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Accounts User"},
+  {"role": "Accounts Manager"},
+  {"role": "Sales Manager"},
+  {"role": "Distributor & Van Manager"}
+ ],
+ "standard": "Yes",
+ "system_page": 1,
+ "title": "Cash & Bank"
+}

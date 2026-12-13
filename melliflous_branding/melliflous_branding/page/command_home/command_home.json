@@ -1,0 +1,18 @@
+{
+ "doctype": "Page",
+ "icon": "home",
+ "module": "Melliflous Branding",
+ "name": "command-home",
+ "page_name": "command-home",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Sales Manager"},
+  {"role": "Sales User"},
+  {"role": "Accounts User"},
+  {"role": "Accounts Manager"},
+  {"role": "Distributor & Van Manager"}
+ ],
+ "standard": "Yes",
+ "system_page": 1,
+ "title": "Command Home"
+}

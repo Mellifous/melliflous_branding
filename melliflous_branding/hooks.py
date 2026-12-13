@@ -38,6 +38,7 @@ app_include_js = [
 	f"/assets/melliflous_branding/js/quick_actions.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/desk_tiles.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/desk_theme.js?v={DESK_ASSET_VERSION}",
+	"/assets/melliflous_branding/js/command_home.js?v=20261213ux",
 	f"/assets/melliflous_branding/js/receive_payment.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/download_pdf.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/attendance_panel.js?v={DESK_ASSET_VERSION}",
@@ -97,7 +98,10 @@ doc_events = {
 			"melliflous_branding.invoice_number_records.sync_invoice_number",
 			"melliflous_branding.pipeline_records.note_pipeline_document",
 		],
-		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_submit": [
+			"melliflous_branding.inline_payment_records.settle_on_submit",
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+		],
 		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
 		"before_rename": "melliflous_branding.invoice_admin_records.guard_rename",
 		"after_rename": "melliflous_branding.invoice_admin_records.log_rename",
@@ -179,6 +183,7 @@ doctype_js = {
 	"Sales Invoice": [
 		"public/js/invoice_admin.js",
 		"public/js/invoice_number.js",
+		"public/js/sales_invoice_fast.js",
 	],
 	"Van Daily Report": "public/js/van_daily_report.js",
 	"Daily Task Report": "public/js/daily_task_report.js",
