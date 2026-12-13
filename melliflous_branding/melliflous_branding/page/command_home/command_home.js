@@ -47,8 +47,8 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 	function actions() {
 		const row = el("div", "mx-actions");
 		[
-			[__("+ Payment In"), () => frappe.set_route("cash-bank-book")],
-			[__("+ Payment Out"), () => frappe.set_route("cash-bank-book")],
+			[__("+ Payment In"), () => frappe.set_route("cash-bank")],
+			[__("+ Payment Out"), () => frappe.set_route("cash-bank")],
 			[__("+ Quotation"), () => frappe.new_doc("Quotation")],
 			[__("Scan Bill"), () => frappe.set_route("bill-scanner")],
 			[__("Parties"), () => frappe.set_route("parties-khata")],
@@ -79,7 +79,7 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		});
 		wrap.appendChild(card(__("To Collect"), money(kpis.to_collect), "is-in"));
 		wrap.appendChild(card(__("To Pay"), money(kpis.to_pay), "is-out"));
-		wrap.appendChild(card(__("Cash + Bank"), money(kpis.cash_bank), ""));
+		wrap.appendChild(card(__("Cash + Bank"), money(kpis.cash_bank), "", "cash-bank"));
 		wrap.appendChild(card(__("Stock"), money(kpis.stock_value), ""));
 		wrap.appendChild(card(__("Low stock"), String(kpis.low_stock || 0), ""));
 		wrap.appendChild(card(__("Expiring 60 days"), String(kpis.expiring || 0), ""));
@@ -129,11 +129,12 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		box.appendChild(grid);
 		return box;
 	}
-	function card(label, value, tone) {
+	function card(label, value, tone, route) {
 		const node = el("button", "mx-kpi " + tone, "");
 		node.type = "button";
 		node.appendChild(el("span", "mx-label", label));
 		node.appendChild(el("strong", "", value));
+		if (route) node.addEventListener("click", () => frappe.set_route(route));
 		return node;
 	}
 	function bar(value, max, tone, title) {

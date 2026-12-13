@@ -683,6 +683,60 @@ def exceptions(vans, reports, start, end) -> list:
 	return found
 
 
+VAN_PARTY_FIELDS = ("distributor", "customer", "stockist", "holder")
+UNTAGGED_VAN = "Untagged"
+NO_VAN = "No van"
+
+
+def van_party_names(vans, van) -> list:
+	"""Customers linked to one van: distributor, stockist, or holder, when those fields exist."""
+	wanted = clean(van)
+	if not wanted:
+		return []
+	names = []
+	for row in vans or []:
+		code = clean(row.get("code") or row.get("name"))
+		if code != wanted and clean(row.get("name")) != wanted:
+			continue
+		for field in VAN_PARTY_FIELDS:
+			party = clean(row.get(field))
+			if party and party not in names:
+				names.append(party)
+	return names
+
+
+def select_selling_documents(rows, van="", parties=None) -> list:
+	"""Bills and orders for Vans 360.
+
+	No van keeps every non-cancelled row. A blank custom_van stays blank so the
+	page can show Untagged / No van. A van keeps that tag, or a customer linked
+	to the van.
+	"""
+	wanted = clean(van)
+	linked = {clean(name) for name in parties or [] if clean(name)}
+	kept = []
+	for row in rows or []:
+		if whole(row.get("docstatus")) >= 2:
+			continue
+		tagged = clean(row.get("van") or row.get("custom_van"))
+		customer = clean(row.get("customer"))
+		if wanted and tagged != wanted and customer not in linked:
+			continue
+		kept.append(
+			{
+				"doctype": row.get("doctype"),
+				"name": row.get("name"),
+				"van": tagged,
+				"customer": customer,
+				"posting_date": row.get("posting_date") or row.get("date") or row.get("transaction_date"),
+				"grand_total": row.get("grand_total") if row.get("grand_total") is not None else row.get("amount"),
+				"status": row.get("status"),
+				"docstatus": row.get("docstatus"),
+			}
+		)
+	return kept
+
+
 def selling_documents(rows) -> list:
 	"""Every quotation, sales order, and invoice. Same-day rows stay separate."""
 	found = []
@@ -693,11 +747,15 @@ def selling_documents(rows) -> list:
 		if not doctype or not name or (doctype, name) in seen:
 			continue
 		seen.add((doctype, name))
+		van = clean(row.get("van") or row.get("custom_van"))
 		found.append(
 			{
 				"doctype": doctype,
 				"name": name,
-				"van": clean(row.get("van")),
+				"van": van,
+				"untagged": not van,
+				"van_label": van or UNTAGGED_VAN,
+				"no_van": "" if van else NO_VAN,
 				"customer": clean(row.get("customer")),
 				"date": str(row.get("date") or row.get("posting_date") or row.get("transaction_date") or "")[:10],
 				"amount": money(row.get("amount") or row.get("grand_total")),

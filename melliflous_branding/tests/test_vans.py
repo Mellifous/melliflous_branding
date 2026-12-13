@@ -34,7 +34,9 @@ from melliflous_branding.vans import (
 	report_name,
 	report_table,
 	reported_vs_invoiced,
+	select_selling_documents,
 	selling_documents,
+	van_party_names,
 	rows_to_csv,
 	seed_vans,
 	sees_division,
@@ -426,6 +428,43 @@ class TestVans(unittest.TestCase):
 		self.assertIn("Cash Transfer", script)
 		self.assertIn('data-preset="MTD"', script)
 		self.assertEqual(json.loads((package / "melliflous_branding/page/vans_360/vans_360.json").read_text())["icon"], "truck")
+
+	def test_untagged_bills_show_until_a_van_is_chosen(self):
+		rows = [
+			{"doctype": "Quotation", "name": "SKG-QTN-2612-004", "van": "", "customer": "Shree Radha Supplier", "posting_date": "2026-12-12", "grand_total": 400, "docstatus": 0},
+			{"doctype": "Sales Order", "name": "SO-OPEN", "custom_van": None, "customer": "ATHARV AGENCY", "posting_date": "2026-12-11", "grand_total": 50, "docstatus": 1},
+			{"doctype": "Sales Invoice", "name": "SI/2026/27/337", "van": "", "customer": "Shree Radha Supplier", "posting_date": "2026-12-13", "grand_total": 3370, "docstatus": 1},
+			{"doctype": "Sales Invoice", "name": "SI-VAN", "van": "V01", "customer": "Anil Traders - 1", "posting_date": "2026-12-10", "grand_total": 10, "docstatus": 1},
+			{"doctype": "Sales Invoice", "name": "SI-CANCEL", "van": "", "customer": "Gone", "posting_date": "2026-12-13", "grand_total": 9, "docstatus": 2},
+		]
+		shown = selling_documents(select_selling_documents(rows))
+		self.assertEqual([row["name"] for row in shown], ["SI/2026/27/337", "SKG-QTN-2612-004", "SO-OPEN", "SI-VAN"])
+		self.assertEqual([row["doctype"] for row in shown], ["Sales Invoice", "Quotation", "Sales Order", "Sales Invoice"])
+		self.assertTrue(shown[0]["untagged"])
+		self.assertEqual(shown[0]["van_label"], "Untagged")
+		self.assertEqual(shown[0]["no_van"], "No van")
+		self.assertEqual(shown[0]["van"], "")
+		self.assertEqual(shown[-1]["van"], "V01")
+		self.assertFalse(shown[-1]["untagged"])
+		vans = [{"name": "V01", "code": "V01", "distributor": "Shree Radha Supplier"}]
+		self.assertEqual(van_party_names(vans, "V01"), ["Shree Radha Supplier"])
+		self.assertEqual(van_party_names(vans, ""), [])
+		picked = selling_documents(select_selling_documents(rows, "V01", van_party_names(vans, "V01")))
+		self.assertEqual([row["name"] for row in picked], ["SI/2026/27/337", "SKG-QTN-2612-004", "SI-VAN"])
+		package = Path(__file__).resolve().parents[1]
+		records = (package / "van_records.py").read_text()
+		body = records.split("def _selling_rows", 1)[1].split("\ndef ", 1)[0]
+		self.assertNotIn('"custom_van":', body)
+		self.assertIn('filters["company"] = company', body)
+		self.assertIn('filters["division"] = division', body)
+		self.assertIn('"docstatus": ["<", 2]', body)
+		dashboard = records.split("def vans_dashboard", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("select_selling_documents", dashboard)
+		page = (package / "melliflous_branding/page/vans_360/vans_360.js").read_text()
+		self.assertIn("Untagged", page)
+		self.assertIn("No van", page)
+		self.assertIn("van: state.van", page)
+		self.assertIn("All vans", page)
 
 
 if __name__ == "__main__":

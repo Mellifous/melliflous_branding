@@ -609,6 +609,16 @@
 	font-size: 0.72rem;
 	font-weight: 800;
 }
+.melliflous-360 .pipe-quiet {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: #f5f5f4;
+	color: #57534e;
+	font-size: 0.72rem;
+	font-weight: 700;
+}
 .melliflous-360 .pipe-order {
 	margin-top: 8px;
 	padding: 6px 8px;
@@ -1012,6 +1022,7 @@
 							query: "melliflous_branding.distributor_records.distributor_link_query",
 							filters: {
 								company: (companyControl && companyControl.get_value && companyControl.get_value()) || "",
+								division: filters.division || "",
 							},
 						};
 					},
@@ -3126,7 +3137,12 @@
 			body.replaceChildren();
 			body.appendChild(el("p", "", __("Loading…")));
 			note.hidden = true;
-			const args = { company: selectedCompany(), territory: pipelineTerritory, stage: pipelineStage };
+			const args = {
+				company: selectedCompany(),
+				territory: pipelineTerritory,
+				stage: pipelineStage,
+				division: filters.division || "",
+			};
 			if (pipelineMonth) args.month = pipelineMonth;
 			frappe
 				.call({ method: "melliflous_branding.pipeline_records.distributor_pipeline", args })
@@ -3154,7 +3170,7 @@
 					"p",
 					"hint",
 					__(
-						"Every distributor for this company is on the board. One with no order this month is in No activity yet. The others sit in the column of the latest open order. Nothing on this board is submitted for you."
+						"Every customer with a quotation, order, or invoice is on the board, even without a Distributor profile. No profile is marked on the card. Nothing on this board is submitted for you."
 					)
 				)
 			);
@@ -3235,6 +3251,7 @@
 				badge.title = card.stuck_reason || "";
 				title.appendChild(badge);
 			}
+			if (card.has_profile === false) title.appendChild(el("span", "pipe-quiet", __("No profile")));
 			const count = Number(card.document_count || (card.documents || card.orders || []).length || 0);
 			if (count > 1) title.appendChild(el("span", "pipe-count", String(count)));
 			box.appendChild(title);

@@ -23,6 +23,7 @@ from melliflous_branding.desk_ux import (
 	bill_profit,
 	cash_bank_total,
 	gst_exports,
+	party_rows_sql,
 	khata_timeline,
 	latest_transactions,
 	match_item,
@@ -371,10 +372,12 @@ def _secondary_by_day(company, division, start, end) -> dict:
 	return {str(row.day)[:10]: money(row.amount) for row in rows}
 
 
-def _division_sql(doctype, division, params) -> tuple:
+def _division_sql(doctype, division, params, alias="") -> tuple:
+	"""Division predicate. Pass `alias` whenever the statement joins another table."""
 	if division and frappe.db.has_column(doctype, "division"):
 		params.append(division)
-		return "and division = %s", params
+		column = f"{alias}.`division`" if alias else "`division`"
+		return f"and {column} = %s", params
 	return "", params
 
 
@@ -513,20 +516,22 @@ def _recent(company, division) -> list:
 def _party_rows(party_doctype, name_field, invoice, party_field, company, division) -> list:
 	if not frappe.db.table_exists(party_doctype) or not frappe.db.table_exists(invoice):
 		return []
-	division_sql, params = _division_sql(invoice, division, [company])
-	sign = 1 if party_doctype == "Customer" else -1
-	mobile = "coalesce(p.mobile_no, '')" if frappe.db.has_column(party_doctype, "mobile_no") else "''"
 	group_field = "customer_group" if party_doctype == "Customer" else "supplier_group"
-	group_sql = f"coalesce(p.{group_field}, '')" if frappe.db.has_column(party_doctype, group_field) else "''"
+	use_group = group_field if frappe.db.has_column(party_doctype, group_field) else ""
+	use_division = bool(division and frappe.db.has_column(invoice, "division"))
+	params = [company]
+	if use_division:
+		params.append(division)
 	rows = frappe.db.sql(
-		f"""
-		select p.name as name, p.{name_field} as party_name,
-			{mobile} as mobile, {group_sql} as party_group,
-			coalesce(sum(i.outstanding_amount), 0) * {int(sign)} as balance
-		from `tab{party_doctype}` p
-		left join `tab{invoice}` i on i.{party_field} = p.name and i.docstatus = 1 and i.company = %s {division_sql}
-		group by p.name, p.{name_field}, {mobile}, {group_sql}
-		""",
+		party_rows_sql(
+			party_doctype,
+			name_field,
+			invoice,
+			party_field,
+			group_field=use_group,
+			mobile=frappe.db.has_column(party_doctype, "mobile_no"),
+			division=use_division,
+		),
 		tuple(params),
 		as_dict=True,
 	)
