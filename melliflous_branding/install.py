@@ -49,6 +49,7 @@ def run_post_migrate():
 		("Manual e-invoice", _einvoice),
 		("Inline payment", _inline_payment),
 		("Single home", _single_home),
+		("Landing cards", _landing_cards),
 	)
 	for label, step in steps:
 		run_migrate_step(label, step)
@@ -202,3 +203,9 @@ def _single_home():
 	from melliflous_branding.single_home import ensure_single_home
 
 	ensure_single_home()
+
+
+def _landing_cards():
+	from melliflous_branding.desk_cards_records import ensure_landing_cards
+
+	ensure_landing_cards()

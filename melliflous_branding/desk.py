@@ -290,6 +290,24 @@ def filter_sidebars(payload):
 	return out
 
 
+def is_legacy_home_icon(icon) -> bool:
+	"""The old Home card. Command Home stays on the grid."""
+	if not isinstance(icon, dict):
+		return False
+	label = fold(icon.get("label"))
+	link = fold(icon.get("link") or icon.get("link_to") or "")
+	if label == "command home" or "command-home" in link:
+		return False
+	return label == "home" or link in {"home", "workspaces/home"}
+
+
+def filter_legacy_home(icons):
+	"""Drop only the old Home card. Other modules stay as the site left them."""
+	if not isinstance(icons, list):
+		return icons
+	return [icon for icon in icons if not is_legacy_home_icon(icon)]
+
+
 def filter_desktop_icons(icons):
 	if not isinstance(icons, list):
 		return icons
@@ -299,6 +317,7 @@ def filter_desktop_icons(icons):
 			name_is_hidden(icon.get("label"))
 			or name_is_hidden(icon.get("module_name"))
 			or name_is_hidden(icon.get("link"))
+			or is_legacy_home_icon(icon)
 		):
 			continue
 		kept.append(icon)

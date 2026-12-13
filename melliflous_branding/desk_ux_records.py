@@ -20,6 +20,8 @@ from melliflous_branding.company_records import refuse_company
 from melliflous_branding.desk_ux import (
 	account_cards,
 	allowed_company,
+	amount_sql_is_usable,
+	chart_day,
 	bill_profit,
 	cash_bank_total,
 	effective_total,
@@ -446,43 +448,69 @@ def _outstanding(doctype, party_field, company, division) -> float:
 
 
 def _sum_by_day(doctype, date_field, amount_field, company, division, start, end) -> dict:
-	if not frappe.db.table_exists(doctype) or not frappe.db.has_column(doctype, amount_field):
+	if not frappe.db.table_exists(doctype):
+		return {}
+	columns = set(frappe.db.get_table_columns(doctype) or [])
+	if not amount_sql_is_usable(amount_field, columns):
 		return {}
 	division_sql, params = _division_sql(doctype, division, [start, end, company])
+	returns = "and ifnull(is_return, 0) = 0" if "is_return" in columns else ""
 	rows = frappe.db.sql(
 		f"""
 		select {date_field} as day, coalesce(sum({amount_field}), 0) as amount
 		from `tab{doctype}`
-		where docstatus = 1 and {date_field} between %s and %s and company = %s {division_sql}
+		where docstatus = 1 {returns} and {date_field} between %s and %s and company = %s {division_sql}
 		group by {date_field}
 		""",
 		tuple(params),
 		as_dict=True,
 	)
-	return {str(row.day)[:10]: money(row.amount) for row in rows}
+	found = {}
+	for row in rows:
+		day = chart_day(row.day)
+		if not day:
+			continue
+		found[day] = money(found.get(day, 0) + money(row.amount))
+	return found
 
 
 def _secondary_by_day(company, division, start, end) -> dict:
-	"""Van Daily Report sales. Sales Invoices are not added again."""
-	if not frappe.db.table_exists("Van Daily Report"):
+	"""Van Daily Report sales for the same vans Vans 360 counts.
+
+	Drafts and submitted reports both count. The report's own company is not
+	required: a blank company on the day was dropping sales that the van page shows.
+	"""
+	if not frappe.db.table_exists("Van Daily Report") or not frappe.db.table_exists("Van"):
 		return {}
+	van_columns = set(frappe.db.get_table_columns("Van") or [])
 	params = [start, end]
 	company_sql = ""
-	if company and frappe.db.has_column("Van Daily Report", "company"):
-		company_sql = "and company = %s"
+	if company and "company" in van_columns:
+		company_sql = "and v.company = %s"
 		params.append(company)
-	division_sql, params = _division_sql("Van Daily Report", division, params)
+	division_sql = ""
+	if division and "division" in van_columns:
+		division_sql = "and v.division = %s"
+		params.append(division)
+	code = "v.code" if "code" in van_columns else "v.name"
 	rows = frappe.db.sql(
 		f"""
-		select date as day, coalesce(sum(sales), 0) as amount
-		from `tabVan Daily Report`
-		where docstatus = 1 and date between %s and %s {company_sql} {division_sql}
-		group by date
+		select r.date as day, coalesce(sum(r.sales), 0) as amount
+		from `tabVan Daily Report` r
+		inner join `tabVan` v on (v.name = r.van or {code} = r.van)
+		where r.docstatus in (0, 1) and r.date between %s and %s {company_sql} {division_sql}
+		group by r.date
 		""",
 		tuple(params),
 		as_dict=True,
 	)
-	return {str(row.day)[:10]: money(row.amount) for row in rows}
+	found = {}
+	for row in rows:
+		day = chart_day(row.day)
+		if not day:
+			continue
+		found[day] = money(found.get(day, 0) + money(row.amount))
+	return found
 
 
 def _division_sql(doctype, division, params, alias="") -> tuple:
@@ -1184,42 +1212,54 @@ def _staff_sales(company, division, start=None, end=None) -> dict:
 		if start and end:
 			window = "and si.posting_date between %s and %s"
 			params.extend([start, end])
+		returns = "and ifnull(si.is_return, 0) = 0" if frappe.db.has_column("Sales Invoice", "is_return") else ""
 		division_sql, params = _division_sql("Sales Invoice", division, params, alias="si")
 		primary = frappe.db.sql(
 			f"""
-			select {person} as person, coalesce(sum({amount}), 0) as amount, count(distinct si.name) as invoices
+			select coalesce(nullif({person}, ''), 'Unassigned') as person,
+				coalesce(sum({amount}), 0) as amount, count(distinct si.name) as invoices
 			from `tabSales Invoice` si
 			{joins}
-			where si.docstatus = 1 and si.company = %s {window} {division_sql}
+			where si.docstatus = 1 {returns} and si.company = %s {window} {division_sql}
 			group by person
 			order by amount desc
-			limit 30
 			""",
 			tuple(params),
 			as_dict=True,
 		)
-	secondary = []
-	if frappe.db.table_exists("Van Daily Report"):
-		params = []
-		company_sql = ""
-		window = ""
-		if start and end:
-			window = "and date between %s and %s"
-			params.extend([start, end])
-		if company and frappe.db.has_column("Van Daily Report", "company"):
-			company_sql = "and company = %s"
-			params.append(company)
-		division_sql, params = _division_sql("Van Daily Report", division, params)
-		secondary = frappe.db.sql(
-			f"""
-			select worked_by as person, coalesce(sum(sales), 0) as amount
-			from `tabVan Daily Report`
-			where docstatus = 1 {window} {company_sql} {division_sql}
-			group by worked_by
-			order by amount desc
-			limit 30
-			""",
-			tuple(params),
-			as_dict=True,
-		)
+	secondary = _secondary_by_person(company, division, start, end)
 	return {"primary": primary, "secondary": secondary}
+
+
+def _secondary_by_person(company, division, start=None, end=None) -> list:
+	"""Same van days as the Command Home chart, grouped by who worked the van."""
+	if not frappe.db.table_exists("Van Daily Report") or not frappe.db.table_exists("Van"):
+		return []
+	van_columns = set(frappe.db.get_table_columns("Van") or [])
+	params = []
+	window = ""
+	if start and end:
+		window = "and r.date between %s and %s"
+		params.extend([start, end])
+	company_sql = ""
+	if company and "company" in van_columns:
+		company_sql = "and v.company = %s"
+		params.append(company)
+	division_sql = ""
+	if division and "division" in van_columns:
+		division_sql = "and v.division = %s"
+		params.append(division)
+	code = "v.code" if "code" in van_columns else "v.name"
+	rows = frappe.db.sql(
+		f"""
+		select coalesce(nullif(r.worked_by, ''), 'Unassigned') as person, coalesce(sum(r.sales), 0) as amount
+		from `tabVan Daily Report` r
+		inner join `tabVan` v on (v.name = r.van or {code} = r.van)
+		where r.docstatus in (0, 1) {window} {company_sql} {division_sql}
+		group by person
+		order by amount desc
+		""",
+		tuple(params),
+		as_dict=True,
+	)
+	return rows

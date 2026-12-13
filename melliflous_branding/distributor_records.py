@@ -564,20 +564,22 @@ def _invoice_headers(customer, company, start, end):
 	if "posting_date" not in columns or "customer" not in columns:
 		return []
 	amount = _column(columns, "base_net_total", "net_total", "base_grand_total", fallback=None)
-	if not amount:
+	if not amount and "grand_total" not in columns:
 		return []
 	outstanding = _column(columns, "outstanding_amount", fallback="0")
 	due = _column(columns, "due_date")
 	is_return = _column(columns, "is_return", fallback="0")
 	company_field = "company" if "company" in columns else "null"
 	company_sql = "and company = %s" if "company" in columns else ""
+	rounded = ", `rounded_total` as rounded_total" if "rounded_total" in columns else ""
+	grand = ", `grand_total` as grand_total" if "grand_total" in columns else ""
 	params = [customer, start, end]
 	if company_sql:
 		params.append(company)
 	rows = frappe.db.sql(
 		f"""
-		select name, posting_date, {company_field} as company, {is_return} as is_return, {amount} as amount,
-			{outstanding} as outstanding, {due} as due_date
+		select name, posting_date, {company_field} as company, {is_return} as is_return, {amount or "0"} as amount,
+			{outstanding} as outstanding, {due} as due_date{rounded}{grand}
 		from `tabSales Invoice`
 		where docstatus = 1 and customer = %s and posting_date between %s and %s
 			{company_sql} {_wall()}
@@ -851,6 +853,81 @@ def _van_secondary_lines(customer, company, start, end):
 	return lines
 
 
+def _customer_territory(customer) -> str:
+	if not customer or not frappe.db.table_exists("Customer") or not frappe.db.has_column("Customer", "territory"):
+		return ""
+	return clean_text(frappe.db.get_value("Customer", customer, "territory"))
+
+
+def _company_vans(company) -> list:
+	if not frappe.db.table_exists("Van"):
+		return []
+	columns = set(frappe.db.get_table_columns("Van") or [])
+	fields = [name for name in ("name", "code", "company", "division", "distributor", "territory", "van_type") if name in columns]
+	if "name" not in fields:
+		return []
+	filters = {}
+	if company and "company" in columns:
+		filters["company"] = company
+	try:
+		rows = frappe.get_all("Van", filters=filters, fields=fields, limit=0)
+	except frappe.PermissionError:
+		return []
+	return [dict(row) for row in rows]
+
+
+def _linked_van_reports(customer, company, profile, start, end) -> list:
+	"""Van days for this distributor. Same status and date rules as Vans 360.
+
+	A report counts when its distributor, its customer, its van's distributor, or
+	a single matching territory points at this distributor. Amount-only days count
+	from the report sales figure, so a day with no item lines is not dropped.
+	"""
+	from melliflous_branding.sales_sync import report_matches_distributor, select_vans
+
+	if not customer or not frappe.db.table_exists("Van Daily Report"):
+		return []
+	vans = _company_vans(company)
+	territory = clean_text((profile or {}).get("territory")) or _customer_territory(customer)
+	columns = set(frappe.db.get_table_columns("Van Daily Report") or [])
+	if "date" not in columns or "van" not in columns or "sales" not in columns:
+		return []
+	codes = []
+	for van in vans:
+		for key in ("code", "name"):
+			value = clean_text(van.get(key))
+			if value and value not in codes:
+				codes.append(value)
+	if not codes:
+		return []
+	fields = ["name", "date", "van", "sales", "docstatus"]
+	for name in ("worked_by", "distributor", "customer", "territory", "company", "entry_mode"):
+		if name in columns:
+			fields.append(name)
+	try:
+		rows = frappe.get_all(
+			"Van Daily Report",
+			filters={"van": ["in", codes], "date": ["between", [start, end]], "docstatus": ["in", [0, 1]]},
+			fields=fields,
+			limit=0,
+		)
+	except frappe.PermissionError:
+		return []
+	index = {}
+	for van in select_vans(vans, company):
+		for key in (van.get("code"), van.get("name")):
+			text = clean_text(key)
+			if text:
+				index[text] = van
+	linked = []
+	for row in rows:
+		plain = dict(row)
+		van = index.get(clean_text(plain.get("van")))
+		if van and report_matches_distributor(plain, van, customer, territory):
+			linked.append(plain)
+	return linked
+
+
 def _open_complaint_count(customer, company):
 	if not frappe.db.table_exists("Distributor Complaint"):
 		return 0
@@ -928,6 +1005,9 @@ def fetch_bundle(customer, company, profile):
 		"sales_orders": _sales_orders(customer, company),
 		"statements": statements,
 		"van_sales": _van_secondary_lines(customer, company, window_start, window_end),
+		"vans": _company_vans(company),
+		"territory": clean_text((profile or {}).get("territory")) or _customer_territory(customer),
+		"van_reports": _linked_van_reports(customer, company, profile, window_start, window_end),
 		"visits": visits,
 		"complaints": complaints,
 		"outstanding": outstanding,
@@ -1994,11 +2074,14 @@ def _fill_invoice_metrics(metrics, customers, company, today, start, end, month_
 	columns = set(frappe.db.get_table_columns("Sales Invoice") or [])
 	if "customer" not in columns or "posting_date" not in columns or "docstatus" not in columns:
 		return
-	amount = _column(columns, "base_net_total", "net_total", "base_grand_total", fallback=None)
-	if not amount:
+	from melliflous_branding.sales_sync import invoice_amount_sql
+
+	amount = invoice_amount_sql(columns)
+	if amount == "0":
 		return
 	is_return = _column(columns, "is_return", fallback="0")
-	signed = _signed_amount_sql(amount, is_return)
+	signed = amount
+	returns = "and ifnull(is_return, 0) = 0" if "is_return" in columns else ""
 	company_sql = "and company = %s" if "company" in columns else ""
 	outstanding = _column(columns, "outstanding_amount", fallback="0")
 	due = _column(columns, "due_date", fallback="null")
@@ -2013,7 +2096,7 @@ def _fill_invoice_metrics(metrics, customers, company, today, start, end, month_
 				month(posting_date) as month,
 				coalesce(sum({signed}), 0) as amount
 			from `tabSales Invoice`
-			where docstatus = 1 and posting_date between %s and %s and customer in %s
+			where docstatus = 1 {returns} and posting_date between %s and %s and customer in %s
 				{company_sql} {_wall()}
 			group by customer, year(posting_date), month(posting_date)
 			""",
@@ -2028,7 +2111,7 @@ def _fill_invoice_metrics(metrics, customers, company, today, start, end, month_
 			f"""
 			select customer, coalesce(sum({signed}), 0) as amount
 			from `tabSales Invoice`
-			where docstatus = 1 and posting_date between %s and %s and customer in %s
+			where docstatus = 1 {returns} and posting_date between %s and %s and customer in %s
 				{company_sql} {_wall()}
 			group by customer
 			""",

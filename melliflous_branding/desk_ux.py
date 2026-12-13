@@ -68,6 +68,36 @@ def effective_total(rounded_total=None, grand_total=None) -> float:
 	return money(grand_total)
 
 
+def amount_sql_is_usable(amount_field, columns) -> bool:
+	"""A bare column has to exist. An SQL expression is not a column name.
+
+	Command Home passed `case when ifnull(rounded_total, 0) > 0 ...` into
+	has_column. That check failed, the day map came back empty, and every
+	period drew Primary as ₹0 while Smart Reports ran the same expression.
+	"""
+	text = str(amount_field or "").strip()
+	if not text or text == "0":
+		return False
+	bare = text.strip("`")
+	if bare.isidentifier():
+		return bare in set(columns or [])
+	return True
+
+
+def chart_day(value) -> str:
+	"""YYYY-MM-DD. A date, a datetime, and '2026-12-08 00:00:00' share one bucket."""
+	if value is None or value == "":
+		return ""
+	if isinstance(value, datetime):
+		return value.date().isoformat()
+	if isinstance(value, date):
+		return value.isoformat()
+	text = str(value).strip()
+	if len(text) >= 10 and text[4:5] == "-" and text[7:8] == "-":
+		return text[:10]
+	return ""
+
+
 def effective_total_sql(rounded_column, grand_column) -> str:
 	"""SQL for effective_total. Columns are already quoted or plain identifiers from this module."""
 	if rounded_column:
@@ -144,18 +174,21 @@ def report_period(period, today) -> dict:
 
 def sales_chart(days, primary, secondary, invoice_counts=None, previous_total=None, target=None) -> dict:
 	"""Two series. primary_total is not primary plus secondary."""
-	points = []
+	primary_days = _fold_days(primary)
+	secondary_days = _fold_days(secondary)
 	counts = invoice_counts or {}
+	count_days = _fold_days(counts) if isinstance(counts, dict) else {}
+	points = []
 	invoice_count = 0
 	for day in days or []:
-		key = str(day)[:10]
-		count = int(counts.get(key) or 0) if isinstance(counts, dict) else 0
+		key = chart_day(day) or str(day)[:10]
+		count = int(count_days.get(key) or 0) if isinstance(counts, dict) else 0
 		invoice_count += count
 		points.append(
 			{
 				"date": key,
-				"primary": money((primary or {}).get(key)),
-				"secondary": money((secondary or {}).get(key)),
+				"primary": money(primary_days.get(key)),
+				"secondary": money(secondary_days.get(key)),
 				"invoices": count,
 			}
 		)
@@ -182,6 +215,16 @@ def sales_chart(days, primary, secondary, invoice_counts=None, previous_total=No
 		"target": goal or None,
 		"target_pct": target_pct,
 	}
+
+
+def _fold_days(bucket) -> dict:
+	found = {}
+	for key, value in (bucket or {}).items():
+		day = chart_day(key)
+		if not day:
+			continue
+		found[day] = money(found.get(day, 0) + money(value))
+	return found
 
 
 def latest_transactions(rows, limit=12) -> list:

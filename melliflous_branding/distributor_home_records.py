@@ -217,32 +217,42 @@ def _invoices(customer, company):
 	filters = {"customer": customer, "docstatus": 1}
 	if company:
 		filters["company"] = company
-	return _named(
-		"Sales Invoice",
-		filters,
-		["name", "posting_date", "due_date", "base_net_total", "net_total", "outstanding_amount", "is_return", "status"],
-		"posting_date asc",
-		500,
-	)
+	fields = ["name", "posting_date", "due_date", "base_net_total", "net_total", "outstanding_amount", "is_return", "status"]
+	for extra in ("rounded_total", "grand_total", "division", "owner"):
+		if frappe.db.has_column("Sales Invoice", extra):
+			fields.append(extra)
+	return _named("Sales Invoice", filters, fields, "posting_date asc", 500)
 
 
 def _month_totals(invoices, day):
+	from melliflous_branding.sales_sync import invoice_total, rows_use_canonical
+
 	start = add_months(getdate(day).replace(day=1), -5)
+	today = getdate(day)
 	totals = {}
 	cursor = start
 	for _index in range(6):
 		totals[cursor.strftime("%Y-%m")] = 0.0
 		cursor = add_months(cursor, 1)
+	canonical = rows_use_canonical(invoices)
 	for row in invoices:
 		posted = getdate(row.posting_date) if row.posting_date else None
 		if not posted:
 			continue
+		if posted > today:
+			continue
 		key = posted.strftime("%Y-%m")
 		if key not in totals:
 			continue
-		amount = float(row.base_net_total or row.net_total or 0)
-		if int(row.is_return or 0):
-			amount = -amount
+		plain = dict(row)
+		if canonical:
+			if int(plain.get("is_return") or 0):
+				continue
+			amount = invoice_total(plain)
+		else:
+			amount = float(plain.get("base_net_total") or plain.get("net_total") or 0)
+			if int(plain.get("is_return") or 0):
+				amount = -amount
 		totals[key] += amount
 	return [round(totals[key], 2) for key in totals]
 
