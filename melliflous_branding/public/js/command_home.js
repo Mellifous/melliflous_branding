@@ -79,10 +79,65 @@
 		frappe.set_route("desktop");
 	}
 
+	const STANDARD = {
+		accounting: true,
+		selling: true,
+		buying: true,
+		stock: true,
+		manufacturing: true,
+		projects: true,
+		quality: true,
+		support: true,
+		crm: true,
+		assets: true,
+		hr: true,
+		payroll: true,
+		website: true,
+		tools: true,
+		build: true,
+		integrations: true,
+		settings: true,
+		users: true,
+		home: true,
+		"erpnext-settings": true,
+		hrms: true,
+		"frappe-hr": true,
+		loans: true,
+	};
+
+	function deskEscape() {
+		const query = new URLSearchParams(window.location.search || "");
+		if (query.get("show_desk") !== "1") return false;
+		const boot = window.frappe && frappe.boot && frappe.boot.melliflous_branding;
+		return !!(boot && boot.desk_escape);
+	}
+
+	function hiddenWorkspace() {
+		const route = routeParts().map(fold);
+		if (route[0] === "form" || route[0] === "list" || route[0] === "query-report" || route[0] === "tree" || route[0] === "report" || route[0] === "print") {
+			return false;
+		}
+		const path = parts(window.location.pathname || "").map(fold);
+		const slug = route[0] === "workspaces" ? route[route.length - 1] : path.length >= 2 ? path[1] : route[0] || "";
+		return !!STANDARD[(slug || "").replace(/\s+/g, "-")];
+	}
+
 	function maybeOpen() {
-		// Only the old Home workspace is sent to the card grid. /desk and /app already are that grid.
-		if (homeKind() !== "workspace") return;
-		showCards();
+		// /desk, /app, and a standard workspace open Hisab 360.
+		// ?show_desk=1 keeps the old page for a System Manager or Administrator.
+		// Lists, forms, and query reports are not redirected.
+		if (deskEscape()) {
+			document.body.classList.add("melliflous-show-desk");
+			return;
+		}
+		document.body.classList.remove("melliflous-show-desk");
+		if (onCommandHome()) return;
+		if (homeKind() !== "desktop" && homeKind() !== "workspace" && !hiddenWorkspace()) return;
+		if (!window.frappe || !frappe.set_route) return;
+		try {
+			if (frappe.route_flags) frappe.route_flags.replace_route = true;
+		} catch (error) {}
+		frappe.set_route("command-home");
 	}
 
 	function labelOf(node) {

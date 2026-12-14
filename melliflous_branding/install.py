@@ -52,6 +52,9 @@ def run_post_migrate():
 		("Landing cards", _landing_cards),
 		("GST tax invoice", _gst_invoice),
 		("Hisab shell", _hisab_shell),
+		("Hisab only desk", _hisab_only_desk),
+		("Payment voucher", _payment_voucher),
+		("Payment stages", _payment_stages),
 	)
 	for label, step in steps:
 		run_migrate_step(label, step)
@@ -223,3 +226,21 @@ def _hisab_shell():
 	from melliflous_branding.hisab_shell_records import ensure_hisab_shell
 
 	ensure_hisab_shell()
+
+
+def _hisab_only_desk():
+	from melliflous_branding.hisab_only_desk_records import ensure_hisab_only_desk
+
+	ensure_hisab_only_desk()
+
+
+def _payment_voucher():
+	from melliflous_branding.payment_history_records import ensure_payment_voucher
+
+	ensure_payment_voucher()
+
+
+def _payment_stages():
+	from melliflous_branding.payment_sync_records import backfill_payment_stages
+
+	backfill_payment_stages()

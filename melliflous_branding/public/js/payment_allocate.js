@@ -72,9 +72,24 @@
 		dialog.show();
 		const slot = dialog.fields_dict.sheet.$wrapper.get(0);
 		slot.appendChild(host);
+		const history = document.createElement("div");
+		history.className = "hisab-party-history";
+		slot.appendChild(history);
 		if (dialog.get_value("party")) loadParty();
 
+		function showHistory() {
+			if (!window.melliflousPartyHistory) return;
+			const next = {
+				party_type: dialog.get_value("party_type"),
+				party: dialog.get_value("party"),
+				company: seed.company || "",
+			};
+			if (history.melliflousReloadHistory) history.melliflousReloadHistory(next);
+			else window.melliflousPartyHistory(history, next);
+		}
+
 		function loadParty() {
+			showHistory();
 			const party = dialog.get_value("party");
 			if (!party) {
 				sheet = null;
@@ -213,6 +228,17 @@
 				},
 				callback(response) {
 					const saved = (response && response.message) || {};
+					if (saved.docstatus === 1 && saved.name) {
+						dialog.set_primary_action(__("Download voucher (PDF)"), () => {
+							if (window.melliflousDownloadVoucher) window.melliflousDownloadVoucher(saved.name);
+						});
+						dialog.set_secondary_action(() => {
+							if (window.melliflousPrintVoucher) window.melliflousPrintVoucher(saved.name);
+						});
+						frappe.show_alert({ message: __("Payment {0} saved", [saved.name]), indicator: "green" });
+						if (seed.onSaved) seed.onSaved(saved);
+						return;
+					}
 					dialog.hide();
 					frappe.show_alert({ message: __("Payment {0} saved", [saved.name || ""]), indicator: "green" });
 					if (seed.onSaved) seed.onSaved(saved);

@@ -58,6 +58,12 @@ def boot_session(bootinfo):
 		bootinfo.app_data = place_hisab_360_app(getattr(bootinfo, "app_data", None))
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not add Hisab 360 to the apps screen")
+	try:
+		from melliflous_branding.hisab_only_desk_records import apply_hisab_boot
+
+		apply_hisab_boot(bootinfo)
+	except Exception:
+		frappe.logger("melliflous_branding").exception("Could not keep the desk on Hisab 360")
 	# Simple mode filters the grid and the sidebars on every boot, including a
 	# cached one, so a pull that did not migrate still hides the extra modules.
 	try:

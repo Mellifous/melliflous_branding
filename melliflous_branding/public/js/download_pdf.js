@@ -167,6 +167,26 @@
 		};
 	}
 
+	window.melliflousDownloadVoucher = function (name) {
+		if (!name) return;
+		const params = new URLSearchParams();
+		params.set("doctype", "Payment Entry");
+		params.set("name", name);
+		params.set("format", "Payment Receipt");
+		params.set("no_letterhead", "0");
+		openPdf("/api/method/frappe.utils.print_format.download_pdf?" + params.toString());
+	};
+
+	window.melliflousPrintVoucher = function (name) {
+		if (!name) return;
+		const params = new URLSearchParams();
+		params.set("doctype", "Payment Entry");
+		params.set("name", name);
+		params.set("format", "Payment Receipt");
+		params.set("trigger_print", "1");
+		window.open("/printview?" + params.toString());
+	};
+
 	if (window.frappe && frappe.ready) frappe.ready(install);
 	else install();
 })();

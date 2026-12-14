@@ -33,17 +33,19 @@ LANDING_CARDS: tuple[dict, ...] = (
 	{"label": "Cash & Bank", "route": "cash-bank", "link_type": "Page", "link_to": "cash-bank", "icon": "accounting"},
 	{"label": "Smart Reports", "route": "smart-reports", "link_type": "Page", "link_to": "smart-reports", "icon": "report"},
 	{"label": "Bill Scanner", "route": "bill-scanner", "link_type": "Page", "link_to": "bill-scanner", "icon": "scan"},
-	{"label": "Selling", "route": "selling", "link_type": "Workspace", "link_to": "Selling", "icon": "selling"},
-	{"label": "Buying", "route": "buying", "link_type": "Workspace", "link_to": "Buying", "icon": "buying"},
-	{"label": "Stock", "route": "stock", "link_type": "Workspace", "link_to": "Stock", "icon": "stock"},
-	{"label": "Accounting", "route": "accounting", "link_type": "Workspace", "link_to": "Accounting", "icon": "accounting"},
+	{"label": "Access", "route": "access", "link_type": "Page", "link_to": "access", "icon": "shield"},
+	{"label": "Selling", "route": "selling", "link_type": "Workspace", "link_to": "Selling", "icon": "selling", "visible": False},
+	{"label": "Buying", "route": "buying", "link_type": "Workspace", "link_to": "Buying", "icon": "buying", "visible": False},
+	{"label": "Stock", "route": "stock", "link_type": "Workspace", "link_to": "Stock", "icon": "stock", "visible": False},
+	{"label": "Accounting", "route": "accounting", "link_type": "Workspace", "link_to": "Accounting", "icon": "accounting", "visible": False},
 )
 
 # Full page loads of these addresses land on /desk, which draws the card grid.
 LANDING_REDIRECTS: tuple[dict, ...] = (
-	{"source": "/app", "target": "/desk"},
-	{"source": "/app/home", "target": "/desk"},
-	{"source": "/desk/home", "target": "/desk"},
+	{"source": "/app", "target": "/desk/command-home"},
+	{"source": "/app/home", "target": "/desk/command-home"},
+	{"source": "/desk/home", "target": "/desk/command-home"},
+	{"source": "/desk", "target": "/desk/command-home"},
 )
 
 

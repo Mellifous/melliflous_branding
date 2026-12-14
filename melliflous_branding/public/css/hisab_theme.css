@@ -436,3 +436,10 @@ body.hisab-shell.hisab-side-collapsed {
 	from { background-position: 100% 0; }
 	to { background-position: -100% 0; }
 }
+
+body:not(.melliflous-show-desk) .layout-side-section,
+body:not(.melliflous-show-desk) .body-sidebar,
+body:not(.melliflous-show-desk) .standard-sidebar,
+body:not(.melliflous-show-desk) .desk-sidebar {
+	display: none !important;
+}

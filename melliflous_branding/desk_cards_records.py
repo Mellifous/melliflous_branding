@@ -106,7 +106,7 @@ def landing_icon_payload(card, fields, index) -> dict:
 	if "icon" in fields:
 		payload["icon"] = card.get("icon")
 	if "hidden" in fields:
-		payload["hidden"] = 0
+		payload["hidden"] = 0 if card.get("visible", True) else 1
 	if "standard" in fields:
 		payload["standard"] = 1
 	if "idx" in fields:
@@ -133,8 +133,10 @@ def landing_icon_updates(current, card, fields) -> dict:
 		updates["link"] = desk_icon_link(route)
 	if "link_to" in fields and updates.get("link_type") == "External" and current.get("link_to"):
 		updates["link_to"] = None
-	if "hidden" in fields and int(current.get("hidden") or 0):
-		updates["hidden"] = 0
+	if "hidden" in fields:
+		want_hidden = 0 if card.get("visible", True) else 1
+		if int(current.get("hidden") or 0) != want_hidden:
+			updates["hidden"] = want_hidden
 	if _fold(card.get("label")) == _fold(HISAB_TITLE):
 		if "parent_icon" in fields and current.get("parent_icon"):
 			updates["parent_icon"] = None

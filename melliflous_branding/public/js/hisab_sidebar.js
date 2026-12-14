@@ -329,6 +329,19 @@
 			navEl.appendChild(block);
 		});
 		side.appendChild(navEl);
+		const boot = window.frappe && frappe.boot && frappe.boot.melliflous_branding;
+		if (boot && boot.desk_escape) {
+			const hatch = document.createElement("button");
+			hatch.type = "button";
+			hatch.className = "hisab-link";
+			hatch.textContent = "Old desk";
+			hatch.addEventListener("click", () => {
+				const slug = window.prompt("Workspace slug, for example accounting");
+				if (!slug) return;
+				window.location.assign("/desk/" + String(slug).trim().toLowerCase().replace(/\s+/g, "-") + "?show_desk=1");
+			});
+			side.appendChild(hatch);
+		}
 		side.dataset.ready = "1";
 		document.body.classList.toggle("hisab-side-collapsed", collapsed() && window.matchMedia("(min-width: 900px)").matches);
 	}
