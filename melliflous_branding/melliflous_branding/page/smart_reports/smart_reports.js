@@ -126,7 +126,10 @@ frappe.pages["smart-reports"].on_page_load = function (wrapper) {
 			line.appendChild(cell(row.party));
 			line.appendChild(cell(format_currency(row.revenue || 0), true));
 			line.appendChild(cell(row.cost == null || row.cost_label ? __("Cost not set") : format_currency(row.cost || 0), true));
-			line.appendChild(cell(row.profit == null ? "—" : format_currency(row.profit), true));
+			const profitCell = cell(row.profit == null ? "—" : format_currency(row.profit), true);
+			if (row.low) profitCell.dataset.hisabTone = "out";
+			else if ((row.profit || 0) > 0) profitCell.dataset.hisabTone = "paid";
+			line.appendChild(profitCell);
 			line.appendChild(cell(row.margin == null ? "—" : row.margin + "%", true));
 			body.appendChild(line);
 		});
@@ -141,12 +144,12 @@ frappe.pages["smart-reports"].on_page_load = function (wrapper) {
 		if (stockFilter === "low") expiring = [];
 		if (stockFilter === "expiring") low = [];
 		if (stockFilter !== "expiring") {
-			root.appendChild(note(__("Low stock")));
+			root.appendChild(note(__("Low stock"), "low"));
 			csvRows = csvRows.concat(low.map((row) => ({ item: row.item_code, warehouse: row.warehouse, qty: row.qty, reorder: row.reorder_level })));
 			root.appendChild(grid([__("Item"), __("Godown"), __("Qty"), __("Reorder")], low, ["item_code", "warehouse", "qty", "reorder_level"], ["qty", "reorder_level"]));
 		}
 		if (stockFilter !== "low") {
-			root.appendChild(note(__("Expiring")));
+			root.appendChild(note(__("Expiring"), "expiry"));
 			csvRows = csvRows.concat(expiring.map((row) => ({ batch: row.name, item: row.item, expiry: row.expiry_date, qty: row.qty })));
 			root.appendChild(grid([__("Batch"), __("Item"), __("Expiry"), __("Qty")], expiring, ["name", "item", "expiry_date", "qty"], ["qty"]));
 		}
@@ -230,9 +233,10 @@ frappe.pages["smart-reports"].on_page_load = function (wrapper) {
 		node.textContent = text == null ? "" : String(text);
 		return node;
 	}
-	function note(text) {
+	function note(text, tone) {
 		const node = document.createElement("p");
 		node.textContent = text;
+		if (tone) node.dataset.hisabTone = tone;
 		return node;
 	}
 	function whatsapp(row) {

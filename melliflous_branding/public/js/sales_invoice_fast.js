@@ -233,6 +233,7 @@ function applyFastChrome(frm) {
 		document.head.appendChild(style);
 	}
 	document.body.classList.add("melliflous-fast-bill");
+	showBatchColumn(frm);
 	let open = false;
 	try {
 		open = sessionStorage.getItem("melliflous-full-form") === "1" && !(frappe.route_options && frappe.route_options.melliflous_fast);
@@ -249,6 +250,25 @@ function applyFastChrome(frm) {
 			if (!onInvoice) document.body.classList.remove("melliflous-full-form");
 		});
 	}
+}
+
+function showBatchColumn(frm) {
+	const field = frm.get_field && frm.get_field("items");
+	const grid = field && field.grid;
+	if (!grid) return;
+	["batch_no", "custom_batch_no"].forEach((fieldname) => {
+		const df = (grid.docfields || []).find((row) => row.fieldname === fieldname);
+		if (!df) return;
+		df.in_list_view = 1;
+		df.reqd = 0;
+		df.hidden = 0;
+		df.read_only = 0;
+		if (fieldname === "custom_batch_no") df.label = __("Batch No");
+	});
+	if (frm._hisab_batch_cols) return;
+	frm._hisab_batch_cols = true;
+	grid.visible_columns = null;
+	if (typeof grid.refresh === "function") grid.refresh();
 }
 
 function payTitle(text) {

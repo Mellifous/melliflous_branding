@@ -158,6 +158,9 @@
 		"e-waybill details": true,
 		"transporter info": true,
 		"transport details": true,
+		gst: true,
+		"gst details": true,
+		"india compliance": true,
 	};
 
 	const RARE_TABS = {
@@ -170,9 +173,20 @@
 		"more information": true,
 	};
 
-	const BILLING_COLUMNS = ["item_code", "qty", "uom", "batch_no", "rate", "amount"];
+	const BILLING_COLUMNS = ["item_code", "qty", "uom", "batch_no", "custom_batch_no", "rate", "amount"];
 
-	const DAILY_FORMS = { "Sales Invoice": true, Quotation: true, "Payment Entry": true };
+	const DAILY_FORMS = {
+		"Sales Invoice": true,
+		"Purchase Invoice": true,
+		Quotation: true,
+		"Sales Order": true,
+		"Delivery Note": true,
+		"Payment Entry": true,
+		Customer: true,
+		Supplier: true,
+		Item: true,
+		"Journal Entry": true,
+	};
 
 	function fold(value) {
 		return String(value || "")
@@ -841,10 +855,11 @@
 		if (frm.__melliflous_collapsed || !frm.layout || !frm.layout.sections) return;
 		frm.__melliflous_collapsed = true;
 		const sales = frm.doctype === "Sales Invoice";
+		const billing = sales || frm.doctype === "Purchase Invoice";
 		frm.layout.sections.forEach((section) => {
 			const label = fold(section.df && section.df.label);
 			if (!label) return;
-			if (sales && OPEN_SECTIONS[label]) {
+			if (billing && OPEN_SECTIONS[label]) {
 				setSectionOpen(section, true);
 				return;
 			}

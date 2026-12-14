@@ -1,0 +1,360 @@
+/* Hisab 360 colour language and the shell around standard ERPNext screens.
+   Scoped so Frappe icon fonts, modals, and the apps landing stay as they are. */
+
+:root {
+	--hisab-home: #c8102e;
+	--hisab-sales: #15803d;
+	--hisab-purchase: #c2410c;
+	--hisab-accounts: #1d4ed8;
+	--hisab-customers: #7e22ce;
+	--hisab-items: #0f766e;
+	--hisab-gst: #b45309;
+	--hisab-paid: #15803d;
+	--hisab-unpaid: #b45309;
+	--hisab-overdue: #b91c1c;
+	--hisab-draft: #57534e;
+	--hisab-cancelled: #44403c;
+	--hisab-return: #7e22ce;
+	--hisab-partial: #1d4ed8;
+	--hisab-receivable: #15803d;
+	--hisab-payable: #b91c1c;
+	--hisab-low: #b45309;
+	--hisab-out: #b91c1c;
+	--hisab-expiry: #c2410c;
+	--hisab-side: 248px;
+	--hisab-cream: #fbf6ee;
+	--hisab-card: #fffaf3;
+	--hisab-line: #ead9c8;
+	--hisab-ink: #1c1917;
+}
+
+.mx-in,
+.mx-kpi.is-in strong,
+.mx-delta.is-in {
+	color: var(--hisab-receivable);
+}
+
+.mx-out,
+.mx-kpi.is-out strong,
+.mx-delta.is-out {
+	color: var(--hisab-payable);
+}
+
+.mx-fill.is-in {
+	background: var(--hisab-sales);
+}
+
+.mx-fill.is-van {
+	background: var(--hisab-items);
+}
+
+[data-hisab-tone="low"] {
+	color: var(--hisab-low);
+	font-weight: 700;
+}
+
+[data-hisab-tone="expiry"] {
+	color: var(--hisab-expiry);
+	font-weight: 700;
+}
+
+[data-hisab-tone="out"] {
+	color: var(--hisab-out);
+	font-weight: 700;
+}
+
+body.hisab-shell [data-hisab-tone="paid"] {
+	background: #dcfce7;
+	color: var(--hisab-paid);
+}
+
+body.hisab-shell [data-hisab-tone="unpaid"] {
+	background: #fef3c7;
+	color: var(--hisab-unpaid);
+}
+
+body.hisab-shell [data-hisab-tone="overdue"] {
+	background: #fee2e2;
+	color: var(--hisab-overdue);
+}
+
+body.hisab-shell [data-hisab-tone="draft"] {
+	background: #e7e5e4;
+	color: var(--hisab-draft);
+}
+
+body.hisab-shell [data-hisab-tone="cancelled"] {
+	background: #e7e5e4;
+	color: var(--hisab-cancelled);
+	text-decoration: line-through;
+}
+
+body.hisab-shell [data-hisab-tone="return"] {
+	background: #ede9fe;
+	color: var(--hisab-return);
+}
+
+body.hisab-shell [data-hisab-tone="partial"] {
+	background: #dbeafe;
+	color: var(--hisab-partial);
+}
+
+body.hisab-shell {
+	background: var(--hisab-cream);
+}
+
+body.hisab-shell .body-sidebar,
+body.hisab-shell .desk-sidebar {
+	display: none !important;
+}
+
+body.hisab-shell .layout-main-section,
+body.hisab-shell .page-body,
+body.hisab-shell .report-wrapper {
+	background: var(--hisab-cream);
+}
+
+body.hisab-shell .page-head {
+	background: var(--hisab-card);
+	border-bottom: 1px solid var(--hisab-line);
+}
+
+body.hisab-shell .page-head .title-text,
+body.hisab-shell .page-title .title-text {
+	font-weight: 700;
+	color: var(--hisab-ink);
+}
+
+body.hisab-shell .form-section,
+body.hisab-shell .form-dashboard-section,
+body.hisab-shell .layout-main-section .form-layout {
+	border-radius: 16px;
+}
+
+body.hisab-shell .list-row {
+	min-height: 48px;
+	border-radius: 12px;
+}
+
+body.hisab-shell .page-head .btn,
+body.hisab-shell .standard-actions .btn,
+body.hisab-shell .page-actions .btn {
+	min-height: 44px;
+}
+
+body.melliflous-fast-bill .form-grid [data-fieldname="custom_batch_no"] input,
+body.melliflous-fast-bill .form-grid [data-fieldname="custom_batch_no"] .form-control {
+	min-height: 44px;
+}
+
+body:not(.hisab-shell) #hisab-sidebar,
+body:not(.hisab-shell) .hisab-burger,
+body:not(.hisab-shell) .hisab-backdrop {
+	display: none !important;
+}
+
+#hisab-sidebar {
+	position: fixed;
+	top: 48px;
+	left: 0;
+	bottom: 0;
+	width: var(--hisab-side);
+	z-index: 20;
+	background: var(--hisab-card);
+	border-right: 1px solid var(--hisab-line);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 10px calc(12px + env(safe-area-inset-bottom));
+	overflow: auto;
+}
+
+.hisab-side-tools {
+	display: flex;
+	gap: 6px;
+}
+
+.hisab-side-tools button,
+.hisab-search,
+.hisab-create button,
+.hisab-section button,
+.hisab-burger,
+.hisab-backbar button {
+	min-height: 44px;
+}
+
+.hisab-collapse,
+.hisab-new,
+.hisab-burger,
+.hisab-backbar button,
+.hisab-nav button,
+.hisab-create button {
+	border: 1px solid var(--hisab-line);
+	background: #fff;
+	border-radius: 12px;
+	font-weight: 700;
+	color: var(--hisab-ink);
+	cursor: pointer;
+}
+
+.hisab-new,
+.hisab-collapse {
+	padding: 0 12px;
+}
+
+.hisab-search {
+	width: 100%;
+	border: 1px solid var(--hisab-line);
+	border-radius: 12px;
+	padding: 8px 10px;
+	background: #fff;
+}
+
+.hisab-results {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.hisab-results button {
+	text-align: left;
+	padding: 8px 10px;
+}
+
+.hisab-create {
+	display: none;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.hisab-create.is-open {
+	display: flex;
+}
+
+.hisab-nav {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.hisab-nav-label {
+	display: block;
+	font-size: 12px;
+	font-weight: 800;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	margin: 0 0 4px;
+}
+
+.hisab-section[data-hisab-section="home"] .hisab-nav-label { color: var(--hisab-home); }
+.hisab-section[data-hisab-section="sales"] .hisab-nav-label { color: var(--hisab-sales); }
+.hisab-section[data-hisab-section="purchase"] .hisab-nav-label { color: var(--hisab-purchase); }
+.hisab-section[data-hisab-section="accounts"] .hisab-nav-label { color: var(--hisab-accounts); }
+.hisab-section[data-hisab-section="customers"] .hisab-nav-label { color: var(--hisab-customers); }
+.hisab-section[data-hisab-section="items"] .hisab-nav-label { color: var(--hisab-items); }
+.hisab-section[data-hisab-section="gst"] .hisab-nav-label { color: var(--hisab-gst); }
+
+.hisab-section button {
+	width: 100%;
+	text-align: left;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 10px;
+	background: transparent;
+	font-weight: 600;
+}
+
+.hisab-section button.is-active {
+	background: #fff;
+	box-shadow: inset 3px 0 0 var(--hisab-home);
+}
+
+.hisab-burger {
+	display: none;
+	position: fixed;
+	left: 12px;
+	bottom: calc(72px + env(safe-area-inset-bottom));
+	z-index: 40;
+	width: 48px;
+	height: 48px;
+	border-radius: 999px;
+	background: var(--hisab-home);
+	color: #fff;
+	border: 0;
+	font-size: 20px;
+}
+
+.hisab-backdrop {
+	display: none;
+}
+
+.hisab-backbar {
+	position: sticky;
+	top: 0;
+	z-index: 4;
+	background: var(--hisab-card);
+	border-bottom: 1px solid var(--hisab-line);
+	padding: 4px 8px;
+}
+
+.hisab-backbar button {
+	border: 0;
+	background: transparent;
+	color: #7a0019;
+	padding: 0 8px;
+}
+
+body.hisab-shell.hisab-side-collapsed {
+	--hisab-side: 52px;
+}
+
+@media (min-width: 900px) {
+	body.hisab-shell #body {
+		margin-left: var(--hisab-side);
+	}
+
+	body.hisab-shell.hisab-side-collapsed #hisab-sidebar {
+		width: 52px;
+		overflow: hidden;
+	}
+
+	body.hisab-shell.hisab-side-collapsed #hisab-sidebar .hisab-search,
+	body.hisab-shell.hisab-side-collapsed #hisab-sidebar .hisab-create,
+	body.hisab-shell.hisab-side-collapsed #hisab-sidebar .hisab-nav-label,
+	body.hisab-shell.hisab-side-collapsed #hisab-sidebar .hisab-results {
+		display: none;
+	}
+}
+
+@media (max-width: 899px) {
+	#hisab-sidebar {
+		top: 0;
+		width: min(86vw, 320px);
+		transform: translateX(-105%);
+		transition: transform 0.18s ease;
+		z-index: 50;
+		padding-top: calc(12px + env(safe-area-inset-top));
+	}
+
+	body.hisab-drawer-open #hisab-sidebar {
+		transform: none;
+	}
+
+	.hisab-burger {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	body.hisab-drawer-open .hisab-backdrop {
+		display: block;
+		position: fixed;
+		inset: 0;
+		background: rgba(28, 25, 23, 0.35);
+		z-index: 45;
+	}
+
+	body.hisab-shell #body {
+		margin-left: 0;
+	}
+}
