@@ -22,6 +22,7 @@ from melliflous_branding.pipeline import (
 	PIPELINE_STAGE_ON_FIELD,
 	WATCHED_DOCTYPES,
 	apply_dispatch_cleaning,
+	apply_known_profiles,
 	board_customers,
 	build_pipeline,
 	clean_dispatch_details,
@@ -108,7 +109,7 @@ def distributor_pipeline(company=None, territory=None, month=None, stage=None, d
 	territory = clean_text(territory)
 	profiles = _visible_profiles(company)
 	selling = _selling_customers(company, division)
-	merged = board_customers(profiles, selling)
+	merged = apply_known_profiles(board_customers(profiles, selling), _profile_customers())
 	territories = sorted({clean_text(row.get("territory")) for row in merged if clean_text(row.get("territory"))})
 	if territory:
 		merged = [row for row in merged if clean_text(row.get("territory")) == territory]
@@ -372,6 +373,15 @@ def _eway_log(invoice_name) -> dict:
 		return frappe.db.get_value("e-Waybill Log", filters, wanted, as_dict=True) or {}
 	except Exception:
 		return {}
+
+
+def _profile_customers() -> list:
+	if not frappe.db.table_exists("Distributor Profile"):
+		return []
+	try:
+		return frappe.get_all("Distributor Profile", pluck="customer", limit_page_length=0) or []
+	except Exception:
+		return []
 
 
 def _submitted_invoice_linked(doctype, source) -> bool:

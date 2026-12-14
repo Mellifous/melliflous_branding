@@ -1224,6 +1224,18 @@ def board_customers(profiles, selling) -> list:
 	return chosen
 
 
+def apply_known_profiles(rows, profile_customers) -> list:
+	"""A customer with a Distributor Profile is not 'No profile', even on another company's board."""
+	known = {clean_text(name) for name in profile_customers or [] if clean_text(name)}
+	updated = []
+	for row in rows or []:
+		copy = dict(row)
+		if clean_text(copy.get("customer")) in known:
+			copy["has_profile"] = True
+		updated.append(copy)
+	return updated
+
+
 def _fill_customer(slot, row) -> None:
 	name = clean_text(row.get("customer_name"))
 	if name and not slot["customer_name"]:

@@ -149,9 +149,13 @@
 		submit.hide();
 		const slot = dialog.fields_dict.preview.$wrapper.get(0);
 		slot.appendChild(previewHost);
-		const history = document.createElement("div");
-		history.className = "hisab-party-history";
-		slot.appendChild(history);
+		const showHistory = window.melliflousMountPartyHistory
+			? window.melliflousMountPartyHistory(dialog, () => ({
+					party_type: "Customer",
+					party: dialog.get_value("customer"),
+					company: seed.company || (frappe.defaults && frappe.defaults.get_user_default("company")) || "",
+				}))
+			: function () {};
 
 		frappe.call({ method: API + ".payment_form" }).then((response) => {
 			const form = (response && response.message) || {};
@@ -160,12 +164,8 @@
 		});
 
 		function refresh() {
+			showHistory();
 			const customer = dialog.get_value("customer");
-			if (window.melliflousPartyHistory && customer) {
-				const next = { party_type: "Customer", party: customer, company: seed.company || "" };
-				if (history.melliflousReloadHistory) history.melliflousReloadHistory(next);
-				else window.melliflousPartyHistory(history, next);
-			}
 			const amount = dialog.get_value("amount");
 			if (!customer || !amount) {
 				latest = null;
