@@ -50,6 +50,8 @@ def run_post_migrate():
 		("Inline payment", _inline_payment),
 		("Single home", _single_home),
 		("Landing cards", _landing_cards),
+		("GST tax invoice", _gst_invoice),
+		("Hisab shell", _hisab_shell),
 	)
 	for label, step in steps:
 		run_migrate_step(label, step)
@@ -209,3 +211,15 @@ def _landing_cards():
 	from melliflous_branding.desk_cards_records import ensure_landing_cards
 
 	ensure_landing_cards()
+
+
+def _gst_invoice():
+	from melliflous_branding.gst_invoice_records import ensure_gst_invoice
+
+	ensure_gst_invoice()
+
+
+def _hisab_shell():
+	from melliflous_branding.hisab_shell_records import ensure_hisab_shell
+
+	ensure_hisab_shell()
