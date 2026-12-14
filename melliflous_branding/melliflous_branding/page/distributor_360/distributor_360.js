@@ -2031,6 +2031,15 @@
 				head.appendChild(pill(__("Edit"), "edit-profile", () => editProfile(data)));
 			}
 			band.appendChild(head);
+			const history = el("div", "hisab-party-history");
+			band.appendChild(history);
+			if (window.melliflousPartyHistory && data.customer) {
+				window.melliflousPartyHistory(history, {
+					party_type: "Customer",
+					party: data.customer,
+					company: data.company || selectedCompany(),
+				});
+			}
 			const people = el("div", "band-people");
 			people.appendChild(person(__("Account manager"), profile && profile.account_manager, true));
 			people.appendChild(
@@ -3137,6 +3146,7 @@
 		}
 
 		function loadPipeline() {
+			window.melliflousDistributorPipelineReload = loadPipeline;
 			viewMode = "all";
 			bookMode = false;
 			paintChrome();
@@ -4389,6 +4399,14 @@
 	frappe.pages["distributor-360"].on_page_show = function () {
 		if (window.melliflousDistributor360Reload) window.melliflousDistributor360Reload();
 	};
+
+	if (window.frappe && frappe.realtime && !window.melliflousPaymentListen) {
+		window.melliflousPaymentListen = true;
+		frappe.realtime.on("hisab_payment", () => {
+			if (window.melliflousDistributorPipelineReload) window.melliflousDistributorPipelineReload();
+			if (window.melliflousDistributor360Reload) window.melliflousDistributor360Reload();
+		});
+	}
 
 	frappe.pages["distributor-360"].on_page_load = function (wrapper) {
 		wrapper.classList.add("distributor-360-page");

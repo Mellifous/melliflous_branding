@@ -32,7 +32,7 @@ app_include_css = [
 	f"/assets/melliflous_branding/css/melliflous_branding.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/desk_theme.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/recipes.css?v={DESK_ASSET_VERSION}",
-	"/assets/melliflous_branding/css/hisab_theme.css?v=20261214pay",
+	"/assets/melliflous_branding/css/hisab_theme.css?v=20261214desk",
 ]
 app_include_js = [
 	f"/assets/melliflous_branding/js/melliflous_branding.js?v={DESK_ASSET_VERSION}",
@@ -41,9 +41,10 @@ app_include_js = [
 	"/assets/melliflous_branding/js/desk_theme.js?v=20261214erp",
 	"/assets/melliflous_branding/js/hisab_colours.js?v=20261214erp",
 	"/assets/melliflous_branding/js/payment_allocate.js?v=20261214pay",
-	"/assets/melliflous_branding/js/hisab_sidebar.js?v=20261214pay",
+	"/assets/melliflous_branding/js/hisab_sidebar.js?v=20261214desk",
+	"/assets/melliflous_branding/js/payment_history.js?v=20261214desk",
 	"/assets/melliflous_branding/js/hisab_routes.js?v=20261213hisab",
-	"/assets/melliflous_branding/js/command_home.js?v=20261213hisab",
+	"/assets/melliflous_branding/js/command_home.js?v=20261214desk",
 	f"/assets/melliflous_branding/js/receive_payment.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/download_pdf.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/attendance_panel.js?v={DESK_ASSET_VERSION}",
@@ -155,10 +156,23 @@ doc_events = {
 	"Payment Entry": {
 		"before_validate": "melliflous_branding.payment_records.compat_payment_accounts",
 		"validate": "melliflous_branding.division_records.apply_division",
-		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
-		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
-		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_update": [
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.payment_sync_records.sync_party_payment",
+		],
+		"on_submit": [
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.payment_sync_records.sync_party_payment",
+		],
+		"on_cancel": [
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.payment_sync_records.sync_party_payment",
+		],
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
+	},
+	"Journal Entry": {
+		"on_submit": "melliflous_branding.payment_sync_records.sync_party_payment",
+		"on_cancel": "melliflous_branding.payment_sync_records.sync_party_payment",
 	},
 	"Pick List": {
 		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
@@ -194,7 +208,7 @@ doctype_js = {
 	"Van Daily Report": "public/js/van_daily_report.js",
 	"Daily Task Report": "public/js/daily_task_report.js",
 	"Purchase Invoice": "public/js/invoice_admin.js",
-	"Payment Entry": "public/js/invoice_admin.js",
+	"Payment Entry": ["public/js/invoice_admin.js", "public/js/payment_entry.js"],
 	"Employee Checkin": "public/js/employee_checkin.js",
 	"Van": "public/js/van.js",
 	"Field Task": "public/js/field_task.js",
@@ -217,6 +231,7 @@ fixtures = [
 jinja = {
 	"methods": [
 		"melliflous_branding.gst_invoice_records.gst_tax_invoice",
+		"melliflous_branding.payment_history_records.payment_voucher",
 	],
 }
 

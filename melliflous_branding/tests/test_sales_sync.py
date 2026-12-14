@@ -248,13 +248,16 @@ class SalesSyncTests(unittest.TestCase):
 		self.assertIn("secondary_total", page)
 		self.assertIn("This Month", page)
 		script = (PACKAGE / "public/js/command_home.js").read_text()
-		self.assertNotIn('set_route("command-home")', script)
-		self.assertIn('set_route("desktop")', script)
+		self.assertIn('set_route("command-home")', script)
+		self.assertIn("show_desk", script)
 
 
 class LandingCardTests(unittest.TestCase):
 	def test_opening_desk_stays_on_the_cards_and_home_stays_hidden(self):
-		self.assertEqual([row["target"] for row in LANDING_REDIRECTS], ["/desk", "/desk", "/desk"])
+		self.assertEqual(
+			[row["target"] for row in LANDING_REDIRECTS],
+			["/desk/command-home", "/desk/command-home", "/desk/command-home", "/desk/command-home"],
+		)
 		icons = filter_desktop_icons(
 			[
 				{"label": "Home", "link": "Home"},
@@ -322,7 +325,7 @@ class LandingCardTests(unittest.TestCase):
 		self.assertIn('removeAttribute("target")', script)
 		self.assertIn('"/desk/" + route', script)
 		self.assertIn("parentElement", script)
-		self.assertNotIn('set_route("command-home")', script)
+		self.assertIn('set_route("command-home")', script)
 		self.assertIn('"hisab 360": "command-home"', script)
 		self.assertIn('"command home": "command-home"', script)
 		records = (PACKAGE / "desk_cards_records.py").read_text()

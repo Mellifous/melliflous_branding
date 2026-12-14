@@ -366,7 +366,7 @@ class TestInvoiceAdmin(unittest.TestCase):
 		self.assertIn("serverErrorText", listing)
 		self.assertIn('doctype_list_js', (PACKAGE / "hooks.py").read_text())
 		hooks = (PACKAGE / "hooks.py").read_text()
-		self.assertIn('"Payment Entry": "public/js/invoice_admin.js"', hooks)
+		self.assertIn('"Payment Entry": ["public/js/invoice_admin.js", "public/js/payment_entry.js"]', hooks)
 		self.assertIn('"Payment Entry": "public/js/invoice_admin_list.js"', hooks)
 		self.assertGreaterEqual(hooks.count("invoice_admin_records.guard_delete"), 3)
 		self.assertNotIn("can_delete = false", listing)
