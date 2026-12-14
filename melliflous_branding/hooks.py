@@ -32,7 +32,7 @@ app_include_css = [
 	f"/assets/melliflous_branding/css/melliflous_branding.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/desk_theme.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/recipes.css?v={DESK_ASSET_VERSION}",
-	"/assets/melliflous_branding/css/hisab_theme.css?v=20261214erp",
+	"/assets/melliflous_branding/css/hisab_theme.css?v=20261214fix",
 ]
 app_include_js = [
 	f"/assets/melliflous_branding/js/melliflous_branding.js?v={DESK_ASSET_VERSION}",
@@ -40,7 +40,7 @@ app_include_js = [
 	f"/assets/melliflous_branding/js/desk_tiles.js?v={DESK_ASSET_VERSION}",
 	"/assets/melliflous_branding/js/desk_theme.js?v=20261214erp",
 	"/assets/melliflous_branding/js/hisab_colours.js?v=20261214erp",
-	"/assets/melliflous_branding/js/hisab_sidebar.js?v=20261214erp",
+	"/assets/melliflous_branding/js/hisab_sidebar.js?v=20261214fix",
 	"/assets/melliflous_branding/js/hisab_routes.js?v=20261213hisab",
 	"/assets/melliflous_branding/js/command_home.js?v=20261213hisab",
 	f"/assets/melliflous_branding/js/receive_payment.js?v={DESK_ASSET_VERSION}",

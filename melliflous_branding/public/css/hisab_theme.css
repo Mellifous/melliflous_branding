@@ -22,6 +22,7 @@
 	--hisab-out: #b91c1c;
 	--hisab-expiry: #c2410c;
 	--hisab-side: 248px;
+	--dock-width: 40px;
 	--hisab-cream: #fbf6ee;
 	--hisab-card: #fffaf3;
 	--hisab-line: #ead9c8;
@@ -156,7 +157,7 @@ body:not(.hisab-shell) .hisab-backdrop {
 #hisab-sidebar {
 	position: fixed;
 	top: 48px;
-	left: 0;
+	left: var(--dock-width);
 	bottom: 0;
 	width: var(--hisab-side);
 	z-index: 20;
@@ -237,15 +238,27 @@ body:not(.hisab-shell) .hisab-backdrop {
 	gap: 12px;
 }
 
+.hisab-section {
+	border-left: 4px solid var(--hisab-line);
+	padding-left: 8px;
+}
+
 .hisab-nav-label {
 	display: block;
 	font-size: 12px;
 	font-weight: 800;
-	letter-spacing: 0.04em;
+	letter-spacing: 0.08em;
 	text-transform: uppercase;
 	margin: 0 0 4px;
 }
 
+.hisab-section[data-hisab-section="home"] { border-left-color: var(--hisab-home); }
+.hisab-section[data-hisab-section="sales"] { border-left-color: var(--hisab-sales); }
+.hisab-section[data-hisab-section="purchase"] { border-left-color: var(--hisab-purchase); }
+.hisab-section[data-hisab-section="accounts"] { border-left-color: var(--hisab-accounts); }
+.hisab-section[data-hisab-section="customers"] { border-left-color: var(--hisab-customers); }
+.hisab-section[data-hisab-section="items"] { border-left-color: var(--hisab-items); }
+.hisab-section[data-hisab-section="gst"] { border-left-color: var(--hisab-gst); }
 .hisab-section[data-hisab-section="home"] .hisab-nav-label { color: var(--hisab-home); }
 .hisab-section[data-hisab-section="sales"] .hisab-nav-label { color: var(--hisab-sales); }
 .hisab-section[data-hisab-section="purchase"] .hisab-nav-label { color: var(--hisab-purchase); }
@@ -274,7 +287,7 @@ body:not(.hisab-shell) .hisab-backdrop {
 	position: fixed;
 	left: 12px;
 	bottom: calc(72px + env(safe-area-inset-bottom));
-	z-index: 40;
+	z-index: 2001;
 	width: 48px;
 	height: 48px;
 	border-radius: 999px;
@@ -308,9 +321,21 @@ body.hisab-shell.hisab-side-collapsed {
 	--hisab-side: 52px;
 }
 
+@media (min-width: 1024px) and (max-width: 1279px) {
+	body.hisab-shell {
+		--hisab-side: 220px;
+	}
+}
+
+@media (min-width: 1280px) {
+	body.hisab-shell {
+		--hisab-side: 248px;
+	}
+}
+
 @media (min-width: 900px) {
 	body.hisab-shell #body {
-		margin-left: var(--hisab-side);
+		margin-left: calc(var(--dock-width) + var(--hisab-side));
 	}
 
 	body.hisab-shell.hisab-side-collapsed #hisab-sidebar {
@@ -329,10 +354,11 @@ body.hisab-shell.hisab-side-collapsed {
 @media (max-width: 899px) {
 	#hisab-sidebar {
 		top: 0;
+		left: 0;
 		width: min(86vw, 320px);
 		transform: translateX(-105%);
 		transition: transform 0.18s ease;
-		z-index: 50;
+		z-index: 2000;
 		padding-top: calc(12px + env(safe-area-inset-top));
 	}
 
@@ -351,7 +377,7 @@ body.hisab-shell.hisab-side-collapsed {
 		position: fixed;
 		inset: 0;
 		background: rgba(28, 25, 23, 0.35);
-		z-index: 45;
+		z-index: 1990;
 	}
 
 	body.hisab-shell #body {

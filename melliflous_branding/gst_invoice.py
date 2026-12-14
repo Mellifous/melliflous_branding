@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 
 from melliflous_branding.desk_ux import inr, money
@@ -110,9 +111,38 @@ def resolve_batch_no(item, bundle_entries=None) -> str:
 	return join_unique(getter(key, "") for key in keys if key != "custom_batch_no")
 
 
+def batch_code(value, item=None, batch_meta=None) -> str:
+	"""Print Batch.batch_id. Without it, drop a trailing '-item name' or '-item code'."""
+	text = blank(value)
+	if not text:
+		return ""
+	meta = (batch_meta or {}).get(text) or {}
+	if isinstance(meta, dict):
+		code = blank(meta.get("batch_id"))
+		if code:
+			return code
+	item = item or {}
+	for key in ("item_name", "item_code", "description"):
+		suffix = blank(item.get(key))
+		marker = "-" + suffix
+		if suffix and text.endswith(marker) and len(text) > len(marker):
+			return text[: -len(marker)].strip()
+	return text
+
+
+def display_batch(value, item=None, batch_meta=None) -> str:
+	parts = [batch_code(part, item, batch_meta) for part in blank(value).split(",")]
+	return join_unique(parts)
+
+
 def show_date(value) -> str:
+	"""DD-MM-YYYY. ISO dates are converted. Anything else is left as written."""
 	text = blank(value)
 	if len(text) >= 10 and text[4:5] == "-" and text[7:8] == "-":
+		year, month, day = text[:10].split("-")
+		if len(year) == 4 and month.isdigit() and day.isdigit():
+			return f"{day}-{month}-{year}"
+	if len(text) >= 10 and text[2:3] == "-" and text[5:6] == "-" and text[:2].isdigit():
 		return text[:10]
 	return text
 
@@ -198,8 +228,24 @@ def seller_block(company, address=None, bank=None) -> dict:
 		upi = blank(bank.get(key) or company.get(key))
 		if upi:
 			break
-	phone = blank(company.get("phone_no") or company.get("phone") or address.get("phone"))
-	email = blank(company.get("email") or address.get("email_id"))
+	phone = blank(
+		company.get("phone_no")
+		or company.get("phone")
+		or company.get("mobile_no")
+		or address.get("phone")
+		or address.get("mobile_no")
+	)
+	email = blank(company.get("email") or company.get("email_id") or address.get("email_id"))
+	ifsc = blank(
+		bank.get("ifsc")
+		or bank.get("ifsc_code")
+		or bank.get("custom_ifsc")
+		or bank.get("custom_ifsc_code")
+		or bank.get("branch_code")
+	)
+	branch = blank(bank.get("branch") or bank.get("bank_branch"))
+	if branch == ifsc:
+		branch = ""
 	return {
 		"name": blank(company.get("company_name") or company.get("name")),
 		"logo": safe_src(company.get("company_logo")),
@@ -212,9 +258,41 @@ def seller_block(company, address=None, bank=None) -> dict:
 		"bank_name": blank(bank.get("bank") or bank.get("bank_name")),
 		"account_name": blank(bank.get("account_name") or bank.get("account")),
 		"account_no": blank(bank.get("bank_account_no") or bank.get("account_no")),
-		"ifsc": blank(bank.get("ifsc") or bank.get("ifsc_code") or bank.get("branch_code")),
+		"branch": branch,
+		"ifsc": ifsc,
 		"upi": upi,
 	}
+
+
+def _on(value) -> bool:
+	return str(value).strip() in {"1", "True", "true", "Yes", "yes"}
+
+
+def pick_bank(rows, default_account=None) -> dict:
+	"""Default company bank, else the account named on the Company, else the first one."""
+	rows = [row for row in (rows or []) if isinstance(row, dict)]
+	if not rows:
+		return {}
+	company_rows = [row for row in rows if _on(row.get("is_company_account"))]
+	pool = company_rows or rows
+	for row in pool:
+		if _on(row.get("is_default")):
+			return row
+	wanted = blank(default_account)
+	if wanted:
+		for row in rows:
+			if blank(row.get("account")) == wanted:
+				return row
+	return pool[0]
+
+
+def pick_address(rows) -> dict:
+	"""Primary company address, else the first linked address."""
+	rows = [row for row in (rows or []) if isinstance(row, dict)]
+	for row in rows:
+		if _on(row.get("is_primary_address")):
+			return row
+	return rows[0] if rows else {}
 
 
 def safe_src(value) -> str:
@@ -232,64 +310,176 @@ def safe_src(value) -> str:
 	return ""
 
 
-def _loads(value):
-	if isinstance(value, dict):
-		return value
-	if isinstance(value, str) and value.strip().startswith("{"):
-		import json
-
+def _parse_json(value):
+	if isinstance(value, str):
+		text = value.strip()
+		if not text:
+			return None
 		try:
-			parsed = json.loads(value)
+			return json.loads(text)
 		except json.JSONDecodeError:
-			return {}
-		return parsed if isinstance(parsed, dict) else {}
-	return {}
+			return None
+	return value
 
 
-def _pair(value, rate_fallback):
+def _pair(value, rate_fallback=0):
+	"""[rate, amount], a number, or {tax_rate, tax_amount}."""
+	if isinstance(value, dict):
+		rate = value.get("tax_rate")
+		if rate in (None, ""):
+			rate = value.get("rate")
+		if rate in (None, ""):
+			rate = rate_fallback
+		amount = value.get("tax_amount")
+		if amount in (None, ""):
+			amount = value.get("amount")
+		return money(rate), money(amount)
 	if isinstance(value, (list, tuple)):
 		rate = money(value[0] if value else 0)
 		amount = money(value[1] if len(value) > 1 else 0)
 		return rate, amount
-	if isinstance(value, (int, float)):
+	if isinstance(value, (int, float)) or (isinstance(value, str) and value.strip()):
 		return money(rate_fallback), money(value)
 	return 0.0, 0.0
 
 
+def _item_keys(item) -> list[str]:
+	item = item or {}
+	keys = []
+	for field in ("name", "item_code", "item_name", "idx"):
+		text = blank(item.get(field))
+		if text and text not in keys:
+			keys.append(text)
+	code = blank(item.get("item_code"))
+	idx = blank(item.get("idx"))
+	if code and idx:
+		for key in (f"{code}-{idx}", f"{code}:{idx}"):
+			if key not in keys:
+				keys.append(key)
+	return keys
+
+
+def _tax_kind(head) -> str:
+	text = blank(head).casefold()
+	if "igst" in text:
+		return "igst"
+	if "cgst" in text:
+		return "cgst"
+	if "sgst" in text or "utgst" in text:
+		return "sgst"
+	return "other"
+
+
+def _detail_rows(raw) -> list[tuple[set[str], float, float]]:
+	"""Normalise item_wise_tax_detail: a dict, a JSON string, or Item Wise Tax Detail rows."""
+	parsed = _parse_json(raw)
+	if isinstance(parsed, dict):
+		return [({blank(key).casefold()}, *_pair(value)) for key, value in parsed.items() if blank(key)]
+	if isinstance(parsed, list):
+		rows = []
+		for entry in parsed:
+			if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+				key = blank(entry[0])
+				if key:
+					rows.append(({key.casefold()}, *_pair(entry[1:])))
+				continue
+			if not isinstance(entry, dict):
+				continue
+			rate, amount = _pair(entry, entry.get("tax_rate") or entry.get("rate"))
+			keys = set()
+			for field in ("item_row", "item_code", "item_name", "row_id"):
+				key = blank(entry.get(field))
+				if key:
+					keys.add(key.casefold())
+			if keys:
+				rows.append((keys, rate, amount))
+		return rows
+	return []
+
+
+def _match_amount(rows, item) -> tuple[float, float]:
+	wanted = {key.casefold() for key in _item_keys(item)}
+	rate = amount = 0.0
+	for keys, row_rate, row_amount in rows:
+		if keys.isdisjoint(wanted):
+			continue
+		rate = row_rate or rate
+		amount += row_amount
+	return rate, round(amount, 2)
+
+
+def _empty_tax() -> dict:
+	return {
+		"cgst": 0.0,
+		"sgst": 0.0,
+		"igst": 0.0,
+		"other": 0.0,
+		"cgst_rate": 0.0,
+		"sgst_rate": 0.0,
+		"igst_rate": 0.0,
+		"gst_amount": 0.0,
+		"gst_rate": 0.0,
+	}
+
+
+def _finish_tax(parts) -> dict:
+	rates = [parts["cgst_rate"], parts["sgst_rate"], parts["igst_rate"]]
+	rates = [rate for rate in rates if rate]
+	parts["gst_amount"] = round(parts["cgst"] + parts["sgst"] + parts["igst"] + parts["other"], 2)
+	parts["gst_rate"] = round(sum(rates), 2) if rates else 0.0
+	for key in ("cgst", "sgst", "igst", "other", "cgst_rate", "sgst_rate", "igst_rate"):
+		parts[key] = round(parts[key], 2)
+	return parts
+
+
+def _tax_from_item_fields(item) -> dict | None:
+	"""india_compliance writes CGST/SGST/IGST onto the item row. Use that when it is filled in."""
+	pairs = (
+		("cgst", ("cgst_rate", "custom_cgst_rate"), ("cgst_amount", "custom_cgst_amount")),
+		("sgst", ("sgst_rate", "custom_sgst_rate"), ("sgst_amount", "custom_sgst_amount")),
+		("igst", ("igst_rate", "custom_igst_rate"), ("igst_amount", "custom_igst_amount")),
+	)
+	parts = _empty_tax()
+	found = False
+	for kind, rate_keys, amount_keys in pairs:
+		for key in rate_keys:
+			if item.get(key) not in (None, ""):
+				parts[f"{kind}_rate"] = money(item.get(key))
+				found = True
+				break
+		for key in amount_keys:
+			if item.get(key) not in (None, ""):
+				parts[kind] = money(item.get(key))
+				found = True
+				break
+	if not found:
+		return None
+	return _finish_tax(parts)
+
+
 def line_tax(taxes, item) -> dict:
 	item = item or {}
-	keys = [blank(item.get("name")), blank(item.get("item_code")), blank(item.get("item_name"))]
-	keys = [key for key in keys if key]
-	cgst = sgst = igst = other = 0.0
-	rates = []
+	own = _tax_from_item_fields(item)
+	if own and (own["gst_amount"] or own["gst_rate"]):
+		return own
+	parts = _empty_tax()
 	for tax in taxes or []:
-		head = blank(tax.get("account_head") or tax.get("description")).casefold()
-		detail = _loads(tax.get("item_wise_tax_detail"))
-		chosen = None
-		for key in keys:
-			if key in detail:
-				chosen = detail[key]
-				break
-		if chosen is None:
+		if not isinstance(tax, dict):
 			continue
-		rate, amount = _pair(chosen, tax.get("rate"))
-		if "igst" in head:
-			igst += amount
-		elif "cgst" in head:
-			cgst += amount
-		elif "sgst" in head or "utgst" in head:
-			sgst += amount
+		kind = _tax_kind(tax.get("account_head") or tax.get("description"))
+		raw = tax.get("item_wise_tax_detail")
+		if raw in (None, "", [], {}):
+			raw = tax.get("item_wise_tax_details")
+		rate, amount = _match_amount(_detail_rows(raw), item)
+		if not amount and not rate:
+			continue
+		if kind == "other":
+			parts["other"] += amount
 		else:
-			other += amount
-		if rate:
-			rates.append(rate)
-	return {
-		"cgst": round(cgst, 2),
-		"sgst": round(sgst, 2),
-		"igst": round(igst, 2),
-		"gst_amount": round(cgst + sgst + igst + other, 2),
-		"gst_rate": round(sum(rates), 2) if rates else 0.0,
-	}
+			parts[kind] += amount
+			if rate:
+				parts[f"{kind}_rate"] = rate
+	return _finish_tax(parts)
 
 
 def _date_text(batch_text, batch_meta, item) -> str:
@@ -300,6 +490,7 @@ def _date_text(batch_text, batch_meta, item) -> str:
 	if codes and batch_meta:
 		for code in codes:
 			meta = batch_meta.get(code) or {}
+			label = batch_code(code, item, batch_meta)
 			exp = show_date(meta.get("expiry_date")) or item_exp
 			mfg = show_date(meta.get("manufacturing_date")) or item_mfg
 			bits = []
@@ -308,7 +499,7 @@ def _date_text(batch_text, batch_meta, item) -> str:
 			if mfg:
 				bits.append("Mfg " + mfg)
 			if bits:
-				chunks.append((code + ": " if len(codes) > 1 else "") + " · ".join(bits))
+				chunks.append((label + ": " if len(codes) > 1 else "") + " · ".join(bits))
 		if chunks:
 			return "; ".join(chunks)
 	bits = []
@@ -336,7 +527,8 @@ def build_lines(doc, bundles=None, item_extras=None) -> list[dict]:
 	for index, item in enumerate(doc.get("items") or [], start=1):
 		item = item if isinstance(item, dict) else {}
 		bundle_name = blank(item.get("serial_and_batch_bundle"))
-		batch = resolve_batch_no(item, bundles.get(bundle_name) if bundle_name else None)
+		raw_batch = resolve_batch_no(item, bundles.get(bundle_name) if bundle_name else None)
+		batch = display_batch(raw_batch, item, batch_meta)
 		tax = line_tax(taxes, item)
 		taxable = item.get("net_amount")
 		if taxable in (None, ""):
@@ -353,7 +545,7 @@ def build_lines(doc, bundles=None, item_extras=None) -> list[dict]:
 				"item": blank(item.get("item_name") or item.get("item_code") or item.get("description")),
 				"hsn": blank(item.get("gst_hsn_code") or item.get("hsn_code")),
 				"batch": batch,
-				"expiry": _date_text(batch, batch_meta, item),
+				"expiry": _date_text(raw_batch, batch_meta, item),
 				"qty": _qty(item.get("qty"), item.get("uom") or item.get("stock_uom")),
 				"rate": inr(item.get("rate")),
 				"mrp": _mrp(item, extras),
@@ -364,6 +556,9 @@ def build_lines(doc, bundles=None, item_extras=None) -> list[dict]:
 				"cgst": tax["cgst"],
 				"sgst": tax["sgst"],
 				"igst": tax["igst"],
+				"cgst_rate": tax["cgst_rate"],
+				"sgst_rate": tax["sgst_rate"],
+				"igst_rate": tax["igst_rate"],
 				"total": round(money(taxable) + tax["gst_amount"], 2),
 			}
 		)
@@ -383,13 +578,26 @@ def hsn_summary(lines) -> list[dict]:
 		key = line.get("hsn") or "—"
 		row = grouped.setdefault(
 			key,
-			{"hsn": key, "taxable": 0.0, "cgst": 0.0, "sgst": 0.0, "igst": 0.0, "tax": 0.0},
+			{
+				"hsn": key,
+				"taxable": 0.0,
+				"cgst": 0.0,
+				"sgst": 0.0,
+				"igst": 0.0,
+				"tax": 0.0,
+				"cgst_rate": 0.0,
+				"sgst_rate": 0.0,
+				"igst_rate": 0.0,
+			},
 		)
 		row["taxable"] = round(row["taxable"] + money(line.get("taxable")), 2)
 		row["cgst"] = round(row["cgst"] + money(line.get("cgst")), 2)
 		row["sgst"] = round(row["sgst"] + money(line.get("sgst")), 2)
 		row["igst"] = round(row["igst"] + money(line.get("igst")), 2)
 		row["tax"] = round(row["tax"] + money(line.get("gst_amount")), 2)
+		for kind in ("cgst_rate", "sgst_rate", "igst_rate"):
+			if money(line.get(kind)):
+				row[kind] = money(line.get(kind))
 	return list(grouped.values())
 
 
@@ -479,6 +687,9 @@ def build_print_context(
 			ship = None
 	lines = build_lines(doc, bundles, item_extras)
 	balance = None if previous_balance in (None, "") else money(previous_balance)
+	grand = money(doc.get("rounded_total") or doc.get("grand_total"))
+	outstanding = doc.get("outstanding_amount")
+	received = None if outstanding in (None, "") else round(grand - money(outstanding), 2)
 	return {
 		"title": document_title(doc),
 		"name": blank(doc.get("name")),
@@ -492,8 +703,13 @@ def build_print_context(
 		"place_of_supply": blank(doc.get("place_of_supply")),
 		"in_words": blank(doc.get("in_words") or doc.get("base_in_words")),
 		"round_off": money(doc.get("rounding_adjustment")),
-		"grand_total": money(doc.get("rounded_total") or doc.get("grand_total")),
-		"outstanding": doc.get("outstanding_amount"),
+		"grand_total": grand,
+		"taxable": round(sum(money(line.get("taxable")) for line in lines), 2),
+		"cgst": round(sum(money(line.get("cgst")) for line in lines), 2),
+		"sgst": round(sum(money(line.get("sgst")) for line in lines), 2),
+		"igst": round(sum(money(line.get("igst")) for line in lines), 2),
+		"outstanding": None if outstanding in (None, "") else money(outstanding),
+		"received": received,
 		"previous_balance": balance,
 		"terms": blank(re.sub(r"<[^>]+>", " ", str(doc.get("terms") or ""))),
 		"bill": bill,
@@ -595,38 +811,69 @@ def _party_html(block) -> str:
 	return "".join(bits)
 
 
+def _td(text, kind="") -> str:
+	cls = f' class="{kind}"' if kind else ""
+	return f"<td{cls}>{_esc(text)}</td>"
+
+
+def _th(text, kind="") -> str:
+	cls = f' class="{kind}"' if kind else ""
+	return f"<th{cls}>{html.escape(text)}</th>"
+
+
+def _gst_text(line) -> str:
+	parts = []
+	for label, rate_key, amount_key in (
+		("CGST", "cgst_rate", "cgst"),
+		("SGST", "sgst_rate", "sgst"),
+		("IGST", "igst_rate", "igst"),
+	):
+		if line.get(amount_key) or line.get(rate_key):
+			parts.append(f"{label} {_rate(line.get(rate_key))} {inr(line.get(amount_key))}")
+	if parts:
+		return " · ".join(parts)
+	if line.get("gst_amount") or line.get("gst_rate"):
+		return f"{_rate(line.get('gst_rate'))} {inr(line.get('gst_amount'))}"
+	return "—"
+
+
+def _tax_cell(rate, amount) -> str:
+	if not amount and not rate:
+		return inr(0)
+	if rate:
+		return f"{_rate(rate)} {inr(amount)}"
+	return inr(amount)
+
+
 def _items(context) -> str:
 	lines = context.get("lines") or []
-	headers = ["S.No", "Item", "HSN/SAC", "Batch No"]
+	headers = [("S.No", "num"), ("Item", "item"), ("HSN", ""), ("Batch", "batch")]
 	if context.get("show_expiry"):
-		headers.append("Expiry / Mfg")
-	headers.extend(["Qty", "Rate"])
+		headers.append(("Exp / Mfg", "batch"))
+	headers.extend([("Qty", "num"), ("Rate", "num")])
 	if context.get("show_mrp"):
-		headers.append("MRP")
+		headers.append(("MRP", "num"))
 	if context.get("show_discount"):
-		headers.append("Discount")
-	headers.extend(["Taxable", "GST", "Total"])
-	head = "".join(f"<th>{html.escape(label)}</th>" for label in headers)
+		headers.append(("Disc", "num"))
+	headers.extend([("Taxable", "num"), ("GST", "gst"), ("Total", "num")])
+	head = "".join(_th(label, kind) for label, kind in headers)
 	body = []
 	for line in lines:
 		cells = [
-			str(line["sno"]),
-			line["item"] or "—",
-			line["hsn"] or "—",
-			line["batch"] or "—",
+			_td(str(line["sno"]), "num"),
+			_td(line["item"] or "—", "item"),
+			_td(line["hsn"] or "—"),
+			_td(line["batch"] or "—", "batch"),
 		]
 		if context.get("show_expiry"):
-			cells.append(line["expiry"] or "—")
-		cells.extend([line["qty"] or "—", line["rate"] or "—"])
+			cells.append(_td(line["expiry"] or "—", "batch"))
+		cells.extend([_td(line["qty"] or "—", "num"), _td(line["rate"] or "—", "num")])
 		if context.get("show_mrp"):
-			cells.append(line["mrp"] or "—")
+			cells.append(_td(line["mrp"] or "—", "num"))
 		if context.get("show_discount"):
-			cells.append(inr(line["discount"]) if line["discount"] else "—")
-		gst = "—"
-		if line["gst_amount"] or line["gst_rate"]:
-			gst = f"{_rate(line['gst_rate'])} · {inr(line['gst_amount'])}"
-		cells.extend([inr(line["taxable"]), gst, inr(line["total"])])
-		body.append("<tr>" + "".join(f"<td>{_esc(cell)}</td>" for cell in cells) + "</tr>")
+			cells.append(_td(inr(line["discount"]) if line["discount"] else "—", "num"))
+		cells.extend([_td(inr(line["taxable"]), "num"), _td(_gst_text(line), "gst"), _td(inr(line["total"]), "num")])
+		body.append("<tr>" + "".join(cells) + "</tr>")
 	if not body:
 		body.append(f'<tr><td colspan="{len(headers)}">No items</td></tr>')
 	return f'<table class="items"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
@@ -651,21 +898,29 @@ def _summary(context) -> str:
 	head = "".join(f"<th>{html.escape(label)}</th>" for label in headers)
 	body = []
 	for row in rows:
-		cells = [row["hsn"], inr(row["taxable"])]
+		cells = [_td(row["hsn"]), _td(inr(row["taxable"]), "num")]
 		if context.get("show_cgst"):
-			cells.extend([inr(row["cgst"]), inr(row["sgst"])])
+			cells.append(_td(_tax_cell(row.get("cgst_rate"), row["cgst"]), "num"))
+			cells.append(_td(_tax_cell(row.get("sgst_rate"), row["sgst"]), "num"))
 		if context.get("show_igst"):
-			cells.append(inr(row["igst"]))
-		cells.append(inr(row["tax"]))
-		body.append("<tr>" + "".join(f"<td>{_esc(cell)}</td>" for cell in cells) + "</tr>")
+			cells.append(_td(_tax_cell(row.get("igst_rate"), row["igst"]), "num"))
+		cells.append(_td(inr(row["tax"]), "num"))
+		body.append("<tr>" + "".join(cells) + "</tr>")
 	return f'<h3>Tax summary</h3><table class="tax"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
 
 
 def _totals(context) -> str:
 	rows = []
+	if context.get("taxable"):
+		rows.append(("Taxable", inr(context["taxable"])))
+	for label, key in (("CGST", "cgst"), ("SGST", "sgst"), ("IGST", "igst")):
+		if context.get(key):
+			rows.append((label, inr(context[key])))
 	if context.get("round_off"):
 		rows.append(("Round off", inr(context["round_off"])))
 	rows.append(("Total", inr(context.get("grand_total"))))
+	if context.get("received") is not None:
+		rows.append(("Received", inr(context["received"])))
 	outstanding = context.get("outstanding")
 	if outstanding not in (None, "") and blank(context.get("title")) in {"Tax Invoice", "Credit Note", "Purchase Bill", "Debit Note"}:
 		rows.append(("Balance due", inr(outstanding)))
@@ -685,6 +940,7 @@ def _notes(context) -> str:
 		("Bank", "bank_name"),
 		("Account name", "account_name"),
 		("Account no", "account_no"),
+		("Branch", "branch"),
 		("IFSC", "ifsc"),
 		("UPI", "upi"),
 	):
@@ -697,24 +953,29 @@ def _notes(context) -> str:
 
 
 _STYLE = """<style>
-.gst-invoice{font-family:Helvetica,Arial,sans-serif;color:#1c1917;font-size:12px;line-height:1.35}
-.gst-invoice h1,.gst-invoice h2,.gst-invoice h3{margin:0 0 4px}
-.gst-invoice h2{font-size:16px;letter-spacing:.04em;text-transform:uppercase}
-.gst-invoice header{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1c1917;padding-bottom:8px}
-.gst-invoice .logo{max-height:56px;max-width:120px}
+.gst-invoice{font-family:Helvetica,Arial,sans-serif;color:#1c1917;font-size:11px;line-height:1.25}
+.gst-invoice h1{font-size:16px;margin:0 0 2px}
+.gst-invoice h2{font-size:14px;margin:0;letter-spacing:.04em;text-transform:uppercase}
+.gst-invoice h3{font-size:12px;margin:8px 0 2px}
+.gst-invoice header{display:flex;gap:8px;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1c1917;padding-bottom:6px}
+.gst-invoice .logo{max-height:48px;max-width:96px}
 .gst-invoice p{margin:0}
 .gst-invoice span{color:#57534e}
-.gst-invoice .meta,.gst-invoice .parties{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:8px}
-.gst-invoice .meta div,.gst-invoice .party{min-width:140px;flex:1}
-.gst-invoice .party{border:1px solid #e7e5e4;border-radius:8px;padding:8px}
-.gst-invoice .qr{width:88px;height:88px}
-.gst-invoice table{width:100%;border-collapse:collapse;margin-top:8px}
-.gst-invoice th,.gst-invoice td{border:1px solid #e7e5e4;padding:4px;vertical-align:top;word-break:break-word}
+.gst-invoice .meta,.gst-invoice .parties{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:6px}
+.gst-invoice .meta div,.gst-invoice .party{min-width:120px;flex:1}
+.gst-invoice .party{border:1px solid #e7e5e4;border-radius:6px;padding:6px}
+.gst-invoice .qr{width:72px;height:72px}
+.gst-invoice table{width:100%;border-collapse:collapse;margin-top:6px;font-size:9px}
+.gst-invoice th,.gst-invoice td{border:1px solid #e7e5e4;padding:2px 3px;vertical-align:top}
+.gst-invoice td.item{width:22%}
+.gst-invoice td.batch,.gst-invoice th.batch{width:11%;font-size:8px}
+.gst-invoice td.gst,.gst-invoice th.gst{width:18%}
+.gst-invoice td.num,.gst-invoice th.num,.gst-invoice .totals td{white-space:nowrap;text-align:right}
 .gst-invoice thead th{background:#1c1917;color:#fff;font-weight:600}
 .gst-invoice .totals{width:auto;margin-left:auto;min-width:180px}
-.gst-invoice .totals th{background:transparent;color:#1c1917;text-align:left}
-.gst-invoice .words,.gst-invoice .terms,.gst-invoice .bank,.gst-invoice .sign{margin-top:8px}
-.gst-invoice .sign{text-align:right;margin-top:28px}
-@page{size:A4;margin:10mm}
+.gst-invoice .totals th{background:transparent;color:#1c1917;text-align:left;white-space:nowrap}
+.gst-invoice .words,.gst-invoice .terms,.gst-invoice .bank,.gst-invoice .sign{margin-top:6px}
+.gst-invoice .sign{text-align:right;margin-top:16px}
+@page{size:A4;margin:8mm}
 @media screen and (max-width:640px){.gst-invoice{font-size:11px}.gst-invoice header,.gst-invoice .parties{display:block}}
 </style>"""
