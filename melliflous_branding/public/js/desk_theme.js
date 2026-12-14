@@ -340,6 +340,7 @@
 	}
 
 	function paintReports() {
+		if (!document.querySelector(".dt-cell__content")) return;
 		const headers = {};
 		document.querySelectorAll(".dt-header .dt-cell, .dt-row-header .dt-cell").forEach((cell) => {
 			const index = cell.getAttribute("data-col-index");

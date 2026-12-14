@@ -19,14 +19,14 @@ STUCK_ORDER_DAYS = 3
 # invoiced distributor who had not typed a delivery note, including paid ones.
 STUCK_INVOICE_DAYS = 7
 LOOKBACK_DAYS = 180
-STAGE_FLOW = ("quotation", "sales_order", "invoiced", "goods_ready", "dispatched", "payment")
+STAGE_FLOW = ("quotation", "sales_order", "goods_ready", "invoiced", "dispatched", "payment")
 
 STAGES = (
 	{"key": "none", "label": "No activity yet", "colour": "slate", "hex": "#94a3b8", "tint": "#f8fafc"},
 	{"key": "quotation", "label": "Quotations", "colour": "slate", "hex": "#64748b", "tint": "#f1f5f9"},
 	{"key": "sales_order", "label": "Sales Order", "colour": "blue", "hex": "#2563eb", "tint": "#eff6ff"},
-	{"key": "invoiced", "label": "Invoiced", "colour": "indigo", "hex": "#4f46e5", "tint": "#eef2ff"},
 	{"key": "goods_ready", "label": "Goods Ready", "colour": "amber", "hex": "#d97706", "tint": "#fffbeb"},
+	{"key": "invoiced", "label": "Invoiced", "colour": "indigo", "hex": "#4f46e5", "tint": "#eef2ff"},
 	{"key": "dispatched", "label": "Dispatched", "colour": "teal", "hex": "#0f766e", "tint": "#f0fdfa"},
 	{"key": "payment", "label": "Payments", "colour": "green", "hex": "#15803d", "tint": "#f0fdf4"},
 )
@@ -156,6 +156,50 @@ DISPATCH_FIELD_DEFS = (
 	},
 )
 
+GOODS_READY_DATE_FIELD = {
+	"fieldname": "custom_goods_ready_date",
+	"label": "Goods Ready Date",
+	"fieldtype": "Date",
+	"insert_after": "custom_goods_ready",
+	"allow_on_submit": 1,
+	"description": "The day the goods were ready. This does not submit the order.",
+}
+
+GOODS_READY_SCHEDULED_FIELD = {
+	"fieldname": "custom_goods_ready_scheduled_date",
+	"label": "Goods Ready Scheduled",
+	"fieldtype": "Date",
+	"insert_after": "custom_goods_ready_date",
+	"allow_on_submit": 1,
+	"description": "A future day the goods are planned to be ready. The card stays in process until that day.",
+}
+
+ORDER_TRACK_FIELDS = (
+	GOODS_READY_DATE_FIELD,
+	GOODS_READY_SCHEDULED_FIELD,
+	{
+		"fieldname": "custom_dispatch_date",
+		"label": "Dispatch Date",
+		"fieldtype": "Date",
+		"insert_after": "custom_goods_ready_scheduled_date",
+		"allow_on_submit": 1,
+	},
+	{
+		"fieldname": "custom_eway_bill_no",
+		"label": "e-Way Bill No",
+		"fieldtype": "Data",
+		"insert_after": "custom_dispatch_date",
+		"allow_on_submit": 1,
+	},
+	{
+		"fieldname": "custom_vehicle_no",
+		"label": "Vehicle No",
+		"fieldtype": "Data",
+		"insert_after": "custom_eway_bill_no",
+		"allow_on_submit": 1,
+	},
+)
+
 GOODS_READY_FIELD = {
 	"fieldname": "custom_goods_ready",
 	"label": "Goods Ready",
@@ -169,7 +213,7 @@ PIPELINE_STAGE_FIELD = {
 	"fieldname": "custom_pipeline_stage",
 	"label": "Pipeline Stage",
 	"fieldtype": "Select",
-	"options": "\nquotation\nsales_order\ninvoiced\ngoods_ready\ndispatched\npayment\narchived",
+	"options": "\nquotation\nsales_order\ngoods_ready\ninvoiced\ndispatched\npayment\narchived",
 	"allow_on_submit": 1,
 	"hidden": 1,
 	"read_only": 1,
@@ -548,12 +592,10 @@ def derive_order(raw, today) -> dict | None:
 			payment_status = "overdue"
 		else:
 			stage = "dispatched"
+	elif billed or kind == "invoice":
+		stage = "invoiced"
 	elif goods_ready:
 		stage = "goods_ready"
-	elif billed:
-		stage = "invoiced"
-	elif kind == "invoice":
-		stage = "invoiced"
 	else:
 		stage = "sales_order"
 	override = normalize_stage(raw.get("pipeline_stage"))
@@ -665,6 +707,11 @@ def _present(raw, today, stage, doctype, stage_since, complete, payment_status, 
 		"dispatch_date": dispatch_date,
 		"vehicle": vehicle,
 		"dispatch_text": caption,
+		"goods_ready_date": as_date(raw.get("goods_ready_date")),
+		"scheduled_date": as_date(raw.get("scheduled_date")),
+		"eway_bill": clean_text(raw.get("eway_bill")),
+		"eway_pending": bool(dispatched and not clean_text(raw.get("eway_bill"))),
+		"scheduled_overdue": bool(as_date(raw.get("scheduled_date")) and as_date(raw.get("scheduled_date")) < today and not goods_ready),
 		"dn_name": clean_text(raw.get("dn_name")),
 		"events": events,
 	}
@@ -967,11 +1014,73 @@ def next_stage(stage) -> str:
 	return STAGE_FLOW[index + 1]
 
 
+def eway_defaults(invoice=None, log=None) -> dict:
+	"""e-Way bill and vehicle from a sales invoice, then from its e-Waybill log."""
+	invoice = invoice or {}
+	log = log or {}
+	eway = clean_text(
+		invoice.get("ewaybill")
+		or invoice.get("e_waybill")
+		or invoice.get("eway_bill_no")
+		or log.get("ewaybill")
+		or log.get("e_waybill")
+		or log.get("eway_bill_no")
+	)
+	vehicle = clean_text(invoice.get("vehicle_no") or log.get("vehicle_no") or log.get("vehicle"))
+	return {"eway_bill": eway, "vehicle_no": vehicle}
+
+
+def validate_stage_move(source, target) -> dict:
+	"""Refuse a forward move that skips a step or lacks its document. Backward is allowed."""
+	source = source or {}
+	current = normalize_stage(source.get("stage") or source.get("kind"))
+	raw = clean_text(target).casefold()
+	if raw == "clear":
+		return {"ok": True, "error": "", "offer_invoice": False, "backward": False, "target": current}
+	wanted = normalize_stage(target) or next_stage(current)
+	if wanted not in STAGE_FLOW:
+		return {"ok": False, "error": "Pick a pipeline stage.", "offer_invoice": False, "backward": False, "target": ""}
+	current_at = STAGE_FLOW.index(current) if current in STAGE_FLOW else -1
+	wanted_at = STAGE_FLOW.index(wanted)
+	if current_at >= 0 and wanted_at < current_at:
+		return {"ok": True, "error": "", "offer_invoice": False, "backward": True, "target": wanted}
+	steps = STAGE_FLOW[current_at + 1 : wanted_at + 1] if current_at >= 0 else (wanted,)
+	for step in steps:
+		problem = _stage_requirement(step, source, current_at)
+		if problem:
+			problem["target"] = wanted
+			return problem
+	return {"ok": True, "error": "", "offer_invoice": False, "backward": False, "target": wanted}
+
+
+def _stage_requirement(step, source, current_at) -> dict | None:
+	ready = flag(source.get("goods_ready")) or bool(clean_text(source.get("goods_ready_date")))
+	ready = ready or (current_at >= STAGE_FLOW.index("goods_ready"))
+	if step == "goods_ready" and not clean_text(source.get("goods_ready_date")) and not clean_text(source.get("scheduled_date")):
+		return {"ok": False, "error": "Enter the goods ready date.", "offer_invoice": False, "backward": False}
+	if step == "invoiced":
+		if not ready:
+			return {"ok": False, "error": "Mark the goods ready before invoicing.", "offer_invoice": False, "backward": False}
+		if not flag(source.get("has_submitted_invoice")):
+			return {
+				"ok": False,
+				"error": "A submitted sales invoice has to be linked before this order is invoiced.",
+				"offer_invoice": True,
+				"backward": False,
+			}
+	if step == "dispatched" and not clean_text(source.get("dispatch_date")):
+		return {"ok": False, "error": "Dispatch date is required.", "offer_invoice": False, "backward": False}
+	return None
+
+
 def stage_transition(source, target, today) -> dict:
 	"""What one click writes. The next document stays a draft. Nothing here submits."""
 	source = source or {}
 	current = normalize_stage(source.get("stage") or source.get("kind"))
 	raw_target = clean_text(target).casefold()
+	checked = validate_stage_move(source, target)
+	if not checked["ok"]:
+		raise ValueError(checked["error"])
 	blocked = payment_exit_error(current, target, source.get("outstanding"))
 	if blocked:
 		raise ValueError(blocked)
@@ -994,18 +1103,36 @@ def stage_transition(source, target, today) -> dict:
 	elif wanted == "sales_order" and doctype == "Quotation":
 		create = "Sales Order"
 	elif wanted == "invoiced" and doctype in {"Quotation", "Sales Order"}:
-		create = "Sales Invoice"
+		create = ""
 	elif wanted == "dispatched" and doctype in {"Sales Order", "Sales Invoice", "Quotation"}:
 		create = "Delivery Note"
 	elif wanted == "payment":
 		action = "receive_payment"
 	day = as_date(today) or date.today()
-	fields = {
-		"custom_pipeline_stage": "archived" if archive else wanted,
-		"custom_pipeline_stage_on": day.isoformat(),
-	}
-	if wanted in {"goods_ready", "dispatched"}:
-		fields["custom_goods_ready"] = 1
+	if wanted == "goods_ready" and clean_text(source.get("scheduled_date")) and not clean_text(source.get("goods_ready_date")):
+		wanted = current if current in STAGE_FLOW else "sales_order"
+		create = ""
+		fields = {
+			"custom_pipeline_stage": wanted,
+			"custom_pipeline_stage_on": day.isoformat(),
+			"custom_goods_ready_scheduled_date": clean_text(source.get("scheduled_date")),
+		}
+	else:
+		fields = {
+			"custom_pipeline_stage": "archived" if archive else wanted,
+			"custom_pipeline_stage_on": day.isoformat(),
+		}
+		if clean_text(source.get("goods_ready_date")):
+			fields["custom_goods_ready_date"] = clean_text(source.get("goods_ready_date"))
+			fields["custom_goods_ready"] = 1
+		if wanted in {"goods_ready", "dispatched"}:
+			fields["custom_goods_ready"] = 1
+		if clean_text(source.get("dispatch_date")):
+			fields["custom_dispatch_date"] = clean_text(source.get("dispatch_date"))
+		if clean_text(source.get("eway_bill")):
+			fields["custom_eway_bill_no"] = clean_text(source.get("eway_bill"))
+		if clean_text(source.get("vehicle_no")):
+			fields["custom_vehicle_no"] = clean_text(source.get("vehicle_no"))
 	return {
 		"source_doctype": doctype,
 		"source_name": clean_text(source.get("name")),
@@ -1019,6 +1146,14 @@ def stage_transition(source, target, today) -> dict:
 		"company": clean_text(source.get("company")),
 		"outstanding": money(source.get("outstanding")),
 		"archived": archive,
+		"offer_invoice": False,
+		"dates": {
+			"goods_ready": clean_text(source.get("goods_ready_date")),
+			"scheduled": clean_text(source.get("scheduled_date")),
+			"dispatch": clean_text(source.get("dispatch_date")),
+			"eway_bill": clean_text(source.get("eway_bill")),
+			"vehicle": clean_text(source.get("vehicle_no")),
+		},
 	}
 
 
@@ -1186,7 +1321,7 @@ def order_timeline(raw_orders, today) -> list:
 			ordered_keys.append(key)
 			best[key] = event
 			continue
-		# One row per invoice. Goods Ready replaces the earlier Invoiced line for the same voucher.
+		# One row per invoice. The later stage in the flow replaces the earlier line.
 		if rank.get(event.get("stage"), 0) >= rank.get(best[key].get("stage"), 0):
 			best[key] = event
 	collapsed = [best[key] for key in ordered_keys]

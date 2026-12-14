@@ -64,8 +64,35 @@
 	let navCache = null;
 	let hintsCache = null;
 
+	const NAV_TTL = 5 * 60 * 1000;
+
+	function navStoreKey() {
+		const user = (window.frappe && frappe.session && frappe.session.user) || "user";
+		return "hisab-nav-cache:" + user;
+	}
+
+	function readNavStore() {
+		try {
+			const parsed = JSON.parse(sessionStorage.getItem(navStoreKey()) || "null");
+			if (parsed && Date.now() - parsed.at < NAV_TTL) return parsed.nav;
+		} catch (error) {}
+		return null;
+	}
+
+	function writeNavStore(nav) {
+		try {
+			sessionStorage.setItem(navStoreKey(), JSON.stringify({ at: Date.now(), nav: nav }));
+		} catch (error) {}
+	}
+
 	function ensureNav(done) {
 		if (navCache) {
+			done(navCache);
+			return;
+		}
+		const stored = readNavStore();
+		if (stored) {
+			navCache = stored;
 			done(navCache);
 			return;
 		}
@@ -77,6 +104,7 @@
 			method: "melliflous_branding.hisab_shell_records.sidebar",
 			callback(response) {
 				navCache = (response && response.message) || { sections: [], create: [] };
+				writeNavStore(navCache);
 				done(navCache);
 			},
 			error() {
@@ -94,6 +122,14 @@
 		closeDrawer();
 		const options = Object.assign({}, link.filters || {}, link.options || {});
 		if (Object.keys(options).length) frappe.route_options = options;
+		if (link.kind === "new" && link.doctype === "Payment Entry" && window.melliflousAllocatePayment) {
+			const values = link.values || {};
+			window.melliflousAllocatePayment({
+				direction: values.payment_type === "Pay" ? "out" : "in",
+				party_type: values.party_type,
+			});
+			return;
+		}
 		if (link.kind === "new" && frappe.new_doc) {
 			frappe.new_doc(link.doctype, link.values || {});
 			return;
@@ -233,34 +269,145 @@
 		let timer = 0;
 		search.addEventListener("input", () => {
 			window.clearTimeout(timer);
-			timer = window.setTimeout(() => searchDesk(search.value), 180);
+			timer = window.setTimeout(() => {
+				applyMenuFilter(search.value);
+				searchDesk(search.value);
+			}, 180);
 		});
 		side.appendChild(search);
 		side.appendChild(results);
 		const navEl = document.createElement("div");
 		navEl.className = "hisab-nav";
+		const saved = readOpens();
 		(nav.sections || []).forEach((section) => {
 			const links = (section.links || []).filter(allowed);
 			if (!links.length) return;
 			const block = document.createElement("section");
-			block.className = "hisab-section";
+			const isHome = section.label === "Home";
+			block.className = "hisab-section" + (isHome ? " is-home" : "");
 			block.dataset.hisabSection = section.tone || "";
-			const label = document.createElement("span");
-			label.className = "hisab-nav-label";
-			label.textContent = section.label;
-			block.appendChild(label);
-			links.forEach((link) => {
-				const button = document.createElement("button");
-				button.type = "button";
-				button.textContent = link.label;
-				if (active(link, route)) button.classList.add("is-active");
-				button.addEventListener("click", () => openLink(link));
-				block.appendChild(button);
-			});
+			block.dataset.label = section.label || "";
+			block.dataset.home = isHome ? "1" : "0";
+			if (!isHome) {
+				const header = document.createElement("button");
+				header.type = "button";
+				header.className = "hisab-acc";
+				header.setAttribute("aria-expanded", "false");
+				const mark = document.createElement("span");
+				mark.className = "hisab-acc-mark";
+				mark.setAttribute("aria-hidden", "true");
+				const title = document.createElement("span");
+				title.className = "hisab-nav-label";
+				title.textContent = section.label;
+				const chev = document.createElement("span");
+				chev.className = "hisab-acc-chev";
+				chev.textContent = "▸";
+				header.appendChild(mark);
+				header.appendChild(title);
+				header.appendChild(chev);
+				const body = document.createElement("div");
+				body.className = "hisab-acc-body";
+				body.id = "hisab-acc-" + fold(section.label).replace(/[^a-z0-9]+/g, "-");
+				header.setAttribute("aria-controls", body.id);
+				const inner = document.createElement("div");
+				links.forEach((link) => inner.appendChild(linkButton(link, route)));
+				body.appendChild(inner);
+				header.addEventListener("click", (event) => {
+					event.preventDefault();
+					const next = !block.classList.contains("is-open");
+					setOpen(block, next);
+					rememberOpen(section.label, next);
+				});
+				block.appendChild(header);
+				block.appendChild(body);
+				const current = links.some((link) => active(link, route));
+				setOpen(block, current || saved[section.label] === 1);
+				if (current) rememberOpen(section.label, true);
+			} else {
+				links.forEach((link) => block.appendChild(linkButton(link, route)));
+			}
 			navEl.appendChild(block);
 		});
 		side.appendChild(navEl);
+		side.dataset.ready = "1";
 		document.body.classList.toggle("hisab-side-collapsed", collapsed() && window.matchMedia("(min-width: 900px)").matches);
+	}
+
+	function linkButton(link, route) {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = "hisab-link";
+		button.textContent = link.label;
+		if (active(link, route)) button.classList.add("is-active");
+		button.addEventListener("click", () => openLink(link));
+		return button;
+	}
+
+	function setOpen(block, open) {
+		block.classList.toggle("is-open", !!open);
+		const header = block.querySelector(".hisab-acc");
+		const chev = block.querySelector(".hisab-acc-chev");
+		if (header) header.setAttribute("aria-expanded", open ? "true" : "false");
+		if (chev) chev.textContent = open ? "▾" : "▸";
+	}
+
+	function openKey() {
+		const user = (window.frappe && frappe.session && frappe.session.user) || "user";
+		return "hisab-side-open:" + user;
+	}
+
+	function readOpens() {
+		try {
+			return JSON.parse(localStorage.getItem(openKey()) || "{}");
+		} catch (error) {
+			return {};
+		}
+	}
+
+	function rememberOpen(label, open) {
+		const all = readOpens();
+		all[label] = open ? 1 : 0;
+		try {
+			localStorage.setItem(openKey(), JSON.stringify(all));
+		} catch (error) {}
+	}
+
+	function applyMenuFilter(query) {
+		const needle = fold(query);
+		document.querySelectorAll("#hisab-sidebar .hisab-section").forEach((block) => {
+			let shown = 0;
+			block.querySelectorAll(".hisab-link").forEach((button) => {
+				const hit = !needle || fold(button.textContent).indexOf(needle) !== -1 || fold(block.dataset.label).indexOf(needle) !== -1;
+				button.hidden = !hit;
+				if (hit) shown += 1;
+			});
+			block.hidden = shown === 0;
+			if (needle && shown && block.dataset.home !== "1") setOpen(block, true);
+			if (!needle && block.dataset.home !== "1") {
+				const saved = readOpens();
+				const current = !!block.querySelector(".hisab-link.is-active");
+				setOpen(block, current || saved[block.dataset.label] === 1);
+			}
+		});
+	}
+
+	function updateActive(route) {
+		document.querySelectorAll("#hisab-sidebar .hisab-link").forEach((button) => button.classList.remove("is-active"));
+		document.querySelectorAll("#hisab-sidebar .hisab-section").forEach((block) => {
+			let current = false;
+			block.querySelectorAll(".hisab-link").forEach((button) => {
+				const label = fold(button.textContent);
+				const match = (window._hisabNavLinks || []).some((link) => fold(link.label) === label && active(link, route));
+				if (match) {
+					button.classList.add("is-active");
+					current = true;
+				}
+			});
+			if (current && block.dataset.home !== "1") {
+				setOpen(block, true);
+				rememberOpen(block.dataset.label, true);
+			}
+		});
 	}
 
 	function mountBack(kind) {
@@ -314,10 +461,15 @@
 		return width;
 	}
 
+	let measuredDock = 0;
 	function applyDock() {
 		const mobile = window.matchMedia("(max-width: 899px)").matches;
-		const width = mobile ? 0 : measureDock() || 40;
-		document.documentElement.style.setProperty("--dock-width", width + "px");
+		if (mobile) {
+			document.documentElement.style.setProperty("--dock-width", "0px");
+			return;
+		}
+		if (!measuredDock) measuredDock = measureDock() || 40;
+		document.documentElement.style.setProperty("--dock-width", measuredDock + "px");
 	}
 
 	function refreshShell() {
@@ -334,7 +486,18 @@
 			document.querySelectorAll(".hisab-backbar").forEach((node) => node.remove());
 			return;
 		}
+		const side = document.getElementById("hisab-sidebar");
+		if (side && side.dataset.ready === "1") {
+			updateActive(routeNow());
+			mountBack(kind);
+			window.setTimeout(() => mountBack(shellKind(routeNow())), 250);
+			return;
+		}
 		ensureNav((nav) => {
+			window._hisabNavLinks = [];
+			(nav.sections || []).forEach((section) => {
+				(section.links || []).forEach((link) => window._hisabNavLinks.push(link));
+			});
 			mount(nav, routeNow());
 			mountBack(shellKind(routeNow()));
 			window.setTimeout(() => mountBack(shellKind(routeNow())), 250);
@@ -393,7 +556,10 @@
 		}
 		if (!window._hisabDockResize) {
 			window._hisabDockResize = true;
-			window.addEventListener("resize", applyDock);
+			window.addEventListener("resize", () => {
+				measuredDock = 0;
+				applyDock();
+			});
 		}
 	}
 
@@ -401,4 +567,29 @@
 	else boot();
 
 	window.hisabShellKind = shellKind;
+
+	window.melliflousCachedPage = function (key, method, args, onData, ttl, onEmpty) {
+		const storageKey = "hisab-page:" + key;
+		let cached = null;
+		try {
+			cached = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+		} catch (error) {
+			cached = null;
+		}
+		const fresh = cached && Date.now() - cached.at < (ttl || 60000);
+		if (cached && cached.data) onData(cached.data);
+		else if (onEmpty) onEmpty();
+		if (fresh || !window.frappe || !frappe.call) return;
+		frappe.call({
+			method: method,
+			args: args,
+			callback(response) {
+				const data = (response && response.message) || {};
+				try {
+					sessionStorage.setItem(storageKey, JSON.stringify({ at: Date.now(), data: data }));
+				} catch (error) {}
+				onData(data);
+			},
+		});
+	};
 })();

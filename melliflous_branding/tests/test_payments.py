@@ -6,7 +6,12 @@ from pathlib import Path
 
 from melliflous_branding.payments import (
 	allocate_oldest,
+	apply_payment_accounts,
+	auto_allocate,
+	check_allocations,
+	keep_cash_movement,
 	match_mode,
+	payment_accounts,
 	resolve_payment_company,
 	validate_receipt,
 )
@@ -99,3 +104,71 @@ class TestReceivePayment(unittest.TestCase):
 		self.assertIn("state.customer", card)
 		self.assertIn("frappe.confirm", dialog)
 		self.assertIn("custom_van", records)
+		self.assertNotIn("doc.party_account", records)
+		self.assertIn("get_party_account", records)
+		self.assertIn("paid_from", records)
+		self.assertIn("paid_to", records)
+		self.assertIn("before_validate", (PACKAGE / "hooks.py").read_text())
+
+	def test_hrms_receive_uses_paid_from_not_party_account(self):
+		class EmployeePaymentEntry:
+			"""Stand-in for the HRMS override, which has no party_account field."""
+
+			def __init__(self):
+				object.__setattr__(self, "payment_type", "Receive")
+				object.__setattr__(self, "party_type", "Customer")
+				object.__setattr__(self, "party", "Anil Traders")
+				object.__setattr__(self, "company", "Melliflous")
+				object.__setattr__(self, "paid_from", "")
+				object.__setattr__(self, "paid_to", "")
+				object.__setattr__(self, "doctype", "Payment Entry")
+
+			def __getattribute__(self, name):
+				if name == "party_account" and "party_account" not in object.__getattribute__(self, "__dict__"):
+					raise AttributeError("'EmployeePaymentEntry' object has no attribute 'party_account'")
+				return object.__getattribute__(self, name)
+
+		doc = EmployeePaymentEntry()
+		with self.assertRaises(AttributeError):
+			doc.party_account
+		accounts = apply_payment_accounts(doc, "Debtors - MIMT", "Cash - MIMT")
+		self.assertEqual(accounts["paid_from"], "Debtors - MIMT")
+		self.assertEqual(accounts["paid_to"], "Cash - MIMT")
+		self.assertEqual(doc.paid_from, "Debtors - MIMT")
+		self.assertEqual(doc.paid_to, "Cash - MIMT")
+		self.assertEqual(doc.party_account, "Debtors - MIMT")
+		pay = EmployeePaymentEntry()
+		pay.payment_type = "Pay"
+		self.assertEqual(payment_accounts("Pay", "Creditors - MIMT", "Bank - MIMT"), {"paid_from": "Bank - MIMT", "paid_to": "Creditors - MIMT"})
+		apply_payment_accounts(pay, "Creditors - MIMT", "Bank - MIMT")
+		self.assertEqual(pay.paid_from, "Bank - MIMT")
+		self.assertEqual(pay.paid_to, "Creditors - MIMT")
+
+	def test_allocations_oldest_first_and_references(self):
+		invoices = [
+			{"name": "SI-NEW", "doctype": "Sales Invoice", "date": "2026-12-02", "outstanding": 100},
+			{"name": "SI-OLD", "doctype": "Sales Invoice", "date": "2026-11-01", "outstanding": 40},
+			{"name": "CN-1", "doctype": "Sales Invoice", "date": "2026-10-01", "outstanding": -10},
+		]
+		chosen = auto_allocate(50, invoices)
+		by_name = {row["name"]: row["allocated"] for row in chosen}
+		self.assertEqual(by_name["CN-1"], -10)
+		self.assertEqual(by_name["SI-OLD"], 40)
+		self.assertEqual(by_name["SI-NEW"], 20)
+		checked = check_allocations(50, invoices, chosen)
+		self.assertTrue(checked["ok"])
+		self.assertEqual(checked["allocated"], 50)
+		self.assertEqual(checked["unallocated"], 0)
+		self.assertEqual(checked["references"][0]["reference_doctype"], "Sales Invoice")
+		over = check_allocations(10, invoices, [{"name": "SI-OLD", "allocated": 40}])
+		self.assertFalse(over["ok"])
+		self.assertFalse(keep_cash_movement({"doctype": "Quotation", "name": "QTN-1"}))
+		self.assertFalse(keep_cash_movement({"doctype": "Sales Invoice", "name": "SI-1", "is_pos": 0, "is_paid": 0}))
+		self.assertTrue(keep_cash_movement({"doctype": "Sales Invoice", "name": "SI-POS", "is_pos": 1}))
+		self.assertTrue(keep_cash_movement({"doctype": "Payment Entry", "name": "PE-1"}))
+		self.assertTrue(keep_cash_movement({"doctype": "Journal Entry", "name": "JE-1"}))
+		self.assertTrue(keep_cash_movement({"doctype": "Cash Transfer", "name": "CT-1"}))
+		money_rows = (PACKAGE / "desk_ux_records.py").read_text().split("def _money_rows", 1)[1].split("\ndef ", 1)[0]
+		self.assertNotIn("Quotation", money_rows)
+		self.assertIn("is_pos", money_rows)
+		self.assertIn("Journal Entry", money_rows)

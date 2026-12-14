@@ -19,11 +19,19 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 		return frappe.defaults.get_user_default("division") || "";
 	}
 	function load() {
+		const key = ["cash", company(), division()].join(":");
+		const apply = (data) => draw(data || {});
+		if (window.melliflousCachedPage) {
+			window.melliflousCachedPage(key, "melliflous_branding.desk_ux_records.load_cashbook", { company: company(), division: division() }, apply, 60000, () => {
+				root.innerHTML = '<div class="hisab-skel"></div>';
+			});
+			return;
+		}
 		frappe.call({
 			method: "melliflous_branding.desk_ux_records.load_cashbook",
 			args: { company: company(), division: division() },
 			callback(response) {
-				draw((response && response.message) || {});
+				apply((response && response.message) || {});
 			},
 		});
 	}
@@ -36,11 +44,11 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 		(accounts.bank || []).forEach((row) => root.appendChild(line(row.account + " · " + format_currency(row.balance || 0))));
 		if (!(accounts.bank || []).length) {
 			const hint = document.createElement("p");
-			hint.textContent = __("No Bank or UPI account yet. Add one in the Chart of Accounts.");
+			hint.textContent = __("No Bank or UPI account yet.");
 			const add = document.createElement("button");
 			add.type = "button";
 			add.textContent = __("Add Bank / UPI account");
-			add.addEventListener("click", () => frappe.new_doc("Account", { company: company(), account_type: "Bank" }));
+			add.addEventListener("click", () => addMoneyAccount());
 			hint.appendChild(document.createElement("br"));
 			hint.appendChild(add);
 			root.appendChild(hint);
@@ -99,6 +107,18 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 		];
 		if (kind === "transfer") fields.push({ fieldname: "second_account", fieldtype: "Select", label: __("To account"), options: accounts.join("\n") }, { fieldname: "van_holder", fieldtype: "Data", label: __("Van cash holder") });
 		if (kind === "expense") fields.push({ fieldname: "expense_account", fieldtype: "Link", label: __("Expense account"), options: "Account" });
+		if (kind === "money_in" || kind === "money_out") {
+			if (window.melliflousAllocatePayment) {
+				window.melliflousAllocatePayment({
+					direction: kind === "money_out" ? "out" : "in",
+					company: company(),
+					onSaved() {
+						load();
+					},
+				});
+				return;
+			}
+		}
 		if (kind !== "transfer") {
 			fields.push({ fieldname: "party_type", fieldtype: "Select", label: __("Party type"), options: "Customer\nSupplier", default: kind === "money_out" ? "Supplier" : "Customer" });
 			fields.push({ fieldname: "party", fieldtype: "Dynamic Link", label: __("Party"), options: "party_type" });
@@ -114,6 +134,27 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 					method: "melliflous_branding.desk_ux_records.cashbook_entry",
 					args: Object.assign({ kind: kind, company: company(), division: division() }, values),
 					callback() {
+						load();
+					},
+				});
+			},
+		});
+		dialog.show();
+	}
+	function addMoneyAccount() {
+		const dialog = new frappe.ui.Dialog({
+			title: __("Add Bank / UPI account"),
+			fields: [
+				{ fieldname: "account_name", fieldtype: "Data", label: __("Account name"), reqd: 1 },
+				{ fieldname: "kind", fieldtype: "Select", label: __("Type"), options: "Bank\nCash\nUPI", default: "Bank", reqd: 1 },
+			],
+			primary_action_label: __("Save"),
+			primary_action(values) {
+				frappe.call({
+					method: "melliflous_branding.desk_ux_records.create_money_account",
+					args: { company: company(), account_name: values.account_name, kind: values.kind },
+					callback() {
+						dialog.hide();
 						load();
 					},
 				});

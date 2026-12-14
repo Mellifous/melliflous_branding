@@ -9,6 +9,7 @@ from melliflous_branding.card_access import match_request
 from melliflous_branding.pipeline import (
 	DISPATCH_FIELD_DEFS,
 	GOODS_READY_FIELD,
+	ORDER_TRACK_FIELDS,
 	PAYMENT_COLOURS,
 	STAGES,
 	WATCHED_DOCTYPES,
@@ -20,6 +21,7 @@ from melliflous_branding.pipeline import (
 	delivery_note_draft,
 	build_invoice_payment_details,
 	derive_order,
+	eway_defaults,
 	dispatch_caption,
 	dispatch_sources,
 	documents_for_order,
@@ -28,6 +30,7 @@ from melliflous_branding.pipeline import (
 	payment_exit_error,
 	primary_from_documents,
 	stage_transition,
+	validate_stage_move,
 	progress_tone,
 	secondary_figures,
 	target_progress,
@@ -114,8 +117,8 @@ class PipelineStageTests(unittest.TestCase):
 			),
 			TODAY,
 		)
-		self.assertEqual(ready["stage"], "goods_ready")
-		self.assertEqual(ready["colour"], "amber")
+		self.assertEqual(ready["stage"], "invoiced")
+		self.assertEqual(ready["colour"], "indigo")
 		self.assertFalse(ready["stuck"])
 
 		left = derive_order(
@@ -222,7 +225,7 @@ class PipelineStageTests(unittest.TestCase):
 			),
 			TODAY,
 		)
-		self.assertEqual(draft_note["stage"], "goods_ready")
+		self.assertEqual(draft_note["stage"], "invoiced")
 
 	def test_the_board_puts_a_distributor_on_the_latest_open_order(self):
 		board = build_pipeline(
@@ -481,11 +484,8 @@ class PipelineStageTests(unittest.TestCase):
 							name="SO-PACK",
 							customer="Pack Shop",
 							date="2026-11-18",
-							billed=1,
-							invoice_name="SI-PACK",
-							invoice_date="2026-11-18",
+							billed=0,
 							outstanding=800,
-							due_date="2026-12-28",
 							goods_ready=1,
 							goods_ready_on="2026-11-19",
 							amount=800,
@@ -667,8 +667,11 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertEqual(paid["payment_status"], "paid")
 		self.assertTrue(paid["complete"])
 		self.assertFalse(paid["stuck"])
-		self.assertEqual(next_stage("invoiced"), "goods_ready")
+		self.assertEqual(next_stage("sales_order"), "goods_ready")
+		self.assertEqual(next_stage("goods_ready"), "invoiced")
+		self.assertEqual(next_stage("invoiced"), "dispatched")
 		self.assertEqual(next_stage("payment"), "payment")
+		self.assertEqual([row["key"] for row in STAGES if row["key"] != "none"], ["quotation", "sales_order", "goods_ready", "invoiced", "dispatched", "payment"])
 		drafted = stage_transition(
 			{"doctype": "Quotation", "name": "QTN-1", "stage": "quotation", "customer": "Anil Traders", "company": "Foods"},
 			"",
@@ -903,7 +906,7 @@ class PaymentStageTests(unittest.TestCase):
 		)
 		names = [row["name"] for row in events if row["name"] == "SI/337"]
 		self.assertEqual(len(names), 1)
-		self.assertEqual(events[0]["text"], "Goods ready")
+		self.assertEqual(events[0]["text"], "Invoiced")
 
 	def test_quotations_are_not_primary_achieved(self):
 		self.assertEqual(
@@ -993,6 +996,99 @@ class PaymentStageTests(unittest.TestCase):
 		self.assertIn("Collected", page)
 		self.assertIn("applyOptimisticMove", page)
 		self.assertNotIn("loadPipeline();", page.split("function moveStage", 1)[1].split("function openInvoicePayments", 1)[0])
+
+
+class StageRuleTests(unittest.TestCase):
+	def test_invoice_requires_goods_ready_and_a_submitted_invoice(self):
+		source = {"doctype": "Sales Order", "name": "SO-1", "stage": "sales_order"}
+		blocked = validate_stage_move(source, "invoiced")
+		self.assertFalse(blocked["ok"])
+		self.assertIn("goods ready", blocked["error"])
+		ready = dict(source, goods_ready=1, goods_ready_date="2026-12-01")
+		missing = validate_stage_move(ready, "invoiced")
+		self.assertFalse(missing["ok"])
+		self.assertTrue(missing["offer_invoice"])
+		self.assertIn("submitted sales invoice", missing["error"])
+		with self.assertRaises(ValueError):
+			stage_transition(ready, "invoiced", TODAY)
+		moved = stage_transition(dict(ready, has_submitted_invoice=1), "invoiced", TODAY)
+		self.assertEqual(moved["target"], "invoiced")
+		self.assertEqual(moved["create"], "")
+
+	def test_forward_skip_is_blocked_and_backward_is_allowed(self):
+		source = {"doctype": "Sales Order", "name": "SO-1", "stage": "sales_order"}
+		self.assertFalse(validate_stage_move(source, "dispatched")["ok"])
+		back = validate_stage_move(
+			{"doctype": "Sales Order", "stage": "invoiced", "has_submitted_invoice": 1, "goods_ready": 1},
+			"sales_order",
+		)
+		self.assertTrue(back["ok"])
+		self.assertTrue(back["backward"])
+		moved = stage_transition(back and {"doctype": "Sales Order", "name": "SO-1", "stage": "invoiced"}, "sales_order", TODAY)
+		self.assertEqual(moved["target"], "sales_order")
+
+	def test_goods_ready_takes_a_date_or_stays_scheduled(self):
+		source = {"doctype": "Sales Order", "name": "SO-1", "stage": "sales_order"}
+		with self.assertRaises(ValueError):
+			stage_transition(source, "goods_ready", TODAY)
+		dated = stage_transition(dict(source, goods_ready_date="2026-12-14"), "goods_ready", TODAY)
+		self.assertEqual(dated["target"], "goods_ready")
+		self.assertEqual(dated["fields"]["custom_goods_ready_date"], "2026-12-14")
+		scheduled = stage_transition(dict(source, scheduled_date="2026-12-20"), "goods_ready", TODAY)
+		self.assertEqual(scheduled["target"], "sales_order")
+		self.assertEqual(scheduled["fields"]["custom_goods_ready_scheduled_date"], "2026-12-20")
+		self.assertNotIn("custom_goods_ready", scheduled["fields"])
+
+	def test_dispatch_date_is_required_and_eway_may_be_blank(self):
+		source = {
+			"doctype": "Sales Invoice",
+			"name": "SI-1",
+			"stage": "invoiced",
+			"has_submitted_invoice": 1,
+			"goods_ready": 1,
+			"goods_ready_date": "2026-12-01",
+		}
+		with self.assertRaises(ValueError):
+			stage_transition(source, "dispatched", TODAY)
+		moved = stage_transition(dict(source, dispatch_date="2026-12-14"), "dispatched", TODAY)
+		self.assertEqual(moved["target"], "dispatched")
+		self.assertEqual(moved["fields"]["custom_dispatch_date"], "2026-12-14")
+		self.assertNotIn("custom_eway_bill_no", moved["fields"])
+		with_bill = stage_transition(dict(source, dispatch_date="2026-12-14", eway_bill="123", vehicle_no="BR01"), "dispatched", TODAY)
+		self.assertEqual(with_bill["fields"]["custom_eway_bill_no"], "123")
+		self.assertEqual(with_bill["fields"]["custom_vehicle_no"], "BR01")
+
+	def test_cards_keep_the_recorded_dates(self):
+		waiting = derive_order(order(kind="sales_order", name="SO-WAIT", date="2026-12-01", scheduled_date="2026-11-30"), TODAY)
+		self.assertEqual(waiting["stage"], "sales_order")
+		self.assertTrue(waiting["scheduled_overdue"])
+		packed = derive_order(
+			order(
+				kind="sales_order",
+				name="SO-OUT",
+				date="2026-12-01",
+				goods_ready=1,
+				goods_ready_date="2026-12-02",
+				dispatched=1,
+				dn_docstatus=1,
+				dispatch_date="2026-12-03",
+				eway_bill="",
+			),
+			TODAY,
+		)
+		self.assertEqual(packed["goods_ready_date"], date(2026, 12, 2))
+		self.assertEqual(packed["dispatch_date"], date(2026, 12, 3))
+		self.assertTrue(packed["eway_pending"])
+		self.assertEqual(eway_defaults({"ewaybill": "111", "vehicle_no": "BR1"}, {"ewaybill": "222"})["eway_bill"], "111")
+		self.assertEqual(eway_defaults({}, {"eway_bill_no": "222", "vehicle_no": "MH1"}), {"eway_bill": "222", "vehicle_no": "MH1"})
+		names = {row["fieldname"] for row in ORDER_TRACK_FIELDS}
+		self.assertIn("custom_goods_ready_date", names)
+		self.assertIn("custom_goods_ready_scheduled_date", names)
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		self.assertIn("goods_ready", page.split("PIPE_FLOW", 1)[1][:120])
+		self.assertIn("Create invoice", page)
+		self.assertIn("E-way pending", page)
+		self.assertIn("Dispatch date", page)
 
 
 def _bill(doctype, name, customer, amount, docstatus=1):

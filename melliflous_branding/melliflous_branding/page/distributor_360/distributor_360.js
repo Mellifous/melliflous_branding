@@ -3301,6 +3301,8 @@
 			if (order.stuck) orderBits.push(__("Stuck"));
 			if (order.settled) orderBits.push(__("Settled"));
 			row.appendChild(el("div", "pipe-meta", orderBits.filter(Boolean).join(" · ")));
+			const marks = stageMarks(order);
+			if (marks) row.appendChild(marks);
 			if ((order.stage || card.stage) === "payment" || order.payment_status) row.appendChild(settlementLine(order, data));
 			const actions = el("div", "pipe-actions");
 			actions.addEventListener("click", (event) => event.stopPropagation());
@@ -3330,7 +3332,7 @@
 			if (data.can_dispatch && ["sales_order", "invoiced", "goods_ready"].includes(order.stage || card.stage)) {
 				const button = pill(__("Dispatch"), "stock", (event) => {
 					event.stopPropagation();
-					openDispatch([{ doctype: order.doctype, name: order.name, label: order.name }]);
+					moveStage(card, order, "dispatched");
 				});
 				button.style.minHeight = "44px";
 				actions.appendChild(button);
@@ -3357,7 +3359,7 @@
 			return select;
 		}
 
-		const PIPE_FLOW = ["quotation", "sales_order", "invoiced", "goods_ready", "dispatched", "payment"];
+		const PIPE_FLOW = ["quotation", "sales_order", "goods_ready", "invoiced", "dispatched", "payment"];
 
 		function settlementLine(order, data) {
 			const collected = Number(order.collected || 0);
@@ -3462,6 +3464,30 @@
 			}, 1200);
 		}
 
+		function dayMonth(iso) {
+			const parts = String(iso || "").slice(0, 10).split("-");
+			if (parts.length < 3 || parts[0].length < 4) return "";
+			return `${parts[2]}-${parts[1]}`;
+		}
+
+		function stageMarks(order) {
+			const bits = [];
+			if (order.goods_ready_date) bits.push(__("Ready {0}", [dayMonth(order.goods_ready_date)]));
+			else if (order.scheduled_date) bits.push(__("Scheduled {0}", [dayMonth(order.scheduled_date)]));
+			if (order.dispatch_date && (order.stage === "dispatched" || order.stage === "payment")) bits.push(__("Dispatched {0}", [dayMonth(order.dispatch_date)]));
+			if (order.eway_bill) bits.push(__("EWB {0}", [order.eway_bill]));
+			else if (order.eway_pending) bits.push(__("E-way pending"));
+			if (!bits.length) return null;
+			const line = el("div", "pipe-meta", bits.join(" · "));
+			if (order.scheduled_overdue) line.style.color = "#dc2626";
+			return line;
+		}
+
+		function todayIso() {
+			if (window.frappe && frappe.datetime && frappe.datetime.get_today) return frappe.datetime.get_today();
+			return new Date().toISOString().slice(0, 10);
+		}
+
 		function moveStage(card, order, target) {
 			const doctype = (order && order.doctype) || card.order_doctype;
 			const name = (order && order.name) || card.order_no;
@@ -3471,19 +3497,148 @@
 				show(blocked, true);
 				return;
 			}
+			const current = (order && order.stage) || (card && card.stage) || "";
+			const dest = target && target !== "clear" ? target : target === "clear" ? "clear" : nextPipeStage(current);
+			const back = dest !== "clear" && PIPE_FLOW.indexOf(current) >= 0 && PIPE_FLOW.indexOf(dest) >= 0 && PIPE_FLOW.indexOf(dest) < PIPE_FLOW.indexOf(current);
+			if (back && window.frappe && frappe.confirm) {
+				frappe.confirm(__("Move this card back to {0}?", [stageLabel(pipelinePayload, dest)]), () => sendMove(card, order, target, {}));
+				return;
+			}
+			if (dest === "goods_ready") {
+				askGoodsReady(card, order, target);
+				return;
+			}
+			if (dest === "dispatched") {
+				askDispatch(card, order, target);
+				return;
+			}
+			sendMove(card, order, target, {});
+		}
+
+		function askGoodsReady(card, order, target) {
+			if (!window.frappe || !frappe.ui || !frappe.ui.Dialog) {
+				sendMove(card, order, target, { goods_ready_date: todayIso() });
+				return;
+			}
+			const dialog = new frappe.ui.Dialog({
+				title: __("Goods ready"),
+				fields: [
+					{ fieldname: "goods_ready_date", fieldtype: "Date", label: __("Goods ready date"), default: todayIso() },
+					{ fieldname: "scheduled_date", fieldtype: "Date", label: __("Schedule for date"), description: __("A future date keeps the card in process.") },
+				],
+				primary_action_label: __("Save"),
+				primary_action(values) {
+					const ready = values.goods_ready_date || "";
+					const scheduled = values.scheduled_date || "";
+					if (scheduled && !ready) {
+						if (scheduled <= todayIso()) {
+							frappe.msgprint(__("Schedule for a future date, or enter the goods ready date."));
+							return;
+						}
+						dialog.hide();
+						sendMove(card, order, "goods_ready", { scheduled_date: scheduled });
+						return;
+					}
+					if (!ready) {
+						frappe.msgprint(__("Enter the goods ready date."));
+						return;
+					}
+					dialog.hide();
+					sendMove(card, order, target || "goods_ready", { goods_ready_date: ready });
+				},
+			});
+			dialog.show();
+		}
+
+		function askDispatch(card, order, target) {
+			const open = (hints) => {
+				const found = hints || {};
+				if (!window.frappe || !frappe.ui || !frappe.ui.Dialog) {
+					sendMove(card, order, target, { dispatch_date: todayIso(), eway_bill: found.eway_bill || "", vehicle_no: found.vehicle_no || "" });
+					return;
+				}
+				const dialog = new frappe.ui.Dialog({
+					title: __("Dispatched"),
+					fields: [
+						{ fieldname: "dispatch_date", fieldtype: "Date", label: __("Dispatch date"), reqd: 1, default: todayIso() },
+						{ fieldname: "eway_bill", fieldtype: "Data", label: __("E-way bill no"), default: found.eway_bill || order.eway_bill || "" },
+						{ fieldname: "vehicle_no", fieldtype: "Data", label: __("Vehicle no"), default: found.vehicle_no || order.vehicle || "" },
+					],
+					primary_action_label: __("Save"),
+					primary_action(values) {
+						if (!values.dispatch_date) {
+							frappe.msgprint(__("Dispatch date is required."));
+							return;
+						}
+						dialog.hide();
+						sendMove(card, order, target || "dispatched", {
+							dispatch_date: values.dispatch_date,
+							eway_bill: values.eway_bill || "",
+							vehicle_no: values.vehicle_no || "",
+						});
+					},
+				});
+				dialog.show();
+			};
+			frappe.call({
+				method: "melliflous_branding.pipeline_records.dispatch_hints",
+				args: { source_doctype: (order && order.doctype) || card.order_doctype, source_name: (order && order.name) || card.order_no },
+				callback(response) {
+					open((response && response.message) || {});
+				},
+				error() {
+					open({});
+				},
+			});
+		}
+
+		function offerInvoice(card, order, text) {
+			const doctype = (order && order.doctype) || card.order_doctype;
+			const name = (order && order.name) || card.order_no;
+			if (!window.frappe || !frappe.ui || !frappe.ui.Dialog) {
+				show(text, true);
+				return;
+			}
+			const dialog = new frappe.ui.Dialog({
+				title: __("Invoice needed"),
+				fields: [{ fieldname: "note", fieldtype: "HTML", options: `<p>${text}</p>` }],
+				primary_action_label: __("Create invoice"),
+				primary_action() {
+					dialog.hide();
+					frappe.call({
+						method: "melliflous_branding.pipeline_records.draft_sales_invoice",
+						args: { source_doctype: doctype, source_name: name },
+						callback(response) {
+							const created = (response && response.message) || {};
+							if (created.name) frappe.set_route("Form", "Sales Invoice", created.name);
+							else show(created.error || __("Could not draft the invoice."), true);
+						},
+						error(err) {
+							show(errorText(err), true);
+						},
+					});
+				},
+			});
+			dialog.show();
+		}
+
+		function sendMove(card, order, target, extra) {
+			const doctype = (order && order.doctype) || card.order_doctype;
+			const name = (order && order.name) || card.order_no;
 			const snapshot = pipelinePayload ? JSON.parse(JSON.stringify(pipelinePayload)) : null;
-			if (pipelinePayload && applyOptimisticMove(pipelinePayload, card, order, target)) {
+			if (!(extra && extra.scheduled_date) && pipelinePayload && applyOptimisticMove(pipelinePayload, card, order, target)) {
 				drawPipeline(pipelinePayload);
 				flashSaved();
 			}
 			frappe.call({
 				method: "melliflous_branding.pipeline_records.make_pipeline_move",
-				args: { source_doctype: doctype, source_name: name, target: target || "" },
+				args: Object.assign({ source_doctype: doctype, source_name: name, target: target || "" }, extra || {}),
 				callback(response) {
 					const message = (response && response.message) || {};
 					if (message.exc || message.error) {
 						if (snapshot) drawPipeline(snapshot);
-						show(message.error || __("Could not move that order."), true);
+						if (String(message.error || "").indexOf("submitted sales invoice") >= 0) offerInvoice(card, order, message.error);
+						else show(message.error || __("Could not move that order."), true);
 						return;
 					}
 					if (message.action === "receive_payment") openPayment(card);
@@ -3495,7 +3650,9 @@
 				},
 				error(err) {
 					if (snapshot) drawPipeline(snapshot);
-					show(errorText(err), true);
+					const text = errorText(err);
+					if (text.indexOf("submitted sales invoice") >= 0) offerInvoice(card, order, text);
+					else show(text, true);
 				},
 			});
 		}
