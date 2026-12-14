@@ -833,13 +833,14 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertTrue(anil["has_profile"])
 		marked = apply_known_profiles(
 			[{"customer": "Anil Traders - 1", "has_profile": False}, {"customer": "Walk In", "has_profile": False}],
-			["Anil Traders - 1"],
+			[{"customer": "Anil Traders", "customer_name": "Anil Traders"}],
 		)
 		self.assertTrue(marked[0]["has_profile"])
 		self.assertFalse(marked[1]["has_profile"])
 		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
-		self.assertIn("card.has_profile && card.customer", page)
-		self.assertIn("showOne()", page)
+		self.assertIn("distributorControl.set_value(card.customer)", page)
+		self.assertIn("Create profile", page)
+		self.assertNotIn("openKhata(card.customer)", page.split("function pipelineCard", 1)[1].split("function pipelineDocument", 1)[0])
 		records = (PACKAGE / "pipeline_records.py").read_text()
 		pipeline = records.split("def distributor_pipeline", 1)[1].split("\ndef ", 1)[0]
 		self.assertIn("board_customers", pipeline)
@@ -966,6 +967,22 @@ class PaymentStageTests(unittest.TestCase):
 		)
 		self.assertEqual(open_bill["effective_total"], 107071)
 		self.assertEqual(open_bill["collected"], 0)
+		paid_row = build_invoice_payment_details(
+			{"name": "SI/2026/27/335", "outstanding_amount": 0, "rounded_total": 60000},
+			[
+				{
+					"name": "ACC-PAY-2026-00001",
+					"posting_date": "2026-12-15",
+					"mode_of_payment": "",
+					"reference_no": "",
+					"account_type": "Cash",
+					"allocated": 60000,
+				}
+			],
+			[],
+		)
+		self.assertEqual(paid_row["payments"][0]["mode"], "Cash")
+		self.assertEqual(paid_row["payments"][0]["reference"], "ACC-PAY-2026-00001")
 		self.assertEqual(open_bill["pending"], 107071)
 		self.assertEqual(open_bill["percent"], 0)
 		self.assertFalse(open_bill["settled"])

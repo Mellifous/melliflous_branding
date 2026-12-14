@@ -66,7 +66,7 @@ def receive_payment(payload=None) -> dict:
 	party = _customer(payload.get("customer"))
 	company = _company_for(party, payload.get("company"))
 	posting_date = _date(payload.get("posting_date"))
-	mode = clean(payload.get("mode"))
+	mode = clean(payload.get("mode")) or "Cash"
 	body = {
 		"customer": party["name"],
 		"company": company,
@@ -338,7 +338,7 @@ def _build_payment(
 	doc.party = customer
 	doc.company = company
 	doc.posting_date = posting_date
-	doc.mode_of_payment = mode_name
+	doc.mode_of_payment = mode_name or "Cash"
 	if reference_no:
 		doc.reference_no = reference_no
 		doc.reference_date = reference_date or posting_date
@@ -347,6 +347,8 @@ def _build_payment(
 	apply_payment_accounts(doc, party_account, money_account)
 	_safe_missing_values(doc)
 	apply_payment_accounts(doc, party_account, money_account)
+	# set_missing_values can clear the mode. Put it back before insert.
+	doc.mode_of_payment = mode_name or doc.mode_of_payment or "Cash"
 	doc.company = company
 	doc.party_type = doc.party_type
 	doc.party = customer

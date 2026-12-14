@@ -209,6 +209,26 @@ class PartyHistoryTests(unittest.TestCase):
 		by_name = {row["name"]: row for row in full["rows"]}
 		self.assertEqual(by_name["ACC-PAY-2026-00001"]["mode"], "Cash")
 		self.assertEqual(by_name["ACC-PAY-2026-00001"]["reference_no"], "ACC-PAY-2026-00001")
+		blank = party_history(
+			[
+				{
+					"date": "2026-12-15",
+					"doctype": "Payment Entry",
+					"name": "ACC-PAY-2026-00001",
+					"mode_of_payment": "",
+					"reference_no": "",
+					"account_type": "Cash",
+					"debit": 0,
+					"credit": 60000,
+					"docstatus": 1,
+				}
+			],
+			page_size=5,
+		)
+		self.assertEqual(blank["rows"][0]["mode"], "Cash")
+		self.assertEqual(blank["rows"][0]["reference_no"], "ACC-PAY-2026-00001")
+		builder = (PACKAGE / "payment_records.py").read_text()
+		self.assertIn('doc.mode_of_payment = mode_name or doc.mode_of_payment or "Cash"', builder)
 		self.assertEqual(by_name["SI/2026/27/335"]["mode"], "Credit")
 		self.assertEqual(by_name["SI/2026/27/335"]["reference_no"], "SI/2026/27/335")
 		self.assertEqual(rows["rows"][1]["type"], "Credit note")
