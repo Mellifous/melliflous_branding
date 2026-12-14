@@ -199,6 +199,13 @@
 		}
 
 		function save(values) {
+			if (!values.confirmed) {
+				frappe.confirm(__("Save this payment? Amount {0}. Mode {1}.", [values.amount, values.mode]), () => {
+					values.confirmed = 1;
+					save(values);
+				});
+				return;
+			}
 			const allocations = (sheet && sheet.invoices || [])
 				.filter((row) => money(row.allocated))
 				.map((row) => ({ name: row.name, doctype: row.doctype, allocated: row.allocated }));

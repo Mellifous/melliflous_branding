@@ -97,13 +97,61 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		const kpis = data.kpis || {};
 		root.innerHTML = "";
 		root.appendChild(topbar());
-		root.appendChild(kpisRow(kpis));
-		root.appendChild(strip(kpis));
-		root.appendChild(quickNav());
-		root.appendChild(moreActions());
-		root.appendChild(chart(data.chart || {}));
-		root.appendChild(table(data.transactions || []));
-		root.appendChild(appsLink());
+		root.appendChild(bigButtons());
+		root.appendChild(moneyTiles(kpis, data));
+		root.appendChild(stockTiles(kpis));
+		root.appendChild(todayList(data.transactions || []));
+		root.appendChild(vanStrip(kpis));
+	}
+	function bigButtons() {
+		const wrap = el("div", "mx-nav");
+		[
+			[__("New Sale"), () => frappe.new_doc("Sales Invoice", { melliflous_fast: 1 })],
+			[__("Payment In"), () => window.melliflousAllocatePayment ? window.melliflousAllocatePayment({ direction: "in" }) : frappe.set_route("cash-bank")],
+			[__("New Purchase"), () => frappe.new_doc("Purchase Invoice")],
+			[__("Payment Out"), () => window.melliflousAllocatePayment ? window.melliflousAllocatePayment({ direction: "out" }) : frappe.set_route("cash-bank")],
+			[__("Add Expense"), () => frappe.new_doc("Journal Entry", { voucher_type: "Journal Entry" })],
+			[__("Add Party"), () => frappe.new_doc("Customer")],
+		].forEach((pair) => {
+			const button = el("button", "mx-tile", pair[0]);
+			button.type = "button";
+			button.style.minHeight = "44px";
+			button.addEventListener("click", pair[1]);
+			wrap.appendChild(button);
+		});
+		return wrap;
+	}
+	function moneyTiles(kpis, data) {
+		const wrap = el("div", "mx-kpis");
+		wrap.appendChild(kpi(__("To Collect"), money(kpis.to_collect), "is-in", KPI_ROUTES.to_collect));
+		wrap.appendChild(kpi(__("To Pay"), money(kpis.to_pay), "is-out", KPI_ROUTES.to_pay));
+		wrap.appendChild(kpi(__("Cash + Bank"), money(kpis.cash_bank), "", KPI_ROUTES.cash_bank));
+		const sales = kpi(__("Sales Today"), salesMoney((data.chart || {}).primary_total), "", "/desk/smart-reports");
+		sales.appendChild(el("span", "mx-sub", __("This Month") + " " + salesMoney((data.chart || {}).secondary_total)));
+		if (data.updated) sales.appendChild(el("span", "mx-sub", __("updated {0}", [data.updated])));
+		wrap.appendChild(sales);
+		return wrap;
+	}
+	function stockTiles(kpis) {
+		const wrap = el("div", "mx-kpis");
+		wrap.appendChild(kpi(__("Low Stock"), String(kpis.low_stock || 0), "", KPI_ROUTES.low));
+		wrap.appendChild(kpi(__("Expiring"), String(kpis.expiring || 0), "", KPI_ROUTES.expiring));
+		return wrap;
+	}
+	function todayList(rows) {
+		const box = el("section", "mx-list");
+		box.appendChild(el("h2", "", __("Last 5 bills")));
+		(rows || []).slice(0, 5).forEach((row) => {
+			box.appendChild(el("p", "", [row.date, row.party || row.customer, row.name].filter(Boolean).join(" · ")));
+		});
+		return box;
+	}
+	function vanStrip(kpis) {
+		const row = el("div", "mx-strip");
+		row.appendChild(el("span", "", __("Distributor 360")));
+		row.appendChild(el("span", "mx-dot", "·"));
+		row.appendChild(el("span", "", __("Vans") + " " + __("Van Cash") + " " + money(kpis.van_cash)));
+		return row;
 	}
 	function topbar() {
 		const row = el("div", "mx-top");

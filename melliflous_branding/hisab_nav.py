@@ -326,140 +326,87 @@ def build_sidebar(*, can_read, reports, doctypes, pages, is_admin) -> dict:
 
 	add("Home", "home", [keep(_page("Home", "command-home"))])
 	add(
-		"Sales",
+		"Sell",
 		"sales",
 		[
-			keep(_new("New Invoice", "Sales Invoice", {"melliflous_fast": 1})),
-			keep(_doc_list("Sales Invoices", "Sales Invoice")),
+			keep(_doc_list("Sale Invoices", "Sales Invoice")),
+			keep(_new("Payment In", "Payment Entry", values={"payment_type": "Receive", "party_type": "Customer"})),
+			keep(_doc_list("Sales Return", "Sales Invoice", filters={"is_return": 1})),
 			keep(_doc_list("Quotations", "Quotation")),
 			keep(_doc_list("Sales Orders", "Sales Order")),
-			keep(_doc_list("Delivery Notes", "Delivery Note")),
-			keep(_doc_list("Credit Notes", "Sales Invoice", filters={"is_return": 1})),
-			keep(_page("Payments Received", "cash-bank", "Payment Entry")),
-			first_list("e-Way Bills", ("e-Waybill Log", "e-Waybill")),
-			first_list("e-Invoices", ("e-Invoice Log",)),
+			keep(_doc_list("Delivery Challans", "Delivery Note")),
 		],
 	)
 	add(
-		"Purchase",
+		"Buy",
 		"purchase",
 		[
-			keep(_new("New Purchase Bill", "Purchase Invoice")),
-			keep(_doc_list("Purchase Invoices", "Purchase Invoice")),
+			keep(_doc_list("Purchase Bills", "Purchase Invoice")),
+			keep(_new("Payment Out", "Payment Entry", values={"payment_type": "Pay", "party_type": "Supplier"})),
+			keep(_doc_list("Purchase Return", "Purchase Invoice", filters={"is_return": 1})),
+			keep(_new("Expenses", "Journal Entry", values={"voucher_type": "Journal Entry"})),
 			keep(_doc_list("Purchase Orders", "Purchase Order")),
-			keep(_doc_list("Purchase Receipts", "Purchase Receipt")),
-			keep(_doc_list("Debit Notes", "Purchase Invoice", filters={"is_return": 1})),
-			keep(_page("Payments Made", "cash-bank", "Payment Entry")),
 			keep(_page("Bill Scanner", "bill-scanner")),
+		],
+	)
+	add(
+		"Parties",
+		"parties",
+		[
+			keep(_page("Parties & Khata", "parties-khata", "Customer")),
+			keep(_doc_list("Customers", "Customer")),
 			keep(_doc_list("Suppliers", "Supplier")),
 		],
 	)
 	add(
-		"Accounts",
-		"accounts",
-		[
-			keep(_page("Cash & Bank", "cash-bank", "Payment Entry")),
-			keep(_doc_list("Payment Entry", "Payment Entry")),
-			keep(_doc_list("Journal Entry", "Journal Entry")),
-			keep(_new("Expenses", "Journal Entry", values={"voucher_type": "Journal Entry"})),
-			keep(_tree("Chart of Accounts", "Account")),
-			first_report("General Ledger", ("General Ledger",), "Account"),
-			page_or_report(
-				"Bank Reconciliation",
-				(),
-				("Bank Reconciliation Statement",),
-				"Account",
-			),
-			page_or_report("Day Book", (), ("Day Book",), "Account"),
-			first_report("Trial Balance", ("Trial Balance",), "Account"),
-			first_report("Profit & Loss", ("Profit and Loss Statement",), "Account"),
-			first_report("Balance Sheet", ("Balance Sheet",), "Account"),
-			first_report("Cash Flow", ("Cash Flow",), "Account"),
-			page_or_report(
-				"Receivables",
-				("smart-reports",),
-				("Accounts Receivable",),
-				"Sales Invoice",
-				{"tab": "ageing"},
-			),
-			page_or_report(
-				"Payables",
-				("parties-khata",),
-				("Accounts Payable",),
-				"Purchase Invoice",
-				{"tab": "pay"},
-			),
-		],
-	)
-	add(
-		"Customers",
-		"customers",
-		[
-			keep(_page("Parties & Khata", "parties-khata", "Customer")),
-			keep(_doc_list("Customers", "Customer")),
-			keep(_new("New Customer", "Customer")),
-			first_report("Statements", ("Customer Ledger Summary",), "Customer"),
-			keep(_page("Distributor 360", "distributor-360", "Customer")),
-			first_report("Credit limits", ("Customer Credit Balance",), "Customer")
-			or keep(_doc_list("Credit limits", "Customer")),
-		],
-	)
-	price = first_report("Price Lists", ("Item-wise Price List", "Item Prices"), "Item")
-	if price is None and "Item Price" in doctypes:
-		price = keep(_doc_list("Price Lists", "Item Price"))
-	add(
-		"Items",
-		"items",
+		"Items & Stock",
+		"stock",
 		[
 			keep(_doc_list("Items", "Item")),
-			keep(_new("New Item", "Item")),
-			price,
-			first_report("Stock Balance", ("Stock Balance",), "Item"),
-			first_report("Stock Ledger", ("Stock Ledger",), "Item"),
-			keep(_doc_list("Stock Entry", "Stock Entry")),
-			keep(_doc_list("Batches", "Batch")),
+			first_report("Stock", ("Stock Balance",), "Item"),
 			page_or_report(
-				"Low stock & expiry",
+				"Low stock",
 				("smart-reports",),
-				("Batch Item Expiry Status",),
+				("Stock Balance",),
 				"Item",
 				{"tab": "stock", "filter": "low"},
 			),
+			page_or_report(
+				"Expiring",
+				("smart-reports",),
+				("Batch Item Expiry Status",),
+				"Item",
+				{"tab": "stock", "filter": "expiring"},
+			),
+			keep(_doc_list("Adjust stock", "Stock Entry")),
+			first_page("Convert stock", ("convert-stock",), "Item"),
+		],
+	)
+	add(
+		"Cash & Bank",
+		"cash",
+		[
+			keep(_page("Cash & Bank", "cash-bank", "Payment Entry")),
+			page_or_report("Day book", (), ("Day Book",), "Payment Entry"),
 		],
 	)
 	gstr2 = page_or_report(
-		"GSTR-2B reconciliation",
+		"GSTR-2B",
 		("purchase-reconciliation", "purchase-reconciliation-tool"),
 		("GSTR-2B",),
 		"Purchase Invoice",
 	)
-	gst_settings = first_page("GST Settings", ("gst-settings",), "GST Settings") or keep(_form("GST Settings", "GST Settings"))
 	add(
-		"GST & Tax",
-		"gst",
+		"Reports",
+		"reports",
 		[
+			keep(_page("Smart Reports", "smart-reports", "Sales Invoice")),
 			first_report("GSTR-1", ("GSTR-1",), "Sales Invoice"),
 			first_report("GSTR-3B", ("GSTR-3B",), "Sales Invoice"),
 			gstr2,
-			first_report(
-				"HSN summary",
-				("HSN-wise-summary of outward supplies", "HSN-wise Summary of Outward Supplies"),
-				"Sales Invoice",
-			),
-			gst_settings,
-		],
-	)
-	add(
-		"Reports",
-		"accounts",
-		[
-			keep(_page("Smart Reports", "smart-reports", "Sales Invoice")),
-			first_report("Sales Register", ("Sales Register", "GST Sales Register"), "Sales Invoice"),
-			first_report("Purchase Register", ("Purchase Register", "GST Purchase Register"), "Purchase Invoice"),
-			first_report("Item-wise Sales", ("Item-wise Sales Register",), "Sales Invoice"),
-			first_report("Party-wise Sales", ("Sales Analytics", "Customer Ledger Summary"), "Customer"),
+			first_report("Sales register", ("Sales Register", "GST Sales Register"), "Sales Invoice"),
 			page_or_report(
-				"Bill-wise Profit",
+				"Bill-wise profit",
 				("smart-reports",),
 				("Gross Profit",),
 				"Sales Invoice",
@@ -467,37 +414,23 @@ def build_sidebar(*, can_read, reports, doctypes, pages, is_admin) -> dict:
 			),
 		],
 	)
-	attendance = first_page("Attendance", ("check-in",))
-	if attendance is None:
-		attendance = first_list("Attendance", ("Employee Checkin", "Attendance"))
 	add(
-		"Vans & Field",
-		"items",
+		"Distributors & Vans",
+		"vans",
 		[
+			keep(_page("Distributor 360", "distributor-360", "Customer")),
 			keep(_page("Vans 360", "vans-360", "Van")),
-			keep(_doc_list("Van Daily Report", "Van Daily Report")),
-			attendance,
 		],
 	)
-	if is_admin:
-		add(
-			"Settings",
-			"accounts",
-			[
-				keep(_doc_list("Company", "Company")),
-				keep(_doc_list("Print settings", "Print Format")),
-				keep(_doc_list("Users", "User")),
-			],
-		)
 	create = [
 		link
 		for link in (
-			keep(_new("Invoice", "Sales Invoice", {"melliflous_fast": 1})),
-			keep(_new("Purchase Bill", "Purchase Invoice")),
+			keep(_new("Sale Invoice", "Sales Invoice", {"melliflous_fast": 1})),
 			keep(_new("Payment In", "Payment Entry", values={"payment_type": "Receive", "party_type": "Customer"})),
+			keep(_new("Purchase Bill", "Purchase Invoice")),
 			keep(_new("Payment Out", "Payment Entry", values={"payment_type": "Pay", "party_type": "Supplier"})),
 			keep(_new("Expense", "Journal Entry", values={"voucher_type": "Journal Entry"})),
-			keep(_new("Customer", "Customer")),
+			keep(_new("Party", "Customer")),
 			keep(_new("Item", "Item")),
 		)
 		if link

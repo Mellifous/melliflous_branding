@@ -9,6 +9,8 @@
 	--hisab-customers: #7e22ce;
 	--hisab-items: #0f766e;
 	--hisab-gst: #b45309;
+	--hisab-reports: #57534e;
+	--hisab-vans: #4338ca;
 	--hisab-paid: #15803d;
 	--hisab-unpaid: #b45309;
 	--hisab-overdue: #b91c1c;
@@ -298,6 +300,11 @@ body:not(.hisab-shell) .hisab-backdrop {
 .hisab-section[data-hisab-section="customers"] { border-left-color: var(--hisab-customers); }
 .hisab-section[data-hisab-section="items"] { border-left-color: var(--hisab-items); }
 .hisab-section[data-hisab-section="gst"] { border-left-color: var(--hisab-gst); }
+.hisab-section[data-hisab-section="parties"] { border-left-color: var(--hisab-accounts); }
+.hisab-section[data-hisab-section="stock"] { border-left-color: var(--hisab-customers); }
+.hisab-section[data-hisab-section="cash"] { border-left-color: var(--hisab-items); }
+.hisab-section[data-hisab-section="reports"] { border-left-color: var(--hisab-reports); }
+.hisab-section[data-hisab-section="vans"] { border-left-color: var(--hisab-vans); }
 .hisab-section[data-hisab-section="home"] .hisab-nav-label { color: var(--hisab-home); }
 .hisab-section[data-hisab-section="sales"] .hisab-nav-label { color: var(--hisab-sales); }
 .hisab-section[data-hisab-section="purchase"] .hisab-nav-label { color: var(--hisab-purchase); }
@@ -305,6 +312,11 @@ body:not(.hisab-shell) .hisab-backdrop {
 .hisab-section[data-hisab-section="customers"] .hisab-nav-label { color: var(--hisab-customers); }
 .hisab-section[data-hisab-section="items"] .hisab-nav-label { color: var(--hisab-items); }
 .hisab-section[data-hisab-section="gst"] .hisab-nav-label { color: var(--hisab-gst); }
+.hisab-section[data-hisab-section="parties"] .hisab-nav-label { color: var(--hisab-accounts); }
+.hisab-section[data-hisab-section="stock"] .hisab-nav-label { color: var(--hisab-customers); }
+.hisab-section[data-hisab-section="cash"] .hisab-nav-label { color: var(--hisab-items); }
+.hisab-section[data-hisab-section="reports"] .hisab-nav-label { color: var(--hisab-reports); }
+.hisab-section[data-hisab-section="vans"] .hisab-nav-label { color: var(--hisab-vans); }
 
 .hisab-section button {
 	width: 100%;
