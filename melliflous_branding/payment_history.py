@@ -29,9 +29,22 @@ def _shown_mode_reference(row) -> dict:
 		mode = mode or " ".join(str(row.get("voucher_type") or "").split()) or "Journal"
 		reference = reference or name
 	else:
-		mode = mode or "-"
-		reference = reference or name
+		shown = payment_mode_and_reference(row)
+		mode = shown["mode"]
+		reference = shown["reference"]
 	return {"mode": mode, "reference_no": reference}
+
+
+def payment_mode_and_reference(row) -> dict:
+	"""Mode from the payment, then the cash or bank account, then a dash. Reference falls back to the voucher."""
+	row = row or {}
+	mode = " ".join(str(row.get("mode") or row.get("mode_of_payment") or "").split())
+	reference = " ".join(str(row.get("reference_no") or row.get("reference") or "").split())
+	name = " ".join(str(row.get("name") or row.get("voucher") or "").split())
+	account_type = " ".join(str(row.get("account_type") or "").split())
+	if not mode and account_type in {"Cash", "Bank"}:
+		mode = account_type
+	return {"mode": mode or "-", "reference": reference or name}
 
 
 def _kind(row) -> str:
@@ -122,20 +135,21 @@ def history_sql(party_type="Customer") -> str:
 		name as reference_no,
 		{bill_debit} as debit,
 		{bill_credit} as credit,
-		1 as docstatus, {party_field} as party, company
+		1 as docstatus, {party_field} as party, company, '' as account_type
 	from `tab{invoice}`
 	where docstatus = 1 and {party_field} = %(party)s and company = %(company)s
 	union all
-	select posting_date, 'Payment Entry', name, 0, ifnull(mode_of_payment, ''), ifnull(nullif(reference_no, ''), name),
-		case when payment_type = 'Pay' then ifnull(paid_amount, 0) else 0 end,
-		case when payment_type = 'Receive' then ifnull(paid_amount, 0) else 0 end,
-		1, party, company
-	from `tabPayment Entry`
-	where docstatus = 1 and party_type = %(party_type)s and party = %(party)s and company = %(company)s
+	select pe.posting_date, 'Payment Entry', pe.name, 0, ifnull(pe.mode_of_payment, ''), ifnull(nullif(pe.reference_no, ''), pe.name),
+		case when pe.payment_type = 'Pay' then ifnull(pe.paid_amount, 0) else 0 end,
+		case when pe.payment_type = 'Receive' then ifnull(pe.paid_amount, 0) else 0 end,
+		1, pe.party, pe.company, ifnull(money.account_type, '')
+	from `tabPayment Entry` pe
+	left join `tabAccount` money on money.name = pe.paid_to
+	where pe.docstatus = 1 and pe.party_type = %(party_type)s and pe.party = %(party)s and pe.company = %(company)s
 	union all
 	select je.posting_date, 'Journal Entry', je.name, 0, ifnull(je.voucher_type, 'Journal'), je.name,
 		ifnull(acc.debit, 0), ifnull(acc.credit, 0),
-		1, acc.party, je.company
+		1, acc.party, je.company, ''
 	from `tabJournal Entry` je
 	inner join `tabJournal Entry Account` acc on acc.parent = je.name
 	where je.docstatus = 1 and acc.party_type = %(party_type)s and acc.party = %(party)s and je.company = %(company)s

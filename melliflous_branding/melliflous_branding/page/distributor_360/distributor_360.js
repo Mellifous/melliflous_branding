@@ -3262,19 +3262,17 @@
 			title.style.cursor = "pointer";
 			title.addEventListener("click", (event) => {
 				event.stopPropagation();
-				if (card.has_profile && card.customer && distributorControl.set_value) {
+				if (card.customer && distributorControl.set_value) {
 					distributorControl.set_value(card.customer);
 					showOne();
-					return;
 				}
-				if (card.customer) openKhata(card.customer);
 			});
 			if (card.stuck) {
 				const badge = el("span", "pipe-stuck", __("Stuck"));
 				badge.title = card.stuck_reason || "";
 				title.appendChild(badge);
 			}
-			if (card.has_profile === false) title.appendChild(el("span", "pipe-quiet", __("No profile")));
+			if (card.has_profile === false) title.appendChild(el("span", "pipe-quiet", __("Create profile")));
 			const count = Number(card.document_count || (card.documents || card.orders || []).length || 0);
 			if (count > 1) title.appendChild(el("span", "pipe-count", String(count)));
 			box.appendChild(title);

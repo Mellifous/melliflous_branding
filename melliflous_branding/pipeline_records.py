@@ -379,7 +379,15 @@ def _profile_customers() -> list:
 	if not frappe.db.table_exists("Distributor Profile"):
 		return []
 	try:
-		return frappe.get_all("Distributor Profile", pluck="customer", limit_page_length=0) or []
+		return (
+			frappe.get_all(
+				"Distributor Profile",
+				fields=["name", "customer", "customer_name"],
+				limit_page_length=0,
+				ignore_permissions=True,
+			)
+			or []
+		)
 	except Exception:
 		return []
 
@@ -474,9 +482,11 @@ def _invoice_payments(invoice) -> list:
 		return frappe.db.sql(
 			"""
 			select pe.name as name, pe.posting_date as posting_date, pe.mode_of_payment as mode_of_payment,
-				pe.reference_no as reference_no, per.allocated_amount as allocated
+				pe.reference_no as reference_no, per.allocated_amount as allocated,
+				ifnull(money.account_type, '') as account_type
 			from `tabPayment Entry Reference` per
 			inner join `tabPayment Entry` pe on pe.name = per.parent
+			left join `tabAccount` money on money.name = pe.paid_to
 			where per.reference_doctype = 'Sales Invoice' and per.reference_name = %s
 				and pe.docstatus = 1
 			order by pe.posting_date, pe.name

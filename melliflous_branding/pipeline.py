@@ -335,18 +335,21 @@ def primary_from_documents(rows) -> float:
 
 def build_invoice_payment_details(invoice, payments, credit_notes) -> dict:
 	"""Modal payload: effective total, what was collected, and the vouchers behind it."""
+	from melliflous_branding.payment_history import payment_mode_and_reference
+
 	invoice = invoice or {}
 	pay_rows = []
 	paid = 0.0
 	for row in payments or []:
 		amount = money((row or {}).get("allocated") or (row or {}).get("allocated_amount") or (row or {}).get("amount"))
 		paid += amount
+		shown = payment_mode_and_reference(row)
 		pay_rows.append(
 			{
 				"voucher": clean_text((row or {}).get("name") or (row or {}).get("voucher")),
 				"date": str((row or {}).get("posting_date") or (row or {}).get("date") or "")[:10],
-				"mode": clean_text((row or {}).get("mode_of_payment") or (row or {}).get("mode")),
-				"reference": clean_text((row or {}).get("reference_no") or (row or {}).get("reference")),
+				"mode": shown["mode"],
+				"reference": shown["reference"],
 				"allocated": amount,
 			}
 		)
@@ -1224,13 +1227,37 @@ def board_customers(profiles, selling) -> list:
 	return chosen
 
 
+def _profile_key(value) -> str:
+	text = clean_text(value)
+	if " - " in text:
+		head, tail = text.rsplit(" - ", 1)
+		if tail.isdigit():
+			return head.casefold()
+	return text.casefold()
+
+
 def apply_known_profiles(rows, profile_customers) -> list:
-	"""A customer with a Distributor Profile is not 'No profile', even on another company's board."""
-	known = {clean_text(name) for name in profile_customers or [] if clean_text(name)}
+	"""A customer with a Distributor Profile is not missing one.
+
+	The profile link may be the customer id or the shorter name without the
+	' - 1' suffix ERPNext adds. The distributor page still opens either way.
+	"""
+	exact = set()
+	keys = set()
+	for item in profile_customers or []:
+		values = [item] if isinstance(item, str) else [item.get("customer"), item.get("customer_name"), item.get("name")]
+		for value in values:
+			text = clean_text(value)
+			if not text:
+				continue
+			exact.add(text)
+			keys.add(_profile_key(text))
 	updated = []
 	for row in rows or []:
 		copy = dict(row)
-		if clean_text(copy.get("customer")) in known:
+		customer = clean_text(copy.get("customer"))
+		label = clean_text(copy.get("customer_name"))
+		if customer in exact or label in exact or _profile_key(customer) in keys or _profile_key(label) in keys:
 			copy["has_profile"] = True
 		updated.append(copy)
 	return updated
