@@ -9,6 +9,8 @@ from melliflous_branding.gst_invoice import (
 	PRINT_HTML,
 	SALES_PRINT_FORMAT,
 	batch_code,
+	display_batch,
+	short_batch,
 	batch_field,
 	build_print_context,
 	choose_pan,
@@ -323,6 +325,36 @@ class TaxAndBatchPrintTests(unittest.TestCase):
 		self.assertEqual(context["lines"][0]["batch"], "SK0037")
 		self.assertIn("01-06-2027", context["lines"][0]["expiry"])
 		self.assertNotIn(name, render_invoice_html(context))
+
+	def test_a_long_batch_id_still_prints_as_the_code(self):
+		"""Live stores batch_id as the full name, and the item name may not match the suffix."""
+		red = "SK0037-Red Chilli Powder 500g Pouch"
+		black = "SK0037-Black Pepper Powder 500g Pouch"
+		self.assertEqual(short_batch(red), "SK0037")
+		self.assertEqual(short_batch(black), "SK0037")
+		self.assertEqual(short_batch("B-2026-001"), "B-2026-001")
+		self.assertEqual(short_batch("SK0037"), "SK0037")
+		self.assertEqual(
+			short_batch(red, {"item_name": "Red Chilli Powder 500 gm Pouch"}),
+			"SK0037",
+		)
+		self.assertEqual(batch_code(red, {}, {red: {"batch_id": red}}), "SK0037")
+		self.assertEqual(batch_code("B-2026-001", {}, {"B-2026-001": {"batch_id": "B-2026-001"}}), "B-2026-001")
+		self.assertEqual(
+			display_batch(red + ", " + black + ", B-2026-001, SK0037"),
+			"SK0037, B-2026-001",
+		)
+		doc = sample()
+		doc["items"][0]["batch_no"] = red
+		doc["items"][0]["item_name"] = "Red chilli powder 500g pouch"
+		doc["items"][0]["custom_batch_no"] = ""
+		context = build_print_context(doc, item_extras={"batches": {red: {"batch_id": red}}})
+		self.assertEqual(context["lines"][0]["batch"], "SK0037")
+		self.assertNotIn(red, render_invoice_html(context))
+		fast = (PACKAGE / "public/js/sales_invoice_fast.js").read_text()
+		self.assertIn("function shortBatch", fast)
+		self.assertIn("link_formatters.Batch", fast)
+		self.assertIn("shortBatchList", fast)
 
 	def test_seller_phone_email_and_default_bank(self):
 		bank = pick_bank(
