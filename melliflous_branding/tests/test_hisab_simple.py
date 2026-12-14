@@ -20,8 +20,13 @@ from melliflous_branding.hisab_simple import (
 	cancel_plan,
 	discount_check,
 	duplicate_warning,
+	expense_document,
 	fefo_batch,
+	purchase_checks,
+	return_qty,
+	return_warehouse,
 	sale_taps,
+	stock_value_impact,
 	update_stock_for,
 )
 
@@ -159,3 +164,15 @@ class SimpleSaleTests(unittest.TestCase):
 		self.assertFalse(blocked["ok"])
 		self.assertTrue(blocked["offer_return"])
 		self.assertEqual(blocked["steps"], [])
+
+	def test_returns_purchase_expense_and_stock(self):
+		self.assertFalse(return_qty(50, 5, 50)["ok"])
+		self.assertTrue(return_qty(50, 5, 5)["ok"])
+		self.assertEqual(return_warehouse("Damaged"), "Damaged")
+		self.assertEqual(return_warehouse("Wrong item"), "")
+		self.assertFalse(purchase_checks("", True, "TUR-003", "2027-10-01")["ok"])
+		self.assertTrue(purchase_checks("S1-100", True, "TUR-003", "2027-10-01")["ok"])
+		self.assertEqual(expense_document(False), "Journal Entry")
+		self.assertEqual(expense_document(True), "Purchase Invoice")
+		self.assertEqual(stock_value_impact("reduce", 3, 40), -120)
+		self.assertEqual(stock_value_impact("add", 3, 40), 120)
