@@ -28,6 +28,7 @@ from melliflous_branding.pipeline import (
 	next_stage,
 	order_timeline,
 	payment_exit_error,
+	persists_before_dialog,
 	primary_from_documents,
 	stage_transition,
 	validate_stage_move,
@@ -1057,6 +1058,59 @@ class StageRuleTests(unittest.TestCase):
 		with_bill = stage_transition(dict(source, dispatch_date="2026-12-14", eway_bill="123", vehicle_no="BR01"), "dispatched", TODAY)
 		self.assertEqual(with_bill["fields"]["custom_eway_bill_no"], "123")
 		self.assertEqual(with_bill["fields"]["custom_vehicle_no"], "BR01")
+
+	def test_payments_next_writes_nothing_until_the_dialog_is_submitted(self):
+		plan = stage_transition(
+			{
+				"doctype": "Sales Invoice",
+				"name": "SI/2026/27/336",
+				"stage": "payment",
+				"customer": "SHREE BALAJI ENTERPRISES",
+				"outstanding": 99096,
+			},
+			"",
+			TODAY,
+		)
+		self.assertEqual(plan["target"], "payment")
+		self.assertEqual(plan["action"], "receive_payment")
+		self.assertEqual(plan["create"], "")
+		self.assertEqual(plan["fields"]["custom_pipeline_stage"], "payment")
+		self.assertEqual(plan["fields"]["custom_pipeline_stage_on"], TODAY.isoformat())
+		self.assertNotIn("custom_goods_ready", plan["fields"])
+		self.assertFalse(persists_before_dialog(plan))
+		assumed = stage_transition(
+			{
+				"doctype": "Sales Invoice",
+				"name": "SI/2026/27/336",
+				"stage": "invoiced",
+				"has_submitted_invoice": 1,
+				"goods_ready": 1,
+				"goods_ready_date": "2026-12-01",
+				"dispatch_date": "2026-12-14",
+			},
+			"",
+			TODAY,
+		)
+		self.assertEqual(assumed["target"], "dispatched")
+		self.assertEqual(assumed["create"], "Delivery Note")
+		self.assertEqual(assumed["action"], "")
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		move = page.split("function moveStage", 1)[1].split("function askGoodsReady", 1)[0]
+		payment = move.split('dest === "payment"', 1)[1].split('dest === "invoiced"', 1)[0]
+		self.assertIn("openPayment(card)", payment)
+		self.assertNotIn("sendMove", payment)
+		self.assertNotIn("make_pipeline_move", move)
+		goods = page.split("function askGoodsReady", 1)[1].split("function askDispatch", 1)[0]
+		self.assertLess(goods.index("primary_action(values)"), goods.rindex("sendMove"))
+		dispatch = page.split("function askDispatch", 1)[1].split("function offerInvoice", 1)[0]
+		self.assertIn("dispatch_hints", dispatch)
+		self.assertLess(dispatch.index("primary_action(values)"), dispatch.rindex("sendMove"))
+		offer = page.split("function offerInvoice", 1)[1].split("function sendMove", 1)[0]
+		self.assertLess(offer.index("primary_action()"), offer.index("draft_sales_invoice"))
+		self.assertNotIn("make_pipeline_move", offer)
+		records = (PACKAGE / "pipeline_records.py").read_text()
+		body = records.split("def make_pipeline_move", 1)[1].split("def _move_result", 1)[0]
+		self.assertLess(body.index("persists_before_dialog"), body.index("db_set"))
 
 	def test_cards_keep_the_recorded_dates(self):
 		waiting = derive_order(order(kind="sales_order", name="SO-WAIT", date="2026-12-01", scheduled_date="2026-11-30"), TODAY)
