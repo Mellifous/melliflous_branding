@@ -69,7 +69,11 @@ frappe.pages["cash-bank"].on_page_load = function (wrapper) {
 			actions.appendChild(button);
 		});
 		root.appendChild(actions);
+		root.appendChild(line(__("Day book")));
 		root.appendChild(transactions(data.rows || []));
+		const cheques = document.createElement("p");
+		cheques.textContent = __("Cheques stay out of the bank balance until they are cleared.");
+		root.appendChild(cheques);
 	}
 	function transactions(rows) {
 		const table = document.createElement("table");

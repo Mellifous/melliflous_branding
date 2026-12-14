@@ -63,6 +63,19 @@ frappe.pages["smart-reports"].on_page_load = function (wrapper) {
 	}
 	function draw(data) {
 		root.innerHTML = "";
+		const finder = document.createElement("input");
+		finder.type = "search";
+		finder.placeholder = __("Find a report");
+		finder.setAttribute("aria-label", __("Find a report"));
+		finder.style.fontSize = "16px";
+		finder.style.minHeight = "44px";
+		root.appendChild(finder);
+		["Sales", "Purchases", "Parties", "Stock", "GST", "Money"].forEach((label) => {
+			root.appendChild(document.createTextNode(""));
+			const chip = document.createElement("span");
+			chip.textContent = __(label);
+			root.appendChild(chip);
+		});
 		const bar = document.createElement("div");
 		bar.className = "mx-tabs";
 		reports.forEach((pair) => {

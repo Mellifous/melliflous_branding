@@ -20,8 +20,14 @@ from melliflous_branding.hisab_simple import (
 	cancel_plan,
 	discount_check,
 	duplicate_warning,
+	REPORT_GROUPS,
+	SETTINGS_TABS,
+	cheque_counts_in_bank,
 	expense_document,
 	fefo_batch,
+	find_reports,
+	layout_columns,
+	split_cheques,
 	purchase_checks,
 	return_qty,
 	return_warehouse,
@@ -176,3 +182,31 @@ class SimpleSaleTests(unittest.TestCase):
 		self.assertEqual(expense_document(True), "Purchase Invoice")
 		self.assertEqual(stock_value_impact("reduce", 3, 40), -120)
 		self.assertEqual(stock_value_impact("add", 3, 40), 120)
+
+	def test_cheques_reports_and_phone_layout(self):
+		rows = split_cheques(
+			[
+				{"name": "R1", "mode": "Cheque", "payment_type": "Receive", "status": "Pending"},
+				{"name": "R2", "mode": "Cheque", "payment_type": "Receive", "status": "Cleared"},
+				{"name": "I1", "mode": "Cheque", "payment_type": "Pay", "status": "Pending"},
+				{"name": "C1", "mode": "Cash", "payment_type": "Receive"},
+			]
+		)
+		self.assertEqual([row["name"] for row in rows["received"]], ["R1", "R2"])
+		self.assertEqual([row["name"] for row in rows["issued"]], ["I1"])
+		self.assertFalse(cheque_counts_in_bank("Pending"))
+		self.assertTrue(cheque_counts_in_bank("Cleared"))
+		self.assertEqual([row["name"] for row in find_reports("gstr")], ["GSTR-1", "GSTR-3B"])
+		self.assertEqual(len(REPORT_GROUPS), 6)
+		self.assertEqual(SETTINGS_TABS[-1], "Users")
+		self.assertEqual(layout_columns(390), 1)
+		self.assertEqual(layout_columns(700), 2)
+		self.assertEqual(layout_columns(1200), 3)
+		cash = (PACKAGE / "melliflous_branding/page/cash_bank/cash_bank.js").read_text()
+		self.assertIn("Day book", cash)
+		self.assertIn("Cheques", cash)
+		reports = (PACKAGE / "melliflous_branding/page/smart_reports/smart_reports.js").read_text()
+		self.assertIn("Find a report", reports)
+		css = (PACKAGE / "public/css/hisab_theme.css").read_text()
+		self.assertIn("safe-area-inset-bottom", css)
+		self.assertIn("font-size: 16px", css)
