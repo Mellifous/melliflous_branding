@@ -152,6 +152,17 @@ function mountFastButtons(frm, remember) {
 		frm.save("Save", () => frappe.new_doc("Sales Invoice", { company: frm.doc.company }));
 	});
 	frm.add_custom_button(__("WhatsApp"), () => shareInvoice(frm));
+	if (frm.doc && frm.doc.customer && window.melliflousAllocatePayment) {
+		frm.add_custom_button(__("Allocate to invoices"), () => {
+			window.melliflousAllocatePayment({
+				direction: "in",
+				party_type: "Customer",
+				party: frm.doc.customer,
+				company: frm.doc.company,
+				amount: frm.doc.outstanding_amount,
+			});
+		});
+	}
 	const wrapper = frm.page.wrapper && frm.page.wrapper.get ? frm.page.wrapper.get(0) : frm.page.wrapper;
 	if (wrapper && !wrapper._melliflous_fast_keys) {
 		wrapper._melliflous_fast_keys = true;

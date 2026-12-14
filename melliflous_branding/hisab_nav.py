@@ -135,6 +135,77 @@ def shell_for_route(route) -> str:
 	return ""
 
 
+def active_section(sections, route) -> str:
+	"""The section that contains the page the user is on. Blank when none match."""
+	for section in sections or []:
+		for link in (section or {}).get("links") or []:
+			if link_is_active(link, route):
+				return _clean((section or {}).get("label"))
+	return ""
+
+
+def _saved_open(value) -> bool:
+	return value in {1, True, "1", "true", "True", "open"}
+
+
+def sections_open(sections, route, saved=None) -> list[str]:
+	"""Accordion sections that should be expanded.
+
+	Home is a single link, not a dropdown. The section for the current page is
+	always open. Every other section stays closed unless the user left it open.
+	"""
+	saved = saved or {}
+	current = active_section(sections, route)
+	opened = []
+	for section in sections or []:
+		label = _clean((section or {}).get("label"))
+		if not label or label == "Home":
+			continue
+		if label == current or _saved_open(saved.get(label)):
+			opened.append(label)
+	return opened
+
+
+def match_sections(sections, query) -> list:
+	"""Links whose label matches. A section with no matches is omitted. Matches stay open."""
+	needle = _fold(query)
+	if not needle:
+		return [dict(section) for section in sections or []]
+	found = []
+	for section in sections or []:
+		label = _clean((section or {}).get("label"))
+		label_hit = needle in _fold(label)
+		links = []
+		for link in (section or {}).get("links") or []:
+			if label_hit or needle in _fold((link or {}).get("label")):
+				links.append(link)
+		if not links:
+			continue
+		row = dict(section)
+		row["links"] = links
+		row["force_open"] = label != "Home"
+		found.append(row)
+	return found
+
+
+def visible_sections(sections, can_read) -> list:
+	"""Drop a section when every link is hidden for this user."""
+	found = []
+	for section in sections or []:
+		links = []
+		for link in (section or {}).get("links") or []:
+			need = _clean((link or {}).get("read"))
+			if need and not can_read(need):
+				continue
+			links.append(link)
+		if not links:
+			continue
+		row = dict(section)
+		row["links"] = links
+		found.append(row)
+	return found
+
+
 def link_is_active(link, route) -> bool:
 	route = [_fold(part) for part in (route or []) if _fold(part)]
 	target = [_fold(part) for part in (link or {}).get("route") or [] if _fold(part)]

@@ -94,6 +94,14 @@ def load_command_home(company=None, division=None, days=None, period=None) -> di
 	today = getdate(frappe.utils.today())
 	window = report_period(period or days or "7", today)
 	span = window["days"] or [window["start"], window["end"]]
+	return _memo(
+		f"hisab:home:{getattr(getattr(frappe, 'session', None), 'user', '')}:{company}:{division}:{window['key']}",
+		45,
+		lambda: _command_payload(company, division, window, today, span),
+	)
+
+
+def _command_payload(company, division, window, today, span) -> dict:
 	amount_sql = _invoice_amount_sql("Sales Invoice")
 	primary = _sum_by_day("Sales Invoice", "posting_date", amount_sql, company, division, window["start"], window["end"])
 	secondary = _secondary_by_day(company, division, window["start"], window["end"])
@@ -107,6 +115,7 @@ def load_command_home(company=None, division=None, days=None, period=None) -> di
 	chart["period"] = window["key"]
 	accounts = _account_balances(company) if _can("Account") else []
 	bins, low = _stock_rows(company)
+	expiring = _expiring(today)
 	van = _van_cash(company, division)
 	return {
 		"company": company,
@@ -116,9 +125,9 @@ def load_command_home(company=None, division=None, days=None, period=None) -> di
 			"to_collect": _outstanding("Sales Invoice", "customer", company, division) if _can("Sales Invoice") else 0,
 			"to_pay": _outstanding("Purchase Invoice", "supplier", company, division) if _can("Purchase Invoice") else 0,
 			"cash_bank": cash_bank_total(accounts),
-			"stock_value": stock_health(bins, _expiring(today), today)["stock_value"],
+			"stock_value": stock_health(bins, expiring, today)["stock_value"],
 			"low_stock": stock_health(low, [], today)["low_stock"],
-			"expiring": stock_health([], _expiring(today), today)["expiring"],
+			"expiring": stock_health([], expiring, today)["expiring"],
 			"van_cash": van["month"],
 			"van_cash_all_time": van["all_time"],
 			"van_cash_holders": van["holders"],
@@ -127,6 +136,25 @@ def load_command_home(company=None, division=None, days=None, period=None) -> di
 		"transactions": latest_transactions(_recent(company, division)),
 		"accounts": account_cards(accounts),
 	}
+
+
+def _memo(key, ttl, build):
+	"""Short cache for a heavy summary. A cache miss or a broken cache still returns fresh data."""
+	store = None
+	try:
+		store = frappe.cache()
+		hit = store.get_value(key)
+		if hit is not None:
+			return hit
+	except Exception:
+		store = None
+	value = build()
+	if store is not None:
+		try:
+			store.set_value(key, value, expires_in_sec=ttl)
+		except Exception:
+			pass
+	return value
 
 
 @frappe.whitelist()
@@ -263,6 +291,38 @@ def cashbook_entry(kind, company, amount, account=None, second_account=None, par
 	else:
 		frappe.throw(_("Choose money in, money out, a transfer, or an expense."))
 	return {"created": [row for row in created if row]}
+
+
+@frappe.whitelist(methods=["POST"])
+def create_money_account(company=None, account_name=None, kind=None) -> dict:
+	"""A Bank, Cash, or UPI ledger under the company's existing group. No patch creates accounts."""
+	company = _company(company)
+	if not _can("Account", "create"):
+		frappe.throw(_("You cannot create an Account."), frappe.PermissionError)
+	from melliflous_branding.payments import money_account_spec
+
+	groups = frappe.get_all(
+		"Account",
+		filters={"company": company, "is_group": 1},
+		fields=["name", "account_name"],
+		limit=50,
+	) if frappe.db.table_exists("Account") else []
+	bank_parent = ""
+	cash_parent = ""
+	for row in groups:
+		label = " ".join(str(row.account_name or "").split()).casefold()
+		if label == "bank accounts":
+			bank_parent = row.name
+		if label == "cash in hand":
+			cash_parent = row.name
+	spec = money_account_spec(company, account_name, kind, bank_parent, cash_parent)
+	if not spec["ok"]:
+		frappe.throw(_(spec["error"]))
+	if frappe.db.exists("Account", {"account_name": spec["account_name"], "company": company}):
+		frappe.throw(_("That account already exists."))
+	doc = frappe.get_doc({"doctype": "Account", **{key: spec[key] for key in ("account_name", "company", "parent_account", "account_type", "is_group", "root_type")}})
+	doc.insert()
+	return {"name": doc.name, "account_type": doc.account_type}
 
 
 @frappe.whitelist()
@@ -811,8 +871,13 @@ def _pay_party(payment_type, party_type, party, company, amount, mode, posting_d
 	doc.company = company
 	doc.posting_date = posting_date or frappe.utils.today()
 	doc.mode_of_payment = found
-	if hasattr(doc, "set_missing_values"):
-		doc.set_missing_values()
+	from melliflous_branding.payment_records import _lookup_money_account, _lookup_party_account, _safe_missing_values
+	from melliflous_branding.payments import apply_payment_accounts
+
+	party_account = _lookup_party_account(party_type, party, company)
+	apply_payment_accounts(doc, party_account, _lookup_money_account(company, found))
+	_safe_missing_values(doc)
+	apply_payment_accounts(doc, party_account, _lookup_money_account(company, found))
 	doc.paid_amount = amount
 	doc.received_amount = amount
 	doc.insert()
@@ -857,15 +922,15 @@ def _simple_payment(payment_type, party_type, party, company, amount, account, d
 	doc.posting_date = day
 	doc.paid_amount = amount
 	doc.received_amount = amount
-	if account:
-		if payment_type == "Receive":
-			doc.paid_to = account
-		else:
-			doc.paid_from = account
+	from melliflous_branding.payment_records import _lookup_party_account, _safe_missing_values
+	from melliflous_branding.payments import apply_payment_accounts
+
+	party_account = _lookup_party_account(doc.party_type, party, company)
+	apply_payment_accounts(doc, party_account, account or "")
+	_safe_missing_values(doc)
+	apply_payment_accounts(doc, party_account, account or "")
 	if notes:
 		doc.remarks = notes
-	if hasattr(doc, "set_missing_values"):
-		doc.set_missing_values()
 	doc.paid_amount = amount
 	doc.received_amount = amount
 	doc.insert()
@@ -915,8 +980,102 @@ def _expense(company, expense, paid_from, amount, day, party_type, party, notes)
 	return {"doctype": "Journal Entry", "name": doc.name, "docstatus": int(doc.docstatus or 0)}
 
 
+def _money_rows(company, division) -> list:
+	"""Payment Entries, journal lines on cash or bank, and POS or paid-at-billing invoices."""
+	from melliflous_branding.payments import keep_cash_movement
+
+	found = []
+	if _can("Payment Entry") and frappe.db.table_exists("Payment Entry"):
+		filters = {"company": company, "docstatus": 1}
+		if division and frappe.db.has_column("Payment Entry", "division"):
+			filters["division"] = division
+		try:
+			for row in frappe.get_list(
+				"Payment Entry",
+				filters=filters,
+				fields=["name", "posting_date", "party", "paid_amount", "status"],
+				order_by="posting_date desc",
+				limit=20,
+			):
+				found.append(
+					{
+						"doctype": "Payment Entry",
+						"name": row.name,
+						"date": row.posting_date,
+						"party": row.party,
+						"amount": row.paid_amount,
+						"status": row.status,
+					}
+				)
+		except Exception:
+			pass
+	if _can("Journal Entry") and frappe.db.table_exists("Journal Entry") and frappe.db.table_exists("Account"):
+		try:
+			rows = frappe.db.sql(
+				"""
+				select je.name as name, je.posting_date as posting_date, je.user_remark as party,
+					sum(jea.debit) as amount
+				from `tabJournal Entry` je
+				inner join `tabJournal Entry Account` jea on jea.parent = je.name
+				inner join `tabAccount` acc on acc.name = jea.account
+				where je.company = %s and je.docstatus = 1 and acc.account_type in ('Cash', 'Bank')
+				group by je.name, je.posting_date, je.user_remark
+				order by je.posting_date desc
+				limit 20
+				""",
+				(company,),
+				as_dict=True,
+			)
+		except Exception:
+			rows = []
+		for row in rows:
+			found.append(
+				{
+					"doctype": "Journal Entry",
+					"name": row.name,
+					"date": row.posting_date,
+					"party": row.party,
+					"amount": row.amount,
+					"status": "",
+				}
+			)
+	if _can("Sales Invoice") and frappe.db.table_exists("Sales Invoice"):
+		columns = set(frappe.db.get_table_columns("Sales Invoice") or [])
+		if "is_pos" in columns or "is_paid" in columns:
+			filters = {"company": company, "docstatus": 1}
+			ors = []
+			if "is_pos" in columns:
+				ors.append(["is_pos", "=", 1])
+			if "is_paid" in columns:
+				ors.append(["is_paid", "=", 1])
+			try:
+				rows = frappe.get_list(
+					"Sales Invoice",
+					filters=filters,
+					or_filters=ors,
+					fields=["name", "posting_date", "customer_name", "grand_total", "is_pos", "is_paid"],
+					order_by="posting_date desc",
+					limit=20,
+				)
+			except Exception:
+				rows = []
+			for row in rows:
+				item = {
+					"doctype": "Sales Invoice",
+					"name": row.name,
+					"date": row.posting_date,
+					"party": row.get("customer_name"),
+					"amount": row.grand_total,
+					"is_pos": row.get("is_pos"),
+					"is_paid": row.get("is_paid"),
+				}
+				if keep_cash_movement(item):
+					found.append(item)
+	return [row for row in found if keep_cash_movement(row)]
+
+
 def _cash_rows(company, division) -> list:
-	rows = _recent(company, division)
+	rows = _money_rows(company, division)
 	if frappe.db.table_exists("Cash Transfer") and _can("Cash Transfer"):
 		filters = {"company": company}
 		if division and frappe.db.has_column("Cash Transfer", "division"):

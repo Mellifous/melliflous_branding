@@ -281,6 +281,29 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 			state.end = bounds.end;
 		}
 		results.innerHTML = '<p class="vans-empty">' + esc(__("Loading…")) + "</p>";
+		const vanArgs = {
+			company: state.company,
+			division: state.division,
+			preset: "Custom",
+			start: state.start,
+			end: state.end,
+			van: state.van || "",
+		};
+		if (window.melliflousCachedPage) {
+			window.melliflousCachedPage(
+				["vans", state.company, state.division, state.start, state.end, state.van || ""].join(":"),
+				"melliflous_branding.van_records.vans_dashboard",
+				vanArgs,
+				(data) => {
+					if (id !== requestId) return;
+					state.data = data || {};
+					draw(results, state.data, state);
+					markVanTasks(results, state);
+				},
+				60000
+			);
+			return;
+		}
 		frappe.call({
 			method: "melliflous_branding.van_records.vans_dashboard",
 			args: {

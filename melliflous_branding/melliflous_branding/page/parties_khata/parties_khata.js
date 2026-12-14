@@ -194,6 +194,18 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 		link.click();
 	}
 	function askPayment(data, direction) {
+		if (window.melliflousAllocatePayment) {
+			window.melliflousAllocatePayment({
+				direction: direction === "gave" ? "out" : "in",
+				party_type: data.party_type,
+				party: data.party,
+				company: company(),
+				onSaved() {
+					loadList();
+				},
+			});
+			return;
+		}
 		const dialog = new frappe.ui.Dialog({
 			title: direction === "got" ? __("You Got ₹") : __("You Gave ₹"),
 			fields: [

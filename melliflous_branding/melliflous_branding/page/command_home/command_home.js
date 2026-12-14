@@ -40,12 +40,29 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		return frappe.defaults.get_user_default("division") || "";
 	}
 	function load() {
+		const key = ["home", company(), division(), state.period].join(":");
+		const apply = (data) => {
+			state.data = data || {};
+			draw();
+		};
+		if (window.melliflousCachedPage) {
+			window.melliflousCachedPage(
+				key,
+				"melliflous_branding.desk_ux_records.load_command_home",
+				{ company: company(), division: division(), period: state.period, days: state.period },
+				apply,
+				60000,
+				() => {
+					if (!state.data) root.innerHTML = '<div class="hisab-skel"></div>';
+				}
+			);
+			return;
+		}
 		frappe.call({
 			method: "melliflous_branding.desk_ux_records.load_command_home",
 			args: { company: company(), division: division(), period: state.period, days: state.period },
 			callback(response) {
-				state.data = (response && response.message) || {};
-				draw();
+				apply((response && response.message) || {});
 			},
 		});
 	}

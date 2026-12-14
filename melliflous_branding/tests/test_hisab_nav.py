@@ -14,7 +14,16 @@ from melliflous_branding.form_simplify import (
 	list_columns,
 	sections_to_collapse,
 )
-from melliflous_branding.hisab_nav import ACCOUNTING_SCOPE, build_sidebar, link_is_active, shell_for_route
+from melliflous_branding.hisab_nav import (
+	ACCOUNTING_SCOPE,
+	active_section,
+	build_sidebar,
+	link_is_active,
+	match_sections,
+	sections_open,
+	shell_for_route,
+	visible_sections,
+)
 
 PACKAGE = Path(__file__).resolve().parents[1]
 
@@ -198,6 +207,32 @@ class SidebarTests(unittest.TestCase):
 		self.assertIn("text-transform: uppercase", css)
 		self.assertIn("function measureDock", script)
 		self.assertIn("--dock-width", script)
+		self.assertIn("aria-expanded", script)
+		self.assertIn("hisab-nav-cache:", script)
+		self.assertIn("sessionStorage", script)
+
+
+class AccordionTests(unittest.TestCase):
+	def test_current_section_opens_and_empty_sections_hide(self):
+		sections = [
+			{"label": "Home", "links": [{"label": "Home", "kind": "page", "route": ["command-home"]}]},
+			{"label": "Sales", "links": [{"label": "Sales Invoices", "kind": "list", "doctype": "Sales Invoice", "route": ["List", "Sales Invoice"], "read": "Sales Invoice"}]},
+			{"label": "Purchase", "links": [{"label": "Purchase Invoices", "kind": "list", "doctype": "Purchase Invoice", "route": ["List", "Purchase Invoice"], "read": "Purchase Invoice"}]},
+			{"label": "GST & Tax", "links": []},
+		]
+		self.assertEqual(active_section(sections, ["List", "Sales Invoice"]), "Sales")
+		self.assertEqual(sections_open(sections, ["List", "Sales Invoice"], {}), ["Sales"])
+		self.assertEqual(sections_open(sections, ["command-home"], {"Purchase": 1}), ["Purchase"])
+		self.assertEqual(sections_open(sections, ["List", "Sales Invoice"], {"Sales": 0, "Purchase": 1}), ["Sales", "Purchase"])
+		shown = visible_sections(sections, lambda doctype: doctype == "Sales Invoice")
+		self.assertEqual([row["label"] for row in shown], ["Home", "Sales"])
+		matched = match_sections(sections, "purchase")
+		self.assertEqual([row["label"] for row in matched], ["Purchase"])
+		self.assertTrue(matched[0]["force_open"])
+		script = (PACKAGE / "public/js/hisab_sidebar.js").read_text()
+		self.assertIn("aria-expanded", script)
+		self.assertIn("▾", script)
+		self.assertIn("▸", script)
 		hooks = (PACKAGE / "hooks.py").read_text()
 		self.assertIn("hisab_sidebar.js", hooks)
 		self.assertIn("hisab_theme.css", hooks)

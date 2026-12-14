@@ -28,6 +28,25 @@ frappe.pages["smart-reports"].on_page_load = function (wrapper) {
 	}
 	function load(report) {
 		current = report;
+		const key = ["reports", company(), report, period].join(":");
+		if (window.melliflousCachedPage) {
+			window.melliflousCachedPage(
+				key,
+				"melliflous_branding.desk_ux_records.smart_report",
+				{
+					report: report,
+					company: company(),
+					division: frappe.defaults.get_user_default("division") || "",
+					period: report === "staff" ? period : "this_month",
+				},
+				(data) => {
+					latest = data || {};
+					draw(latest);
+				},
+				60000
+			);
+			return;
+		}
 		frappe.call({
 			method: "melliflous_branding.desk_ux_records.smart_report",
 			args: {

@@ -17,6 +17,7 @@ from melliflous_branding.pipeline import (
 	DETAIL_TO_FIELD,
 	DISPATCH_FIELD_DEFS,
 	GOODS_READY_FIELD,
+	ORDER_TRACK_FIELDS,
 	PIPELINE_STAGE_FIELD,
 	PIPELINE_STAGE_ON_FIELD,
 	WATCHED_DOCTYPES,
@@ -31,6 +32,7 @@ from melliflous_branding.pipeline import (
 	build_invoice_payment_details,
 	order_timeline,
 	secondary_figures,
+	eway_defaults,
 	stage_transition,
 )
 from melliflous_branding.targets import as_date, clean_text, month_bounds
@@ -73,7 +75,7 @@ def ensure_dispatch_fields() -> None:
 			rows.append(ready)
 		specs[doctype] = rows
 	if frappe.db.table_exists("Sales Order"):
-		specs["Sales Order"] = [dict(GOODS_READY_FIELD)] + specs.get("Sales Order", [])
+		specs["Sales Order"] = [dict(GOODS_READY_FIELD)] + [dict(row) for row in ORDER_TRACK_FIELDS] + specs.get("Sales Order", [])
 	if frappe.db.table_exists("Delivery Note"):
 		specs["Delivery Note"] = [dict(row) for row in DISPATCH_FIELD_DEFS]
 	if specs:
@@ -203,7 +205,16 @@ def make_dispatch_note(source_doctype, source_name, details=None):
 
 
 @frappe.whitelist()
-def make_pipeline_move(source_doctype, source_name, target=None):
+def make_pipeline_move(
+	source_doctype,
+	source_name,
+	target=None,
+	goods_ready_date=None,
+	scheduled_date=None,
+	dispatch_date=None,
+	eway_bill=None,
+	vehicle_no=None,
+):
 	"""Move one document to another pipeline stage and draft the next record.
 
 	The source is not submitted again. A new Sales Order, Sales Invoice, or
@@ -240,6 +251,13 @@ def make_pipeline_move(source_doctype, source_name, target=None):
 				"customer": customer,
 				"company": source.get("company"),
 				"outstanding": source.get("outstanding_amount"),
+				"goods_ready": source.get("custom_goods_ready"),
+				"goods_ready_date": goods_ready_date or source.get("custom_goods_ready_date"),
+				"scheduled_date": scheduled_date,
+				"dispatch_date": dispatch_date or source.get("custom_dispatch_date"),
+				"eway_bill": eway_bill if eway_bill is not None else source.get("custom_eway_bill_no"),
+				"vehicle_no": vehicle_no if vehicle_no is not None else source.get("custom_vehicle_no"),
+				"has_submitted_invoice": _submitted_invoice_linked(source_doctype, source),
 			},
 			target,
 			getdate(frappe.utils.today()),
@@ -254,6 +272,7 @@ def make_pipeline_move(source_doctype, source_name, target=None):
 			source.db_set(field, value, update_modified=True)
 	source.flags.ignore_permissions = False
 	created = _draft_next(source, plan["create"], user)
+	_copy_dispatch_onto_invoice(source, plan)
 	return {
 		"target": plan["target"],
 		"target_label": plan["target_label"],
@@ -262,9 +281,136 @@ def make_pipeline_move(source_doctype, source_name, target=None):
 		"company": plan["company"],
 		"outstanding": plan["outstanding"],
 		"archived": plan.get("archived") or False,
+		"offer_invoice": plan.get("offer_invoice") or False,
 		"created": created,
 		"docstatus": 0,
 	}
+
+
+@frappe.whitelist()
+def draft_sales_invoice(source_doctype, source_name):
+	"""Open a prefilled sales invoice draft. This does not move the pipeline card."""
+	from melliflous_branding.distributor_records import _require_360
+
+	user = _require_360()
+	doctype = clean_text(source_doctype)
+	name = clean_text(source_name)
+	if doctype not in {"Sales Order", "Quotation"} or not name or not frappe.db.exists(doctype, name):
+		frappe.throw(_("That order was not found."))
+	if not frappe.has_permission(doctype, "read", user=user) or not frappe.has_permission("Sales Invoice", "create", user=user):
+		frappe.throw(_("You cannot create a sales invoice."))
+	source = frappe.get_doc(doctype, name)
+	return _draft_next(source, "Sales Invoice", user)
+
+
+@frappe.whitelist()
+def dispatch_hints(source_doctype, source_name):
+	"""e-Way bill and vehicle already stored on the linked sales invoice."""
+	from melliflous_branding.distributor_records import _require_360
+
+	user = _require_360()
+	doctype = clean_text(source_doctype)
+	name = clean_text(source_name)
+	if not doctype or not name or not frappe.db.exists(doctype, name):
+		return {"eway_bill": "", "vehicle_no": ""}
+	if not frappe.has_permission(doctype, "read", user=user):
+		frappe.throw(_("You cannot read that order."))
+	invoice_name = ""
+	if doctype == "Sales Invoice":
+		invoice_name = name
+	elif doctype == "Sales Order" and frappe.db.table_exists("Sales Invoice Item"):
+		try:
+			rows = frappe.db.sql(
+				"""
+				select si.name
+				from `tabSales Invoice Item` item
+				inner join `tabSales Invoice` si on si.name = item.parent
+				where item.sales_order = %s and si.docstatus = 1
+				order by si.posting_date desc
+				limit 1
+				""",
+				name,
+			)
+			invoice_name = rows[0][0] if rows else ""
+		except Exception:
+			invoice_name = ""
+	if not invoice_name or not frappe.db.exists("Sales Invoice", invoice_name):
+		return {"eway_bill": "", "vehicle_no": ""}
+	columns = _columns("Sales Invoice")
+	wanted = [field for field in ("ewaybill", "e_waybill", "eway_bill_no", "vehicle_no") if field in columns]
+	invoice = {}
+	if wanted:
+		invoice = frappe.db.get_value("Sales Invoice", invoice_name, wanted, as_dict=True) or {}
+	log = _eway_log(invoice_name)
+	return eway_defaults(invoice, log)
+
+
+def _eway_log(invoice_name) -> dict:
+	if not frappe.db.table_exists("e-Waybill Log"):
+		return {}
+	columns = _columns("e-Waybill Log")
+	reference = "reference_name" if "reference_name" in columns else ""
+	if not reference:
+		return {}
+	wanted = [field for field in ("ewaybill", "e_waybill", "eway_bill_no", "vehicle_no", "vehicle") if field in columns]
+	if not wanted:
+		return {}
+	filters = {reference: invoice_name}
+	if "reference_doctype" in columns:
+		filters["reference_doctype"] = "Sales Invoice"
+	try:
+		return frappe.db.get_value("e-Waybill Log", filters, wanted, as_dict=True) or {}
+	except Exception:
+		return {}
+
+
+def _submitted_invoice_linked(doctype, source) -> bool:
+	if doctype == "Sales Invoice":
+		return int(getattr(source, "docstatus", 0) or 0) == 1
+	if doctype != "Sales Order" or not frappe.db.table_exists("Sales Invoice Item"):
+		return False
+	try:
+		rows = frappe.db.sql(
+			"""
+			select si.name
+			from `tabSales Invoice Item` item
+			inner join `tabSales Invoice` si on si.name = item.parent
+			where item.sales_order = %s and si.docstatus = 1
+			limit 1
+			""",
+			source.name,
+		)
+	except Exception:
+		return False
+	return bool(rows)
+
+
+def _copy_dispatch_onto_invoice(source, plan) -> None:
+	"""Fill empty e-way and vehicle on a submitted invoice. Do not amend it."""
+	if plan.get("target") != "dispatched" or getattr(source, "doctype", "") != "Sales Order":
+		return
+	try:
+		rows = frappe.db.sql(
+			"""
+			select si.name
+			from `tabSales Invoice Item` item
+			inner join `tabSales Invoice` si on si.name = item.parent
+			where item.sales_order = %s and si.docstatus = 1
+			limit 1
+			""",
+			source.name,
+		)
+	except Exception:
+		return
+	if not rows:
+		return
+	invoice = frappe.get_doc("Sales Invoice", rows[0][0])
+	for field, key in (("ewaybill", "custom_eway_bill_no"), ("vehicle_no", "custom_vehicle_no")):
+		if not invoice.meta.get_field(field) or invoice.get(field) or not source.get(key):
+			continue
+		if not invoice.meta.get_field(field).get("allow_on_submit"):
+			continue
+		invoice.db_set(field, source.get(key), update_modified=False)
 
 
 @frappe.whitelist()
@@ -502,11 +648,14 @@ def _sales_order_fact(order, invoices, notes, picks) -> dict:
 		"due_date": due,
 		"goods_ready": goods_ready or dispatched,
 		"goods_ready_on": goods_ready_on,
+		"goods_ready_date": order.get("goods_ready_date") or goods_ready_on,
+		"scheduled_date": order.get("scheduled_date"),
+		"eway_bill": order.get("order_eway") or (note or {}).get("eway_bill") or "",
 		"dispatched": dispatched,
 		"dn_docstatus": 1 if dispatched else 0,
 		"dn_name": (note or {}).get("name") or "",
-		"dispatch_date": (note or {}).get("dispatch_date") or (note or {}).get("posting_date"),
-		"vehicle": (note or {}).get("vehicle") or "",
+		"dispatch_date": order.get("order_dispatch_date") or (note or {}).get("dispatch_date") or (note or {}).get("posting_date"),
+		"vehicle": order.get("order_vehicle") or (note or {}).get("vehicle") or "",
 		"pipeline_stage": order.get("pipeline_stage") or "",
 		"pipeline_stage_on": order.get("pipeline_stage_on"),
 		"invoices": [
@@ -563,6 +712,7 @@ def _invoice_fact(invoice, notes) -> dict:
 		"dn_name": (note or {}).get("name") or "",
 		"dispatch_date": (note or {}).get("dispatch_date") or (note or {}).get("posting_date"),
 		"vehicle": (note or {}).get("vehicle") or "",
+		"eway_bill": (note or {}).get("eway_bill") or "",
 		"pipeline_stage": invoice.get("pipeline_stage") or "",
 		"pipeline_stage_on": invoice.get("pipeline_stage_on"),
 	}
@@ -605,6 +755,11 @@ def _sales_orders(customers, company, start, end, division=None):
 	if not amount:
 		return []
 	goods = ", `custom_goods_ready` as goods_ready" if "custom_goods_ready" in columns else ", 0 as goods_ready"
+	ready_on = _alias(columns, "custom_goods_ready_date", "goods_ready_date")
+	scheduled = _alias(columns, "custom_goods_ready_scheduled_date", "scheduled_date")
+	order_dispatch = _alias(columns, "custom_dispatch_date", "order_dispatch_date")
+	order_eway = _alias(columns, "custom_eway_bill_no", "order_eway", "''")
+	order_vehicle = _alias(columns, "custom_vehicle_no", "order_vehicle", "''")
 	per_billed = ", `per_billed` as per_billed" if "per_billed" in columns else ", 0 as per_billed"
 	status = ", `status` as status" if "status" in columns else ", '' as status"
 	stage_sql = _stage_sql(columns)
@@ -615,7 +770,7 @@ def _sales_orders(customers, company, start, end, division=None):
 			frappe.db.sql(
 				f"""
 				select `name`, `customer`, `transaction_date`, `docstatus`, {amount} as amount
-					{status} {per_billed} {goods} {stage_sql}
+					{status} {per_billed} {goods} {ready_on} {scheduled} {order_dispatch} {order_eway} {order_vehicle} {stage_sql}
 				from `tabSales Order`
 				where `docstatus` = 1 and `customer` in %s and `company` = %s
 					and `transaction_date` between %s and %s
@@ -633,7 +788,7 @@ def _sales_orders(customers, company, start, end, division=None):
 			frappe.db.sql(
 				f"""
 				select `name`, `customer`, `transaction_date`, `docstatus`, {amount} as amount
-					{status} {per_billed} {goods} {stage_sql}
+					{status} {per_billed} {goods} {ready_on} {scheduled} {order_dispatch} {order_eway} {order_vehicle} {stage_sql}
 				from `tabSales Order`
 				where `docstatus` = 1 and `customer` in %s and `company` = %s
 					and ifnull(`status`, '') not in ('Completed', 'Closed', 'Cancelled')
@@ -700,6 +855,7 @@ def _delivery_notes(customers, company, start, end, division=None):
 	goods = ", `custom_goods_ready` as goods_ready" if "custom_goods_ready" in columns else ", 0 as goods_ready"
 	dispatch_date = ", `custom_dispatch_date` as dispatch_date" if "custom_dispatch_date" in columns else ", null as dispatch_date"
 	vehicle = ", `custom_vehicle_no` as vehicle" if "custom_vehicle_no" in columns else ", '' as vehicle"
+	eway = _alias(columns, "custom_eway_bill_no", "eway_bill", "''")
 	division_sql, division_params = _and_division(columns, division)
 	rows = []
 	for chunk in _chunks(customers):
@@ -707,7 +863,7 @@ def _delivery_notes(customers, company, start, end, division=None):
 			frappe.db.sql(
 				f"""
 				select `name`, `customer`, `posting_date`, `docstatus`
-					{goods} {dispatch_date} {vehicle}
+					{goods} {dispatch_date} {vehicle} {eway}
 				from `tabDelivery Note`
 				where `docstatus` < 2 and `customer` in %s and `company` = %s
 					and `posting_date` between %s and %s
@@ -1139,6 +1295,12 @@ def _and_division(columns, division, alias="") -> tuple:
 		return "", []
 	column = f"{alias}.`division`" if alias else "`division`"
 	return f"and {column} = %s", [division]
+
+
+def _alias(columns, field, alias, blank="null") -> str:
+	if field in columns:
+		return f", `{field}` as {alias}"
+	return f", {blank} as {alias}"
 
 
 def _columns(doctype) -> set:
