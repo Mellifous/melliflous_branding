@@ -298,9 +298,32 @@
 		});
 	}
 
+	function measureDock() {
+		let width = 0;
+		const nodes = document.querySelectorAll("aside, nav, div, header");
+		for (let index = 0; index < nodes.length; index++) {
+			const node = nodes[index];
+			if (node.id === "hisab-sidebar" || (node.closest && node.closest("#hisab-sidebar"))) continue;
+			const rect = node.getBoundingClientRect();
+			if (rect.left > 4 || rect.width < 32 || rect.width > 80 || rect.height < 240) continue;
+			const style = window.getComputedStyle(node);
+			if (style.position !== "fixed" && style.position !== "sticky") continue;
+			if (style.display === "none" || style.visibility === "hidden") continue;
+			width = Math.max(width, Math.round(rect.width));
+		}
+		return width;
+	}
+
+	function applyDock() {
+		const mobile = window.matchMedia("(max-width: 899px)").matches;
+		const width = mobile ? 0 : measureDock() || 40;
+		document.documentElement.style.setProperty("--dock-width", width + "px");
+	}
+
 	function refreshShell() {
 		const route = routeNow();
 		const kind = shellKind(route);
+		applyDock();
 		document.body.classList.toggle("hisab-shell", !!kind);
 		document.body.classList.toggle("hisab-shell-standard", kind === "standard");
 		document.body.classList.toggle("hisab-shell-hisab", kind === "hisab");
@@ -367,6 +390,10 @@
 		if (window.frappe && frappe.router && frappe.router.on && !window._hisabShellRoute) {
 			window._hisabShellRoute = true;
 			frappe.router.on("change", () => window.setTimeout(refreshShell, 40));
+		}
+		if (!window._hisabDockResize) {
+			window._hisabDockResize = true;
+			window.addEventListener("resize", applyDock);
 		}
 	}
 

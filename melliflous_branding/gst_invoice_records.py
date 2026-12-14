@@ -9,6 +9,8 @@ from melliflous_branding.gst_invoice import (
 	PRINT_HTML,
 	batch_field,
 	build_print_context,
+	pick_address,
+	pick_bank,
 	render_invoice_html,
 )
 
@@ -53,7 +55,7 @@ def load_print_context(doc) -> dict:
 		address_for=_address_map(data),
 		company=company,
 		company_address=_company_address(company_name),
-		bank=_company_bank(company_name),
+		bank=_company_bank(company_name, company.get("default_bank_account")),
 		bundles=bundles,
 		item_extras=extras,
 		previous_balance=_previous_balance(data),
@@ -129,41 +131,62 @@ def _company(name) -> dict:
 	return frappe.get_doc("Company", name).as_dict()
 
 
+def _named_address(name) -> dict:
+	import frappe
+
+	if not name or not frappe.db.exists("Address", name):
+		return {}
+	return frappe.get_doc("Address", name).as_dict()
+
+
 def _company_address(company) -> dict:
 	import frappe
 
 	if not company:
 		return {}
+	name = None
 	try:
 		from frappe.contacts.doctype.address.address import get_default_address
 
 		name = get_default_address("Company", company)
 	except Exception:
 		name = None
-	if not name:
+	primary = _named_address(name)
+	if primary:
+		return primary
+	if not frappe.db.exists("DocType", "Dynamic Link"):
 		return {}
-	if frappe.db.exists("Address", name):
-		return frappe.get_doc("Address", name).as_dict()
-	return {}
+	links = frappe.get_all(
+		"Dynamic Link",
+		filters={"link_doctype": "Company", "link_name": company, "parenttype": "Address"},
+		fields=["parent"],
+		limit=20,
+	)
+	rows = [row for row in (_named_address(link.parent) for link in links) if row]
+	return pick_address(rows)
 
 
-def _company_bank(company) -> dict:
+def _company_bank(company, default_account=None) -> dict:
 	import frappe
 
 	if not company or not frappe.db.exists("DocType", "Bank Account"):
 		return {}
 	meta = frappe.get_meta("Bank Account")
-	filters = {"company": company}
-	if meta.has_field("is_company_account"):
-		filters["is_company_account"] = 1
 	fields = ["name"]
 	for field in (
 		"account_name",
 		"bank",
 		"bank_account_no",
+		"account",
+		"is_default",
+		"is_company_account",
 		"ifsc",
 		"ifsc_code",
+		"custom_ifsc",
+		"custom_ifsc_code",
 		"branch_code",
+		"branch",
+		"bank_branch",
 		"custom_upi",
 		"upi",
 		"upi_id",
@@ -171,12 +194,8 @@ def _company_bank(company) -> dict:
 	):
 		if meta.has_field(field):
 			fields.append(field)
-	rows = []
-	if meta.has_field("is_default"):
-		rows = frappe.get_all("Bank Account", filters={**filters, "is_default": 1}, fields=fields, limit=1)
-	if not rows:
-		rows = frappe.get_all("Bank Account", filters=filters, fields=fields, limit=1)
-	return rows[0] if rows else {}
+	rows = frappe.get_all("Bank Account", filters={"company": company}, fields=fields, limit=20)
+	return pick_bank(rows, default_account)
 
 
 def _bundles(data) -> dict:
