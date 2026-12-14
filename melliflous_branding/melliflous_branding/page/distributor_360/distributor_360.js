@@ -3262,6 +3262,11 @@
 			title.style.cursor = "pointer";
 			title.addEventListener("click", (event) => {
 				event.stopPropagation();
+				if (card.has_profile && card.customer && distributorControl.set_value) {
+					distributorControl.set_value(card.customer);
+					showOne();
+					return;
+				}
 				if (card.customer) openKhata(card.customer);
 			});
 			if (card.stuck) {

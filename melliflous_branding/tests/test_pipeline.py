@@ -14,6 +14,7 @@ from melliflous_branding.pipeline import (
 	STAGES,
 	WATCHED_DOCTYPES,
 	apply_dispatch_cleaning,
+	apply_known_profiles,
 	board_customers,
 	build_pipeline,
 	column_list,
@@ -830,6 +831,15 @@ class PipelineStageTests(unittest.TestCase):
 		self.assertFalse(shree["has_profile"])
 		anil = [card for card in columns["invoiced"]["cards"] if card["customer"] == "Anil Traders - 1"][0]
 		self.assertTrue(anil["has_profile"])
+		marked = apply_known_profiles(
+			[{"customer": "Anil Traders - 1", "has_profile": False}, {"customer": "Walk In", "has_profile": False}],
+			["Anil Traders - 1"],
+		)
+		self.assertTrue(marked[0]["has_profile"])
+		self.assertFalse(marked[1]["has_profile"])
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		self.assertIn("card.has_profile && card.customer", page)
+		self.assertIn("showOne()", page)
 		records = (PACKAGE / "pipeline_records.py").read_text()
 		pipeline = records.split("def distributor_pipeline", 1)[1].split("\ndef ", 1)[0]
 		self.assertIn("board_customers", pipeline)

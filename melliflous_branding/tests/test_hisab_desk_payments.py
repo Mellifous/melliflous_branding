@@ -198,6 +198,19 @@ class PartyHistoryTests(unittest.TestCase):
 		self.assertEqual([row["name"] for row in rows["rows"]], ["PE-1", "CN-1"])
 		self.assertEqual(rows["rows"][0]["type"], "Payment")
 		self.assertEqual(rows["rows"][0]["mode"], "Cash")
+		self.assertEqual(rows["rows"][0]["reference_no"], "C1")
+		full = party_history(
+			[
+				{"date": "2026-12-15", "doctype": "Payment Entry", "name": "ACC-PAY-2026-00001", "mode_of_payment": "Cash", "debit": 0, "credit": 60000, "docstatus": 1},
+				{"date": "2026-12-08", "doctype": "Sales Invoice", "name": "SI/2026/27/335", "debit": 1000, "credit": 0, "docstatus": 1},
+			],
+			page_size=10,
+		)
+		by_name = {row["name"]: row for row in full["rows"]}
+		self.assertEqual(by_name["ACC-PAY-2026-00001"]["mode"], "Cash")
+		self.assertEqual(by_name["ACC-PAY-2026-00001"]["reference_no"], "ACC-PAY-2026-00001")
+		self.assertEqual(by_name["SI/2026/27/335"]["mode"], "Credit")
+		self.assertEqual(by_name["SI/2026/27/335"]["reference_no"], "SI/2026/27/335")
 		self.assertEqual(rows["rows"][1]["type"], "Credit note")
 		self.assertEqual(rows["pages"], 2)
 		statement = history_sql("Customer")
@@ -206,5 +219,6 @@ class PartyHistoryTests(unittest.TestCase):
 		self.assertIn("docstatus = 1", statement)
 		script = (PACKAGE / "public/js/payment_history.js").read_text()
 		self.assertIn("party_ledger", script)
-		self.assertIn("melliflousPartyHistory", (PACKAGE / "public/js/payment_allocate.js").read_text())
+		self.assertIn("melliflousMountPartyHistory", (PACKAGE / "public/js/payment_allocate.js").read_text())
+		self.assertIn("melliflousMountPartyHistory", (PACKAGE / "public/js/receive_payment.js").read_text())
 		self.assertIn("melliflousPartyHistory", (PACKAGE / "public/js/payment_entry.js").read_text())

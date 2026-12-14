@@ -114,17 +114,29 @@
 			}
 		}
 
+		function companyNow() {
+			if (seed.company) return seed.company;
+			try {
+				if (window.frappe && frappe.defaults && frappe.defaults.get_user_default) {
+					return frappe.defaults.get_user_default("company") || "";
+				}
+			} catch (error) {}
+			const boot = window.frappe && frappe.boot && frappe.boot.melliflous_branding;
+			return (boot && boot.company) || "";
+		}
+
 		function load() {
 			if (!seed.party || !window.frappe || !frappe.call) {
 				host.textContent = "";
 				return;
 			}
+			host.textContent = __("Payment and billing history");
 			frappe.call({
 				method: API,
 				args: {
 					party_type: seed.party_type || "Customer",
 					party: seed.party,
-					company: seed.company || "",
+					company: companyNow(),
 					date_from: state.date_from,
 					date_to: state.date_to,
 					page: state.page,
@@ -132,6 +144,9 @@
 				},
 				callback(response) {
 					paint((response && response.message) || { rows: [], balance: 0, pages: 1 });
+				},
+				error(err) {
+					host.textContent = (err && err.message) || __("Payment and billing history could not be loaded.");
 				},
 			});
 		}
@@ -142,5 +157,22 @@
 			load();
 		};
 		load();
+	};
+
+	window.melliflousMountPartyHistory = function (dialog, readSeed) {
+		const history = document.createElement("div");
+		history.className = "hisab-party-history";
+		let body = null;
+		if (dialog && dialog.$wrapper && dialog.$wrapper.find) body = dialog.$wrapper.find(".modal-body").get(0);
+		(body || (dialog && dialog.body) || document.body).appendChild(history);
+		return function refresh() {
+			const next = (readSeed && readSeed()) || {};
+			if (!next.party) {
+				history.textContent = "";
+				return;
+			}
+			if (history.melliflousReloadHistory) history.melliflousReloadHistory(next);
+			else window.melliflousPartyHistory(history, next);
+		};
 	};
 })();
