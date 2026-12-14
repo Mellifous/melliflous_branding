@@ -111,8 +111,46 @@ def resolve_batch_no(item, bundle_entries=None) -> str:
 	return join_unique(getter(key, "") for key in keys if key != "custom_batch_no")
 
 
+# Leading code, then a hyphen, then the rest. The code itself cannot contain a hyphen,
+# so B-2026-001 is not split into a product name.
+_BATCH_LEAD = re.compile(r"^([A-Za-z0-9][A-Za-z0-9/._]*?)\s*-\s*(.+)$", re.S)
+
+
+def _folded(value) -> str:
+	return " ".join(blank(value).casefold().split())
+
+
+def short_batch(value, item=None) -> str:
+	"""Keep SK0037 from 'SK0037-Red Chilli Powder 500g Pouch'. Leave B-2026-001 whole.
+
+	The stored batch id on live is often the same long string as the document name, and the
+	item name may not match that suffix exactly. A remainder that matches the item, or that
+	reads as a product name (letters and spaces, or it starts with a letter), is dropped.
+	A remainder with no letters is part of the code.
+	"""
+	text = blank(value)
+	if not text:
+		return ""
+	matched = _BATCH_LEAD.match(text)
+	if not matched:
+		return text
+	code, rest = matched.group(1), matched.group(2).strip()
+	if not code or not rest or not re.search(r"[A-Za-z]", rest):
+		return text
+	item = item or {}
+	names = {_folded(item.get(key)) for key in ("item_name", "item_code", "description")}
+	names.discard("")
+	rest_folded = _folded(rest)
+	matches_item = rest_folded in names
+	looks_like_name = bool(re.search(r"[A-Za-z]", rest) and re.search(r"\s", rest))
+	starts_with_letter = bool(re.match(r"[A-Za-z]", rest))
+	if matches_item or looks_like_name or starts_with_letter:
+		return code
+	return text
+
+
 def batch_code(value, item=None, batch_meta=None) -> str:
-	"""Print Batch.batch_id. Without it, drop a trailing '-item name' or '-item code'."""
+	"""Short code from the batch id, the document name, or a free-text batch."""
 	text = blank(value)
 	if not text:
 		return ""
@@ -120,14 +158,8 @@ def batch_code(value, item=None, batch_meta=None) -> str:
 	if isinstance(meta, dict):
 		code = blank(meta.get("batch_id"))
 		if code:
-			return code
-	item = item or {}
-	for key in ("item_name", "item_code", "description"):
-		suffix = blank(item.get(key))
-		marker = "-" + suffix
-		if suffix and text.endswith(marker) and len(text) > len(marker):
-			return text[: -len(marker)].strip()
-	return text
+			text = code
+	return short_batch(text, item)
 
 
 def display_batch(value, item=None, batch_meta=None) -> str:

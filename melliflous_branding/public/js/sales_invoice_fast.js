@@ -252,10 +252,85 @@ function applyFastChrome(frm) {
 	}
 }
 
+function foldBatch(value) {
+	return String(value || "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.toLowerCase();
+}
+
+function shortBatch(value, item) {
+	const text = String(value || "").replace(/\s+/g, " ").trim();
+	if (!text) return "";
+	const matched = text.match(/^([A-Za-z0-9][A-Za-z0-9/._]*?)\s*-\s*(.+)$/);
+	if (!matched) return text;
+	const code = matched[1];
+	const rest = matched[2].trim();
+	if (!code || !rest || !/[A-Za-z]/.test(rest)) return text;
+	const names = {};
+	["item_name", "item_code", "description"].forEach((key) => {
+		const folded = foldBatch(item && item[key]);
+		if (folded) names[folded] = true;
+	});
+	const matchesItem = !!names[foldBatch(rest)];
+	const looksLikeName = /[A-Za-z]/.test(rest) && /\s/.test(rest);
+	const startsWithLetter = /^[A-Za-z]/.test(rest);
+	if (matchesItem || looksLikeName || startsWithLetter) return code;
+	return text;
+}
+
+function shortBatchList(value, item) {
+	const seen = [];
+	String(value || "")
+		.split(",")
+		.forEach((part) => {
+			const code = shortBatch(part, item);
+			if (code && seen.indexOf(code) === -1) seen.push(code);
+		});
+	return seen.join(", ");
+}
+
+function installBatchFormatter() {
+	if (!window.frappe || !frappe.form) return;
+	if (!frappe.form.link_formatters) frappe.form.link_formatters = {};
+	if (frappe.form.link_formatters.Batch && frappe.form.link_formatters.Batch._hisabShort) return;
+	function format(value, doc) {
+		return shortBatchList(value, doc) || value || "";
+	}
+	format._hisabShort = true;
+	frappe.form.link_formatters.Batch = format;
+}
+
+function paintBatchLabels(frm) {
+	const grid = frm.fields_dict && frm.fields_dict.items && frm.fields_dict.items.grid;
+	const jq = window.jQuery;
+	if (!grid || !grid.wrapper || !jq || !grid.wrapper.find) return;
+	const rows = (frm.doc && frm.doc.items) || [];
+	grid.wrapper.find(".grid-row").each(function () {
+		const idx = parseInt(this.getAttribute("data-idx"), 10);
+		const docname = this.getAttribute("data-name");
+		const doc = rows.filter((row) => row.name === docname)[0] || (idx ? rows[idx - 1] : null);
+		if (!doc) return;
+		["batch_no", "custom_batch_no"].forEach((fieldname) => {
+			const raw = doc[fieldname];
+			if (!raw) return;
+			const short = shortBatchList(raw, doc);
+			if (!short || short === String(raw)) return;
+			jq(this)
+				.find('[data-fieldname="' + fieldname + '"] .static-area, [data-fieldname="' + fieldname + '"] .link-content')
+				.each(function () {
+					this.title = String(raw);
+					this.textContent = short;
+				});
+		});
+	});
+}
+
 function showBatchColumn(frm) {
 	const field = frm.get_field && frm.get_field("items");
 	const grid = field && field.grid;
 	if (!grid) return;
+	installBatchFormatter();
 	["batch_no", "custom_batch_no"].forEach((fieldname) => {
 		const df = (grid.docfields || []).find((row) => row.fieldname === fieldname);
 		if (!df) return;
@@ -265,11 +340,25 @@ function showBatchColumn(frm) {
 		df.read_only = 0;
 		if (fieldname === "custom_batch_no") df.label = __("Batch No");
 	});
-	if (frm._hisab_batch_cols) return;
+	if (!grid._hisabShortBatch && typeof grid.refresh === "function") {
+		grid._hisabShortBatch = true;
+		const original = grid.refresh;
+		grid.refresh = function () {
+			const result = original.apply(this, arguments);
+			paintBatchLabels(frm);
+			return result;
+		};
+	}
+	if (frm._hisab_batch_cols) {
+		paintBatchLabels(frm);
+		return;
+	}
 	frm._hisab_batch_cols = true;
 	grid.visible_columns = null;
 	if (typeof grid.refresh === "function") grid.refresh();
 }
+
+installBatchFormatter();
 
 function payTitle(text) {
 	const node = document.createElement("strong");
