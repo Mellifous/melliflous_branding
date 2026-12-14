@@ -31,6 +31,7 @@ from melliflous_branding.pipeline import (
 	money,
 	build_invoice_payment_details,
 	order_timeline,
+	persists_before_dialog,
 	secondary_figures,
 	eway_defaults,
 	stage_transition,
@@ -218,7 +219,8 @@ def make_pipeline_move(
 	"""Move one document to another pipeline stage and draft the next record.
 
 	The source is not submitted again. A new Sales Order, Sales Invoice, or
-	Delivery Note is left as a draft. Payments opens the receive-payment dialog.
+	Delivery Note is left as a draft. Payments does not write here: the receive
+	dialog creates the Payment Entry only after the user submits it.
 	"""
 	from melliflous_branding.company_records import assert_customer_visible, refuse_company
 	from melliflous_branding.distributor_records import _require_360
@@ -264,6 +266,10 @@ def make_pipeline_move(
 		)
 	except ValueError as exc:
 		frappe.throw(str(exc))
+	# Receive payment, and any other dialog, must not write on open. Cancel
+	# then leaves the sales invoice and sales order untouched.
+	if not persists_before_dialog(plan):
+		return _move_result(plan, None)
 	# Submitted invoices are not writable. The stage marker is the only field
 	# updated here, and only after the Distributor 360 edit check above.
 	source.flags.ignore_permissions = True
@@ -273,6 +279,10 @@ def make_pipeline_move(
 	source.flags.ignore_permissions = False
 	created = _draft_next(source, plan["create"], user)
 	_copy_dispatch_onto_invoice(source, plan)
+	return _move_result(plan, created)
+
+
+def _move_result(plan, created) -> dict:
 	return {
 		"target": plan["target"],
 		"target_label": plan["target_label"],

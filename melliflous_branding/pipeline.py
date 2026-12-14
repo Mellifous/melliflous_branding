@@ -1073,6 +1073,15 @@ def _stage_requirement(step, source, current_at) -> dict | None:
 	return None
 
 
+def persists_before_dialog(plan) -> bool:
+	"""A dialog action is not saved until the user confirms it.
+
+	Receive payment only opens a dialog. The Payment Entry is created when that
+	dialog is submitted. Opening it, or cancelling it, writes nothing.
+	"""
+	return (plan or {}).get("action") != "receive_payment"
+
+
 def stage_transition(source, target, today) -> dict:
 	"""What one click writes. The next document stays a draft. Nothing here submits."""
 	source = source or {}

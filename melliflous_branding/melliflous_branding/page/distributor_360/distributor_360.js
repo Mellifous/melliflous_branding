@@ -3512,7 +3512,25 @@
 				askDispatch(card, order, target);
 				return;
 			}
+			if (dest === "payment") {
+				openPayment(card);
+				return;
+			}
+			if (dest === "invoiced" && !invoiceAlreadyLinked(order, card)) {
+				const ready = PIPE_FLOW.indexOf(current) >= PIPE_FLOW.indexOf("goods_ready") || order.goods_ready || order.goods_ready_date;
+				if (!ready) {
+					show(__("Mark the goods ready before invoicing."), true);
+					return;
+				}
+				offerInvoice(card, order, __("A submitted sales invoice has to be linked before this order is invoiced."));
+				return;
+			}
 			sendMove(card, order, target, {});
+		}
+
+		function invoiceAlreadyLinked(order, card) {
+			if ((order && order.doctype) === "Sales Invoice" || (card && card.order_doctype) === "Sales Invoice") return true;
+			return Boolean(order && order.invoice_name);
 		}
 
 		function askGoodsReady(card, order, target) {
