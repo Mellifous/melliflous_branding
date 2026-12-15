@@ -306,3 +306,7 @@ Every future PR ticks these before AJ is asked to merge. Leave the box empty if 
 - [ ] Frappe Cloud backup taken before deploy. Time of the backup written here: ________
 - [ ] No role, role profile, or user permission change unless AJ wrote OK in this PR.
 - [ ] No automatic WhatsApp and no automatic email.
+- [ ] hooks.py doc_events handlers are appended, never replacing an existing handler.
+- [ ] hisab_doc_changed is published after commit, inside try/except; a realtime error never blocks save/submit/cancel.
+- [ ] No publish during import, patch, migrate or reposting.
+- [ ] New JS fails quietly for users and logs errors to the console.

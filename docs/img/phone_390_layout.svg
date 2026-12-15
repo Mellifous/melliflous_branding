@@ -2,7 +2,7 @@
   <rect width="390" height="640" fill="#fbf6ee"/>
   <text x="16" y="36" font-family="sans-serif" font-size="20" font-weight="700" fill="#1c1917">Hisab 360</text>
   <g font-family="sans-serif" font-size="14" font-weight="700" fill="#fffaf3">
-    <rect x="16" y="56" width="172" height="72" rx="14" fill="#292524"/>
+    <rect x="16" y="56" width="172" height="72" rx="14" fill="#15803d"/>
     <text x="32" y="98" fill="#fffaf3">Sale bill</text>
     <rect x="202" y="56" width="172" height="72" rx="14" fill="#15803d"/>
     <text x="218" y="98" fill="#fffaf3">Payment In</text>
