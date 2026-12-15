@@ -3,6 +3,15 @@
 	const OPEN = "melliflous_branding.payment_records.open_bills";
 	const SAVE = "melliflous_branding.payment_records.save_allocated_payment";
 
+	function hisabButton(label, quiet) {
+		if (window.hisab && typeof hisab.button === "function") return hisab.button(label, quiet ? "quiet" : "primary");
+		const node = document.createElement("button");
+		node.type = "button";
+		node.className = "hisab-ui-button" + (quiet ? " is-quiet" : "");
+		node.textContent = label;
+		return node;
+	}
+
 	function money(value) {
 		const number = Math.round((Number(value) || 0) * 100) / 100;
 		return number;
@@ -78,20 +87,22 @@
 			},
 		});
 		dialog.show();
+		const openedOn = (window.frappe && frappe.get_route && (frappe.get_route() || []).slice()) || [];
 		const slot = dialog.fields_dict.sheet.$wrapper.get(0);
 		const switcher = document.createElement("div");
-		switcher.style.cssText = "display:flex;gap:8px;margin-bottom:8px";
-		const inButton = document.createElement("button");
-		inButton.type = "button";
-		inButton.textContent = __("Payment In");
-		inButton.style.minHeight = "44px";
-		const outButton = document.createElement("button");
-		outButton.type = "button";
-		outButton.textContent = __("Payment Out");
-		outButton.style.minHeight = "44px";
+		switcher.className = "hisab-ui hisab-ui-switch";
+		const inButton = hisabButton(__("Payment In"), direction !== "in");
+		const outButton = hisabButton(__("Payment Out"), direction !== "out");
 		function paintSwitch() {
-			inButton.style.fontWeight = direction === "in" ? "800" : "600";
-			outButton.style.fontWeight = direction === "out" ? "800" : "600";
+			inButton.classList.toggle("is-quiet", direction !== "in");
+			outButton.classList.toggle("is-quiet", direction !== "out");
+		}
+		function closeBack() {
+			dialog.hide();
+			if (!window.frappe || !frappe.get_route || !frappe.set_route) return;
+			const now = frappe.get_route() || [];
+			if (openedOn.join("\u0000") === now.join("\u0000")) return;
+			if (openedOn.length) frappe.set_route.apply(null, openedOn);
 		}
 		function setDirection(next) {
 			const wanted = next === "out" ? "out" : "in";
@@ -261,6 +272,7 @@
 				},
 				callback(response) {
 					const saved = (response && response.message) || {};
+					const savedLine = direction === "out" ? __("Payment Out record ho gaya") : __("Payment In record ho gaya");
 					if (saved.docstatus === 1 && saved.name) {
 						dialog.set_primary_action(__("Download voucher (PDF)"), () => {
 							if (window.melliflousDownloadVoucher) window.melliflousDownloadVoucher(saved.name);
@@ -268,15 +280,26 @@
 						dialog.set_secondary_action(() => {
 							if (window.melliflousPrintVoucher) window.melliflousPrintVoucher(saved.name);
 						});
-						frappe.show_alert({ message: __("Payment {0} saved", [saved.name]), indicator: "green" });
-						if (seed.onSaved) seed.onSaved(saved);
-						return;
 					}
-					dialog.hide();
-					frappe.show_alert({ message: __("Payment {0} saved", [saved.name || ""]), indicator: "green" });
+					const footer = dialogFooter();
+					if (footer && !footer.querySelector(".hisab-ui-done")) {
+						const wrap = document.createElement("span");
+						wrap.className = "hisab-ui hisab-ui-done";
+						const done = hisabButton(__("Done"), false);
+						done.addEventListener("click", closeBack);
+						wrap.appendChild(done);
+						footer.appendChild(wrap);
+					}
+					frappe.show_alert({ message: savedLine, indicator: "green" });
 					if (seed.onSaved) seed.onSaved(saved);
 				},
 			});
+		}
+
+		function dialogFooter() {
+			const wrap = dialog.$wrapper;
+			const root = wrap && (wrap.get ? wrap.get(0) : wrap[0] || wrap);
+			return root && root.querySelector ? root.querySelector(".modal-footer") : null;
 		}
 
 		function textCell(value) {

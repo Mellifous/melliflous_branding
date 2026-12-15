@@ -12,6 +12,21 @@
 	border-radius: 14px;
 	background: var(--hisab-sales, #15803d);
 	color: var(--hisab-card, #fffaf3);
+	padding: 8px 14px;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+.hisab-ui .hisab-ui-button.is-quiet {
+	background: var(--hisab-card, #fffaf3);
+	color: var(--hisab-ink, #1c1917);
+	border: 1px solid var(--hisab-line, #ead9c8);
+}
+
+.hisab-ui.hisab-ui-switch {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 8px;
 }
 
 .hisab-ui .hisab-ui-card,

@@ -25,9 +25,9 @@ frappe.pages["launcher"].on_page_load = function (wrapper) {
 
 	function allowed(card) {
 		const access = (frappe.boot && frappe.boot.melliflous_access) || {};
+		if (!access.cards) return card.key === "attendance";
 		if (card.owner) return !!access.owner;
-		const keyed = !access.cards || !!access.cards[card.key];
-		if (!keyed) return false;
+		if (!access.cards[card.key]) return false;
 		if (!card.needsCreate) return true;
 		try {
 			return !!(frappe.model && frappe.model.can_create && frappe.model.can_create("Payment Entry"));

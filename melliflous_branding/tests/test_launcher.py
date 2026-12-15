@@ -37,8 +37,8 @@ class LauncherCardTests(unittest.TestCase):
 		closed = dict(held)
 		closed.pop("hisaab")
 		self.assertNotIn("hisaab", visible_launcher_cards(closed, is_owner=False))
-		self.assertIn("reports", visible_launcher_cards(None, is_owner=False))
-		self.assertNotIn("access", visible_launcher_cards(None, is_owner=False))
+		self.assertEqual(visible_launcher_cards(None, is_owner=True), ["attendance"])
+		self.assertEqual(visible_launcher_cards(None, is_owner=False), ["attendance"])
 
 	def test_only_sell_and_purchases_open_a_form(self):
 		forms = []
@@ -126,3 +126,13 @@ class LauncherCardTests(unittest.TestCase):
 		self.assertIn("bookCompany()", dialog)
 		self.assertIn("frappe.boot.melliflous_branding", dialog)
 		self.assertIn('__("Download voucher (PDF)")', dialog)
+		self.assertIn('__("Payment In record ho gaya")', dialog)
+		self.assertIn('__("Payment Out record ho gaya")', dialog)
+		self.assertIn('__("Done")', dialog)
+		self.assertIn("hisab.button", dialog)
+		self.assertIn("hisab-ui-button", dialog)
+		self.assertIn("closeBack", dialog)
+		self.assertNotIn("switcher.style", dialog)
+		page = (PACKAGE / "melliflous_branding/page/launcher/launcher.js").read_text()
+		self.assertNotIn("!access.cards ||", page)
+		self.assertIn('card.key === "attendance"', page)

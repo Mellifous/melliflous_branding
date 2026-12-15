@@ -65,6 +65,14 @@
 		}
 	}
 
+	function button(label, kind) {
+		var node = document.createElement("button");
+		node.type = "button";
+		node.className = "hisab-ui-button" + (kind === "quiet" ? " is-quiet" : "");
+		node.textContent = label;
+		return node;
+	}
+
 	function headerCompany() {
 		try {
 			var boot = window.frappe && frappe.boot && frappe.boot.melliflous_branding;
@@ -100,6 +108,7 @@
 
 	try {
 		var hisab = window.hisab || {};
+		hisab.button = button;
 		hisab.open_doc = openDoc;
 		hisab.open_party = openParty;
 		hisab.open_payment = openPayment;
