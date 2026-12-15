@@ -48,3 +48,4 @@ melliflous_branding.patches.v0_35.ensure_gst_invoice
 melliflous_branding.patches.v0_35.ensure_hisab_shell
 melliflous_branding.patches.v0_36.ensure_hisab_only_desk
 melliflous_branding.patches.v0_36.backfill_payment_stages
+melliflous_branding.patches.v0_37.ensure_launcher_cards

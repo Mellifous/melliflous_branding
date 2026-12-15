@@ -3,6 +3,7 @@
 (function () {
 	const HISAB = {
 		"command-home": true,
+		launcher: true,
 		"parties-khata": true,
 		"cash-bank": true,
 		"smart-reports": true,
@@ -109,7 +110,7 @@
 			},
 			error() {
 				navCache = {
-					sections: [{ label: "Home", tone: "home", links: [{ label: "Home", route: ["command-home"], kind: "page" }] }],
+					sections: [{ label: "Home", tone: "home", links: [{ label: "Home", route: ["launcher"], kind: "page" }] }],
 					create: [],
 				};
 				done(navCache);
@@ -140,7 +141,7 @@
 	function goHome() {
 		if (!window.frappe || !frappe.set_route) return;
 		closeDrawer();
-		frappe.set_route("command-home");
+		frappe.set_route("launcher");
 	}
 
 	function searchDesk(query) {

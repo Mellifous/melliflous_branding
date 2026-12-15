@@ -108,7 +108,12 @@ class CardAccessTests(unittest.TestCase):
 			self.assertIn(label, labels)
 		self.assertIn("New Invoice", labels)
 		self.assertIn("My Desk", labels)
-		self.assertEqual(len(CARDS), 9)
+		self.assertEqual(len(CARDS), 13)
+		for key in ("hisaab", "sell", "purchases", "reports"):
+			card = next(row for row in CARDS if row["key"] == key)
+			self.assertEqual(card["doctypes"], ())
+			self.assertEqual(card["paths"], ())
+			self.assertEqual(card["methods"], ())
 		for card in CARDS:
 			self.assertEqual(rules[card["key"]], {"Owner": "Full", "Manager": "Full", "Employee": "Full"})
 

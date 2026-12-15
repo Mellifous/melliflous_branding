@@ -9,10 +9,26 @@ def _clean(value) -> str:
 	return " ".join(str(value or "").split())
 
 
+# A page name, not a DocType. Checked before the form fallback.
+PAGE_ROUTES = {
+	"command-home": ["command-home"],
+	"distributor-360": ["distributor-360"],
+	"vans-360": ["vans-360"],
+	"smart-reports": ["smart-reports"],
+	"check-in": ["check-in"],
+	"access": ["access"],
+	"launcher": ["launcher"],
+	"cash-bank": ["cash-bank"],
+}
+
+
 def open_plan(doctype, name="") -> dict:
-	"""The route a later screen will use. Pages do not call this yet."""
+	"""The route a screen should open. A page name stays a page. Invoices stay the fast form."""
 	kind = _clean(doctype)
 	label = _clean(name)
+	if kind in PAGE_ROUTES:
+		options = {"tab": label} if kind == "smart-reports" and label else {}
+		return {"route": list(PAGE_ROUTES[kind]), "options": options}
 	if kind in {"Customer", "Supplier"}:
 		return {"route": ["parties-khata"], "options": {"party": label, "party_type": kind}}
 	if kind == "Payment Entry":

@@ -37,6 +37,7 @@ OUR_LABELS = frozenset(
 OUR_PAGES = frozenset(
 	{
 		"command-home",
+		"launcher",
 		"parties-khata",
 		"distributor-360",
 		"vans-360",

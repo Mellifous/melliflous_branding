@@ -55,7 +55,7 @@ class HisabOnlyDeskTests(unittest.TestCase):
 		self.assertTrue(redirect_to_hisab("/desk/accounting", show_desk=True, is_manager=False))
 		script = (PACKAGE / "public/js/command_home.js").read_text()
 		self.assertIn("show_desk", script)
-		self.assertIn('frappe.set_route("command-home")', script)
+		self.assertIn('frappe.set_route("launcher")', script)
 		records = (PACKAGE / "hisab_only_desk_records.py").read_text()
 		self.assertNotIn("delete_doc", records)
 		self.assertIn("is_hidden", records)

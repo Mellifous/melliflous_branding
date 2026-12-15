@@ -1,10 +1,10 @@
-// The desk opens on the app cards. /desk and /app stay there. /desk/home,
-// /app/home, and the mobile Home button come back to that grid instead of
-// the old Home workspace. Command Home is a card, not an automatic jump.
+// The desk opens on the launcher. /desk, /app, the logo, and the phone Home
+// button go there in one tap. Hisaab 360 (command-home) is a card on that
+// screen, not the landing. "All apps" is left alone. It does not watch keystrokes.
 // "All apps" is left alone. It does not watch keystrokes.
 // The path rules mirror melliflous_branding.single_home.standard_home_kind.
 (function () {
-	const BOTTOM = ".navbar-bottom, .bottom-nav, .mobile-nav, .nav-mobile, .mobile-menu, footer";
+	const BOTTOM = ".navbar-bottom, .bottom-nav, .mobile-nav, .nav-mobile, .mobile-menu, footer, frappe-mobile-nav, .desk-mobile-nav";
 
 	function fold(value) {
 		return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -24,6 +24,12 @@
 		const route = routeParts().map(fold);
 		if (route[0] === "command-home") return true;
 		return (window.location.pathname || "").toLowerCase().indexOf("/command-home") !== -1;
+	}
+
+	function onLauncher() {
+		const route = routeParts().map(fold);
+		if (route[0] === "launcher") return true;
+		return (window.location.pathname || "").toLowerCase().indexOf("/launcher") !== -1;
 	}
 
 	function workspaceHome() {
@@ -72,11 +78,11 @@
 	}
 
 	function showCards() {
-		if (!window.frappe || !frappe.set_route || desktopHome()) return;
+		if (!window.frappe || !frappe.set_route) return;
 		try {
 			if (frappe.route_flags) frappe.route_flags.replace_route = true;
 		} catch (error) {}
-		frappe.set_route("desktop");
+		frappe.set_route("launcher");
 	}
 
 	const STANDARD = {
@@ -123,7 +129,8 @@
 	}
 
 	function maybeOpen() {
-		// /desk, /app, and a standard workspace open Hisab 360.
+		// /desk, /app, and a standard workspace open the launcher.
+		// Hisaab 360 (command-home) stays where it is. It is a card, not the landing.
 		// ?show_desk=1 keeps the old page for a System Manager or Administrator.
 		// Lists, forms, and query reports are not redirected.
 		if (deskEscape()) {
@@ -131,13 +138,13 @@
 			return;
 		}
 		document.body.classList.remove("melliflous-show-desk");
-		if (onCommandHome()) return;
+		if (onLauncher() || onCommandHome()) return;
 		if (homeKind() !== "desktop" && homeKind() !== "workspace" && !hiddenWorkspace()) return;
 		if (!window.frappe || !frappe.set_route) return;
 		try {
 			if (frappe.route_flags) frappe.route_flags.replace_route = true;
 		} catch (error) {}
-		frappe.set_route("command-home");
+		frappe.set_route("launcher");
 	}
 
 	function labelOf(node) {
