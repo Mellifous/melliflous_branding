@@ -29,9 +29,17 @@
 		seed = seed || {};
 		if (!(window.frappe && frappe.ui && frappe.ui.Dialog)) return;
 		if (!(frappe.model && frappe.model.can_create && frappe.model.can_create("Payment Entry"))) return;
-		const direction = seed.direction === "out" || seed.direction === "gave" ? "out" : "in";
+		let direction = seed.direction === "out" || seed.direction === "gave" ? "out" : "in";
 		const host = document.createElement("div");
 		let sheet = null;
+
+		function bookCompany() {
+			if (seed.company) return seed.company;
+			const boot = window.frappe && frappe.boot && frappe.boot.melliflous_branding;
+			if (boot && boot.company) return boot.company;
+			if (frappe.defaults && frappe.defaults.get_user_default) return frappe.defaults.get_user_default("company") || "";
+			return "";
+		}
 		const dialog = new frappe.ui.Dialog({
 			title: direction === "out" ? __("Payment Out") : __("Payment In"),
 			size: "extra-large",
@@ -71,12 +79,44 @@
 		});
 		dialog.show();
 		const slot = dialog.fields_dict.sheet.$wrapper.get(0);
+		const switcher = document.createElement("div");
+		switcher.style.cssText = "display:flex;gap:8px;margin-bottom:8px";
+		const inButton = document.createElement("button");
+		inButton.type = "button";
+		inButton.textContent = __("Payment In");
+		inButton.style.minHeight = "44px";
+		const outButton = document.createElement("button");
+		outButton.type = "button";
+		outButton.textContent = __("Payment Out");
+		outButton.style.minHeight = "44px";
+		function paintSwitch() {
+			inButton.style.fontWeight = direction === "in" ? "800" : "600";
+			outButton.style.fontWeight = direction === "out" ? "800" : "600";
+		}
+		function setDirection(next) {
+			const wanted = next === "out" ? "out" : "in";
+			if (wanted === direction) return;
+			direction = wanted;
+			dialog.set_title(direction === "out" ? __("Payment Out") : __("Payment In"));
+			paintSwitch();
+			const partyType = direction === "out" ? "Supplier" : "Customer";
+			if (dialog.get_value("party_type") !== partyType) {
+				dialog.set_value("party", "");
+				dialog.set_value("party_type", partyType);
+			}
+		}
+		inButton.addEventListener("click", () => setDirection("in"));
+		outButton.addEventListener("click", () => setDirection("out"));
+		switcher.appendChild(inButton);
+		switcher.appendChild(outButton);
+		slot.appendChild(switcher);
+		paintSwitch();
 		slot.appendChild(host);
 		const showHistory = window.melliflousMountPartyHistory
 			? window.melliflousMountPartyHistory(dialog, () => ({
 					party_type: dialog.get_value("party_type"),
 					party: dialog.get_value("party"),
-					company: seed.company || (frappe.defaults && frappe.defaults.get_user_default("company")) || "",
+					company: bookCompany(),
 				}))
 			: function () {};
 		if (dialog.get_value("party")) loadParty();
@@ -94,7 +134,7 @@
 				args: {
 					party_type: dialog.get_value("party_type"),
 					party: party,
-					company: seed.company || frappe.defaults.get_user_default("company") || "",
+					company: bookCompany(),
 				},
 				callback(response) {
 					sheet = (response && response.message) || { invoices: [] };
@@ -208,7 +248,7 @@
 					payload: {
 						party_type: values.party_type,
 						party: values.party,
-						company: seed.company || "",
+						company: bookCompany(),
 						direction: direction,
 						amount: values.amount,
 						mode: values.mode,

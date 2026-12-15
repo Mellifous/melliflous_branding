@@ -16,6 +16,8 @@ PACKAGE = Path(__file__).resolve().parents[1]
 
 def _call(card) -> str:
 	how, kind, extra = card["open"]
+	if how == "pay":
+		return 'hisab.open_payment("in")'
 	if how == "new":
 		return f'hisab.new_doc("{kind}"'
 	if extra:
@@ -42,6 +44,9 @@ class LauncherCardTests(unittest.TestCase):
 		forms = []
 		for card in LAUNCHER_CARDS:
 			how, kind, extra = card["open"]
+			if how == "pay":
+				self.assertEqual(kind, "in")
+				continue
 			if how == "new":
 				self.assertEqual(extra, {"melliflous_fast": 1})
 				forms.append(kind)
@@ -102,3 +107,22 @@ class LauncherCardTests(unittest.TestCase):
 		css = (PACKAGE / "public/css/hisab_theme.css").read_text()
 		self.assertIn("--hisab-burger-clearance", css)
 		self.assertIn("body.hisab-shell .layout-main-section", css)
+		self.assertIn('can_create("Payment Entry")', script)
+		self.assertNotIn('open_doc("Payment Entry")', script)
+
+	def test_payments_opens_the_dialog_and_can_switch_to_payment_out(self):
+		helper = (PACKAGE / "public/js/hisab_ui.js").read_text()
+		self.assertIn("hisab.open_payment = openPayment", helper)
+		self.assertIn("window.melliflousAllocatePayment({ direction: side, company: headerCompany() })", helper)
+		self.assertIn("frappe.boot.melliflous_branding", helper)
+		dialog = (PACKAGE / "public/js/payment_allocate.js").read_text()
+		self.assertLess(
+			dialog.index('can_create("Payment Entry")'),
+			dialog.index("new frappe.ui.Dialog"),
+		)
+		self.assertIn('seed.direction === "out"', dialog)
+		self.assertIn('__("Payment Out")', dialog)
+		self.assertIn("setDirection(\"out\")", dialog)
+		self.assertIn("bookCompany()", dialog)
+		self.assertIn("frappe.boot.melliflous_branding", dialog)
+		self.assertIn('__("Download voucher (PDF)")', dialog)
