@@ -3,14 +3,19 @@
 
 import unittest
 from datetime import date
+from pathlib import Path
 
 from melliflous_branding.hisab_nav import build_sidebar
+from melliflous_branding.payment_voucher import voucher_download
 from melliflous_branding.hisab_simple import (
 	BACKDATE_DAYS,
 	HOME_BUTTONS,
 	HOME_MONEY,
+	LAUNCH_CARDS,
 	NAV_TOP,
 	SELL_MENU,
+	post_login_route,
+	visible_launch_cards,
 	backdate_allowed,
 	cancel_plan,
 	discount_check,
@@ -21,6 +26,7 @@ from melliflous_branding.hisab_simple import (
 )
 
 TODAY = date(2026, 12, 14)
+PACKAGE = Path(__file__).resolve().parents[1]
 
 
 def owner_read(_doctype):
@@ -52,6 +58,69 @@ class SimpleNavTests(unittest.TestCase):
 		names = [link["label"] for link in sell["links"]]
 		self.assertEqual(names[:3], ["Sale Invoices", "Payment In", "Sales Return"])
 		self.assertIn("Quotations", names)
+
+	def test_card_home_for_a_sales_user_and_an_admin(self):
+		"""Sales User, Accountant, Van user, and System Manager. No live login."""
+
+		def sales_read(doctype):
+			return doctype in {"Sales Invoice", "Customer", "Item"}
+
+		def sales_create(doctype):
+			return doctype == "Sales Invoice"
+
+		sales = [card["label"] for card in visible_launch_cards(sales_read, sales_create, False)]
+		self.assertIn("Hisaab 360", sales)
+		self.assertIn("New Bill", sales)
+		self.assertIn("Distributor 360", sales)
+		self.assertIn("Stock", sales)
+		self.assertIn("Reports", sales)
+		self.assertNotIn("Payment In", sales)
+		self.assertNotIn("Purchases", sales)
+		self.assertNotIn("Vans 360", sales)
+		self.assertNotIn("ERP Access", sales)
+		self.assertNotIn("Attendance", sales)
+
+		def accounts_read(doctype):
+			return doctype in {"Sales Invoice", "Purchase Invoice", "Customer", "Item", "Employee Checkin"}
+
+		def accounts_create(doctype):
+			return doctype in {"Payment Entry", "Sales Invoice"}
+
+		accountant = [card["label"] for card in visible_launch_cards(accounts_read, accounts_create, False)]
+		self.assertIn("Payment In", accountant)
+		self.assertIn("Payment Out", accountant)
+		self.assertIn("Purchases", accountant)
+		self.assertIn("Attendance", accountant)
+		self.assertNotIn("ERP Access", accountant)
+
+		def van_read(doctype):
+			return doctype in {"Sales Invoice", "Customer", "Van"}
+
+		vans = [card["label"] for card in visible_launch_cards(van_read, sales_create, False)]
+		self.assertIn("Vans 360", vans)
+
+		admin = [card["label"] for card in visible_launch_cards(lambda _d: True, lambda _d: True, True)]
+		self.assertIn("ERP Access", admin)
+		self.assertEqual(post_login_route(is_admin=False), "command-home")
+		self.assertEqual(post_login_route(is_admin=True, show_desk=False), "command-home")
+		self.assertEqual(post_login_route(is_admin=True, show_desk=True), "desktop")
+		for card in LAUNCH_CARDS:
+			self.assertTrue(card.get("route") or card.get("action"))
+		home = (PACKAGE / "melliflous_branding/page/command_home/command_home.js").read_text()
+		self.assertIn("mx-launch", home)
+		self.assertIn("Hisaab 360", home)
+		self.assertIn("canOpenCard", home)
+		draft = voucher_download("ACC-PAY-2026-00001", "Anil Traders - 1", "Receive", 0)
+		self.assertIsNone(draft)
+		filed = voucher_download("ACC-PAY-2026-00001", "Anil Traders - 1", "Pay", 1)
+		self.assertEqual(filed["format"], "Payment Voucher")
+		self.assertEqual(filed["filename"], "ACC-PAY-2026-00001 Anil Traders - 1.pdf")
+		script = (PACKAGE / "public/js/download_pdf.js").read_text()
+		self.assertIn("link.download = file", script)
+		self.assertIn("Payment Voucher", script)
+		self.assertNotIn("printview", script.split("melliflousDownloadVoucher", 1)[1].split("melliflousPrintVoucher", 1)[0])
+		self.assertIn("Download voucher", (PACKAGE / "public/js/payment_entry.js").read_text())
+		self.assertIn("docstatus) === 1", (PACKAGE / "public/js/payment_entry.js").read_text())
 
 
 class SimpleSaleTests(unittest.TestCase):

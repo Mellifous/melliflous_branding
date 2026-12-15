@@ -81,6 +81,7 @@ def party_history(rows, date_from="", date_to="", page=1, page_size=20) -> dict:
 				"type": _kind(row),
 				"mode": shown["mode"],
 				"reference_no": shown["reference_no"],
+				"payment_type": row.get("payment_type") or "",
 				"debit": _money(row.get("debit")),
 				"credit": _money(row.get("credit")),
 			}
@@ -135,21 +136,21 @@ def history_sql(party_type="Customer") -> str:
 		name as reference_no,
 		{bill_debit} as debit,
 		{bill_credit} as credit,
-		1 as docstatus, {party_field} as party, company, '' as account_type
+		1 as docstatus, {party_field} as party, company, '' as account_type, '' as payment_type
 	from `tab{invoice}`
 	where docstatus = 1 and {party_field} = %(party)s and company = %(company)s
 	union all
 	select pe.posting_date, 'Payment Entry', pe.name, 0, ifnull(pe.mode_of_payment, ''), ifnull(nullif(pe.reference_no, ''), pe.name),
 		case when pe.payment_type = 'Pay' then ifnull(pe.paid_amount, 0) else 0 end,
 		case when pe.payment_type = 'Receive' then ifnull(pe.paid_amount, 0) else 0 end,
-		1, pe.party, pe.company, ifnull(money.account_type, '')
+		1, pe.party, pe.company, ifnull(money.account_type, ''), ifnull(pe.payment_type, '')
 	from `tabPayment Entry` pe
 	left join `tabAccount` money on money.name = pe.paid_to
 	where pe.docstatus = 1 and pe.party_type = %(party_type)s and pe.party = %(party)s and pe.company = %(company)s
 	union all
 	select je.posting_date, 'Journal Entry', je.name, 0, ifnull(je.voucher_type, 'Journal'), je.name,
 		ifnull(acc.debit, 0), ifnull(acc.credit, 0),
-		1, acc.party, je.company, ''
+		1, acc.party, je.company, '', ''
 	from `tabJournal Entry` je
 	inner join `tabJournal Entry Account` acc on acc.parent = je.name
 	where je.docstatus = 1 and acc.party_type = %(party_type)s and acc.party = %(party)s and je.company = %(company)s

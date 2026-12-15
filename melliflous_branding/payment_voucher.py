@@ -82,6 +82,23 @@ def inr_words(amount) -> str:
 	return f"INR {_words(rupees)} only"
 
 
+def voucher_format(payment_type) -> str:
+	return "Payment Voucher" if _blank(payment_type).casefold() == "pay" else "Payment Receipt"
+
+
+def voucher_filename(name, party) -> str:
+	bits = [_blank(name), _blank(party)]
+	bits = [bit for bit in bits if bit]
+	return (" ".join(bits) or "payment") + ".pdf"
+
+
+def voucher_download(name, party, payment_type, docstatus=1) -> dict | None:
+	"""One-tap PDF. Drafts have no file."""
+	if int(docstatus or 0) != 1 or not _blank(name):
+		return None
+	return {"format": voucher_format(payment_type), "filename": voucher_filename(name, party)}
+
+
 def voucher_title(payment_type) -> str:
 	return "Payment Voucher" if _blank(payment_type).casefold() == "pay" else "Payment Receipt"
 

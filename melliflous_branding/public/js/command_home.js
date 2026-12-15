@@ -76,7 +76,7 @@
 		try {
 			if (frappe.route_flags) frappe.route_flags.replace_route = true;
 		} catch (error) {}
-		frappe.set_route("desktop");
+		frappe.set_route("command-home");
 	}
 
 	const STANDARD = {

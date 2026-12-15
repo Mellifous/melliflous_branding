@@ -3723,6 +3723,12 @@
 			if (data.settled) wrap.appendChild(el("p", "", __("Settled")));
 			wrap.appendChild(el("h3", "", __("Payment Entries")));
 			wrap.appendChild(detailTable([__("Voucher"), __("Date"), __("Mode"), __("Reference"), __("Allocated")], (data.payments || []).map((row) => [row.voucher, row.date, row.mode, row.reference, moneyText(row.allocated)])));
+			(data.payments || []).forEach((row) => {
+				if (!row.voucher) return;
+				wrap.appendChild(pill(__("Download voucher"), "stock", () => {
+					if (window.melliflousDownloadVoucher) window.melliflousDownloadVoucher(row.voucher, data.customer, "Receive");
+				}));
+			});
 			wrap.appendChild(el("h3", "", __("Credit Notes")));
 			wrap.appendChild(detailTable([__("Voucher"), __("Date"), __("Return amount")], (data.credit_notes || []).map((row) => [row.voucher, row.date, moneyText(row.amount)])));
 			const actions = el("div", "pipe-actions");

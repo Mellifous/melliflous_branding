@@ -9,6 +9,21 @@ from datetime import date, timedelta
 BACKDATE_DAYS = 3
 DISCOUNT_WARN = 20
 HOME_BUTTONS = ("New Sale", "Payment In", "New Purchase", "Payment Out", "Add Expense", "Add Party")
+
+# The first screen after login. A card is omitted when the user cannot open it.
+LAUNCH_CARDS = (
+	{"key": "hisab", "label": "Hisaab 360", "route": "command-home", "tone": "#c8102e", "number": "sales_today"},
+	{"key": "distributor", "label": "Distributor 360", "route": "distributor-360", "tone": "#4338ca", "read": "Customer", "number": "to_collect"},
+	{"key": "vans", "label": "Vans 360", "route": "vans-360", "tone": "#0f766e", "read": "Van", "number": "van_cash"},
+	{"key": "pay_in", "label": "Payment In", "action": "payment-in", "tone": "#15803d", "create": "Payment Entry", "number": "to_collect"},
+	{"key": "pay_out", "label": "Payment Out", "action": "payment-out", "tone": "#c2410c", "create": "Payment Entry", "number": "to_pay"},
+	{"key": "sell", "label": "New Bill", "action": "new-sale", "tone": "#16a34a", "create": "Sales Invoice", "number": "sales_today"},
+	{"key": "buy", "label": "Purchases", "route": "purchase-invoice", "tone": "#ea580c", "read": "Purchase Invoice"},
+	{"key": "stock", "label": "Stock", "route": "smart-reports", "tone": "#7e22ce", "read": "Item", "number": "low_stock"},
+	{"key": "reports", "label": "Reports", "route": "smart-reports", "tone": "#57534e", "read": "Sales Invoice"},
+	{"key": "attendance", "label": "Attendance", "route": "check-in", "tone": "#b45309", "read": "Employee Checkin"},
+	{"key": "access", "label": "ERP Access", "route": "access", "tone": "#334155", "admin": True},
+)
 HOME_MONEY = ("To Collect", "To Pay", "Cash + Bank", "Sales Today")
 NAV_TOP = ("Home", "Sell", "Buy", "Parties", "Items & Stock", "Cash & Bank", "Reports", "Distributors & Vans")
 SELL_MENU = ("Sale Invoices", "Payment In", "Sales Return", "Quotations", "Sales Orders", "Delivery Challans")
@@ -74,6 +89,31 @@ def discount_check(percent) -> dict:
 def update_stock_for(linked_delivery_note) -> int:
 	"""A bill from a delivery note must not move stock again."""
 	return 0 if linked_delivery_note else 1
+
+
+def post_login_route(is_admin=False, show_desk=False) -> str:
+	"""Every user lands on the card home. Only an admin with ?show_desk=1 stays on the old desk."""
+	if show_desk and is_admin:
+		return "desktop"
+	return "command-home"
+
+
+def visible_launch_cards(can_read, can_create, is_admin=False) -> list:
+	"""Hide a card the user cannot open. Never show it and then fail."""
+	shown = []
+	for card in LAUNCH_CARDS:
+		if card.get("admin") and not is_admin:
+			continue
+		need = card.get("read")
+		if need and not can_read(need):
+			continue
+		make = card.get("create")
+		if make and not can_create(make):
+			continue
+		if not (card.get("route") or card.get("action")):
+			continue
+		shown.append(dict(card))
+	return shown
 
 
 def sale_taps(kind) -> int:

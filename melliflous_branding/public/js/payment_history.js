@@ -12,9 +12,13 @@
 		return number.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	}
 
-	function voucher(name) {
-		if (window.melliflousDownloadVoucher) window.melliflousDownloadVoucher(name);
+	function voucher(name, paymentType) {
+		if (window.melliflousDownloadVoucher) window.melliflousDownloadVoucher(name, seedParty(), paymentType);
 	}
+
+	let seedParty = function () {
+		return "";
+	};
 
 	function openDoc(row) {
 		if (!window.frappe || !frappe.set_route || !row) return;
@@ -24,6 +28,9 @@
 	window.melliflousPartyHistory = function (host, seed) {
 		if (!host) return;
 		seed = seed || {};
+		seedParty = function () {
+			return seed.party || "";
+		};
 		const state = { page: 1, date_from: "", date_to: "" };
 
 		function paint(data) {
@@ -82,8 +89,8 @@
 				if (row.type === "Payment" && row.name) {
 					const button = document.createElement("button");
 					button.type = "button";
-					button.textContent = __("Voucher");
-					button.addEventListener("click", () => voucher(row.name));
+					button.textContent = __("Download voucher");
+					button.addEventListener("click", () => voucher(row.name, row.payment_type));
 					icon.appendChild(button);
 				}
 				line.appendChild(icon);
