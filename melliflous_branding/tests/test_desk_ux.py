@@ -31,6 +31,7 @@ from melliflous_branding.desk_ux import (
 	reminder_message,
 	sales_chart,
 	stock_health,
+	tile_or_skip,
 	van_transfer,
 	whatsapp_link,
 )
@@ -193,6 +194,84 @@ class DeskUxTests(unittest.TestCase):
 		self.assertIn("No text", blank["warning"])
 		self.assertEqual(match_party("A J Enterprises", [{"name": "CUST-1", "customer_name": "A J Enterprises"}]), "CUST-1")
 		self.assertEqual(match_item({"item": "Chilli", "hsn": "0910"}, [{"item_code": "CH", "item_name": "Chilli", "gst_hsn_code": "0910"}]), "CH")
+
+	def test_a_closed_tile_is_skipped_and_the_next_tile_still_loads(self):
+		"""Accountant cannot read Van Daily Report or Cash Transfer. Other tiles stay."""
+
+		def can_read(doctype):
+			return doctype not in {"Van Daily Report", "Cash Transfer"}
+
+		class PermissionError(Exception):
+			pass
+
+		van = tile_or_skip("Van Daily Report", can_read, lambda: (_ for _ in ()).throw(PermissionError("Insufficient Permission")))
+		self.assertTrue(van["skipped"])
+		self.assertEqual(van["reason"], "no read permission")
+		self.assertEqual(van["doctype"], "Van Daily Report")
+		cash = tile_or_skip("Cash Transfer", can_read, lambda: 1)
+		self.assertTrue(cash["skipped"])
+		called = []
+		sales = tile_or_skip("Sales Invoice", can_read, lambda: called.append("sales") or 40)
+		self.assertFalse(sales["skipped"])
+		self.assertEqual(sales["value"], 40)
+		self.assertEqual(called, ["sales"])
+		raised = tile_or_skip("Account", lambda doctype: True, lambda: (_ for _ in ()).throw(PermissionError("Insufficient Permission")))
+		self.assertTrue(raised["skipped"])
+		self.assertEqual(raised["reason"], "no read permission")
+
+	def test_a_permission_skip_is_silent_and_a_load_failure_is_logged(self):
+		"""No read permission stays quiet. Any other load error is logged once, and the next tile still loads."""
+		import sys
+		import types
+
+		fake = types.ModuleType("frappe")
+		fake.logged = []
+
+		def log_error(title=None, message=None):
+			fake.logged.append((title, message))
+
+		fake.log_error = log_error
+		fake.get_traceback = lambda: "traceback"
+		previous = sys.modules.get("frappe")
+		sys.modules["frappe"] = fake
+		try:
+			class PermissionError(Exception):
+				pass
+
+			quiet = tile_or_skip("Van Daily Report", lambda doctype: False, lambda: (_ for _ in ()).throw(RuntimeError("unread")))
+			self.assertEqual(quiet["reason"], "no read permission")
+			during = tile_or_skip(
+				"Cash Transfer",
+				lambda doctype: True,
+				lambda: (_ for _ in ()).throw(PermissionError("Insufficient Permission")),
+			)
+			self.assertEqual(during["reason"], "no read permission")
+			self.assertEqual(fake.logged, [])
+			broken = tile_or_skip("Account", lambda doctype: True, lambda: (_ for _ in ()).throw(RuntimeError("db down")))
+			self.assertTrue(broken["skipped"])
+			self.assertEqual(broken["reason"], "could not load")
+			self.assertEqual(len(fake.logged), 1)
+			self.assertEqual(fake.logged[0][0], "Hisab home tile failed: Account")
+			self.assertEqual(fake.logged[0][1], "traceback")
+			called = []
+			sales = tile_or_skip("Sales Invoice", lambda doctype: True, lambda: called.append("sales") or 40)
+			self.assertFalse(sales["skipped"])
+			self.assertEqual(sales["value"], 40)
+			self.assertEqual(called, ["sales"])
+			self.assertEqual(len(fake.logged), 1)
+
+			def refuse(title=None, message=None):
+				raise RuntimeError("log down")
+
+			fake.log_error = refuse
+			still = tile_or_skip("Bin", lambda doctype: True, lambda: (_ for _ in ()).throw(ValueError("x")))
+			self.assertEqual(still["reason"], "could not load")
+			self.assertTrue(still["skipped"])
+		finally:
+			if previous is None:
+				sys.modules.pop("frappe", None)
+			else:
+				sys.modules["frappe"] = previous
 
 	def test_cash_book_does_not_fold_van_cash_into_the_bank(self):
 		cards = account_cards(

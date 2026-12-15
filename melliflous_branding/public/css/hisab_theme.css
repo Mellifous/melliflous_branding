@@ -27,6 +27,24 @@
 	--hisab-card: #fffaf3;
 	--hisab-line: #ead9c8;
 	--hisab-ink: #1c1917;
+	--hisab-burger-size: 48px;
+	--hisab-burger-gap: 12px;
+	/* No phone tab bar: the button sits 12px above the safe area. */
+	--hisab-burger-floor: env(safe-area-inset-bottom);
+	/* Floor, then the gap under the button, the button, and a gap above it. */
+	--hisab-burger-clearance: calc(
+		var(--hisab-burger-floor) + var(--hisab-burger-gap) + var(--hisab-burger-size) + var(--hisab-burger-gap)
+	);
+}
+
+/* Frappe v16 phone tab bar: frappe-mobile-nav.desk-mobile-nav.
+   body.has-mobile-nav is what shows it (mobile_nav.js). Its height is
+   --desk-mobile-nav-height, 57px plus the safe area (mobile_nav.scss).
+   The loader uses 767.98px. A form drops the class, so the button stays at 12px. */
+@media (max-width: 767.98px) {
+	body.hisab-shell.has-mobile-nav {
+		--hisab-burger-floor: var(--desk-mobile-nav-height, calc(57px + env(safe-area-inset-bottom)));
+	}
 }
 
 .mx-in,
@@ -324,13 +342,14 @@ body:not(.hisab-shell) .hisab-backdrop {
 .hisab-burger {
 	display: none;
 	position: fixed;
-	left: 12px;
-	bottom: calc(72px + env(safe-area-inset-bottom));
+	right: 12px;
+	left: auto;
+	bottom: calc(var(--hisab-burger-floor) + var(--hisab-burger-gap));
 	z-index: 2001;
-	width: 48px;
-	height: 48px;
+	width: var(--hisab-burger-size);
+	height: var(--hisab-burger-size);
 	border-radius: 999px;
-	background: var(--hisab-home);
+	background: #292524;
 	color: #fff;
 	border: 0;
 	font-size: 20px;
@@ -421,6 +440,16 @@ body.hisab-shell.hisab-side-collapsed {
 
 	body.hisab-shell #body {
 		margin-left: 0;
+	}
+
+	/* Same total as the button: the tab bar (when it is on), the button, and both gaps. */
+	body.hisab-shell .layout-main-section {
+		padding-bottom: var(--hisab-burger-clearance);
+	}
+
+	body.hisab-shell .form-footer,
+	body.hisab-shell .list-paging-area {
+		bottom: var(--hisab-burger-clearance);
 	}
 }
 

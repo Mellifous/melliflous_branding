@@ -102,40 +102,87 @@ def load_command_home(company=None, division=None, days=None, period=None) -> di
 
 
 def _command_payload(company, division, window, today, span) -> dict:
+	"""One home payload. A tile the user cannot read is marked skipped and the rest still load."""
+	from melliflous_branding.desk_ux import tile_or_skip
+
+	def tile(doctype, load):
+		return tile_or_skip(doctype, _can, load)
+
 	amount_sql = _invoice_amount_sql("Sales Invoice")
-	primary = _sum_by_day("Sales Invoice", "posting_date", amount_sql, company, division, window["start"], window["end"])
-	secondary = _secondary_by_day(company, division, window["start"], window["end"])
-	counts = _count_by_day("Sales Invoice", "posting_date", company, division, window["start"], window["end"])
+	primary = tile("Sales Invoice", lambda: _sum_by_day("Sales Invoice", "posting_date", amount_sql, company, division, window["start"], window["end"]))
+	secondary = tile("Van Daily Report", lambda: _secondary_by_day(company, division, window["start"], window["end"]))
+	counts = tile("Sales Invoice", lambda: _count_by_day("Sales Invoice", "posting_date", company, division, window["start"], window["end"]))
 	previous = None
 	if window["previous_start"] and window["previous_end"]:
-		prev_primary = _sum_by_day("Sales Invoice", "posting_date", amount_sql, company, division, window["previous_start"], window["previous_end"])
-		prev_secondary = _secondary_by_day(company, division, window["previous_start"], window["previous_end"])
-		previous = round(sum(prev_primary.values()) + sum(prev_secondary.values()), 2)
-	chart = sales_chart(span, primary, secondary, counts, previous, _month_target(company, window["start"]))
-	chart["period"] = window["key"]
-	accounts = _account_balances(company) if _can("Account") else []
-	bins, low = _stock_rows(company)
-	expiring = _expiring(today)
-	van = _van_cash(company, division)
+		prev_primary = tile("Sales Invoice", lambda: _sum_by_day("Sales Invoice", "posting_date", amount_sql, company, division, window["previous_start"], window["previous_end"]))
+		prev_secondary = tile("Van Daily Report", lambda: _secondary_by_day(company, division, window["previous_start"], window["previous_end"]))
+		if not prev_primary["skipped"] and not prev_secondary["skipped"]:
+			previous = round(sum(prev_primary["value"].values()) + sum(prev_secondary["value"].values()), 2)
+	chart_tile = tile(
+		"Sales Invoice",
+		lambda: sales_chart(
+			span,
+			primary["value"] if not primary["skipped"] else {},
+			secondary["value"] if not secondary["skipped"] else {},
+			counts["value"] if not counts["skipped"] else {},
+			previous,
+			_month_target(company, window["start"]),
+		),
+	)
+	chart = chart_tile["value"] if not chart_tile["skipped"] else {}
+	if isinstance(chart, dict):
+		chart["period"] = window["key"]
+	accounts_tile = tile("Account", lambda: _account_balances(company))
+	accounts = accounts_tile["value"] if not accounts_tile["skipped"] else []
+	stock_tile = tile("Bin", lambda: _stock_rows(company))
+	bins, low = stock_tile["value"] if not stock_tile["skipped"] else ([], [])
+	expiry_tile = tile("Batch", lambda: _expiring(today))
+	expiring = expiry_tile["value"] if not expiry_tile["skipped"] else []
+	collect = tile("Sales Invoice", lambda: _outstanding("Sales Invoice", "customer", company, division))
+	pay = tile("Purchase Invoice", lambda: _outstanding("Purchase Invoice", "supplier", company, division))
+	van = _van_cash_tile(company, division)
+	recent = tile("", lambda: latest_transactions(_recent(company, division)))
+	health = stock_health(bins, expiring, today)
+	low_health = stock_health(low, [], today)
 	return {
 		"company": company,
 		"division": division,
 		"period": window["key"],
+		"tiles": {
+			"to_collect": collect,
+			"to_pay": pay,
+			"cash_bank": accounts_tile,
+			"stock": stock_tile,
+			"expiring": expiry_tile,
+			"secondary": secondary,
+			"van_cash": van,
+		},
 		"kpis": {
-			"to_collect": _outstanding("Sales Invoice", "customer", company, division) if _can("Sales Invoice") else 0,
-			"to_pay": _outstanding("Purchase Invoice", "supplier", company, division) if _can("Purchase Invoice") else 0,
+			"to_collect": 0 if collect["skipped"] else collect["value"],
+			"to_pay": 0 if pay["skipped"] else pay["value"],
 			"cash_bank": cash_bank_total(accounts),
-			"stock_value": stock_health(bins, expiring, today)["stock_value"],
-			"low_stock": stock_health(low, [], today)["low_stock"],
-			"expiring": stock_health([], expiring, today)["expiring"],
-			"van_cash": van["month"],
-			"van_cash_all_time": van["all_time"],
-			"van_cash_holders": van["holders"],
+			"stock_value": health["stock_value"],
+			"low_stock": low_health["low_stock"],
+			"expiring": health["expiring"],
+			"van_cash": 0 if van["skipped"] else van["value"]["month"],
+			"van_cash_all_time": 0 if van["skipped"] else van["value"]["all_time"],
+			"van_cash_holders": 0 if van["skipped"] else van["value"]["holders"],
 		},
 		"chart": chart,
-		"transactions": latest_transactions(_recent(company, division)),
+		"transactions": [] if recent["skipped"] else recent["value"],
 		"accounts": account_cards(accounts),
 	}
+
+
+def _van_cash_tile(company, division) -> dict:
+	"""Van cash reads two doctypes. Skip the tile only when both are closed."""
+	from melliflous_branding.desk_ux import skipped_tile, tile_or_skip
+
+	report = _can("Van Daily Report")
+	cash = _can("Cash Transfer")
+	if not report and not cash:
+		return skipped_tile("Van Daily Report")
+	return tile_or_skip("Van Daily Report", lambda _doctype: True, lambda: _van_cash(company, division))
 
 
 def _memo(key, ttl, build):
@@ -537,9 +584,13 @@ def _sum_by_day(doctype, date_field, amount_field, company, division, start, end
 def _secondary_by_day(company, division, start, end) -> dict:
 	"""Van Daily Report sales for the same vans Vans 360 counts.
 
+	A user who cannot read Van Daily Report gets an empty series, not an error.
+
 	Drafts and submitted reports both count. The report's own company is not
 	required: a blank company on the day was dropping sales that the van page shows.
 	"""
+	if not _can("Van Daily Report"):
+		return {}
 	if not frappe.db.table_exists("Van Daily Report") or not frappe.db.table_exists("Van"):
 		return {}
 	van_columns = set(frappe.db.get_table_columns("Van") or [])
@@ -553,17 +604,20 @@ def _secondary_by_day(company, division, start, end) -> dict:
 		division_sql = "and v.division = %s"
 		params.append(division)
 	code = "v.code" if "code" in van_columns else "v.name"
-	rows = frappe.db.sql(
-		f"""
-		select r.date as day, coalesce(sum(r.sales), 0) as amount
-		from `tabVan Daily Report` r
-		inner join `tabVan` v on (v.name = r.van or {code} = r.van)
-		where r.docstatus in (0, 1) and r.date between %s and %s {company_sql} {division_sql}
-		group by r.date
-		""",
-		tuple(params),
-		as_dict=True,
-	)
+	try:
+		rows = frappe.db.sql(
+			f"""
+			select r.date as day, coalesce(sum(r.sales), 0) as amount
+			from `tabVan Daily Report` r
+			inner join `tabVan` v on (v.name = r.van or {code} = r.van)
+			where r.docstatus in (0, 1) and r.date between %s and %s {company_sql} {division_sql}
+			group by r.date
+			""",
+			tuple(params),
+			as_dict=True,
+		)
+	except Exception:
+		return {}
 	found = {}
 	for row in rows:
 		day = chart_day(row.day)
