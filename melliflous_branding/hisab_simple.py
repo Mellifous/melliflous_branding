@@ -155,6 +155,43 @@ def cancel_plan(invoice, now) -> dict:
 	}
 
 
+def return_qty(sold, already_returned, qty) -> dict:
+	left = float(sold or 0) - float(already_returned or 0)
+	asked = float(qty or 0)
+	if asked <= 0:
+		return {"ok": False, "error": "Enter a quantity to return."}
+	if asked > left:
+		return {"ok": False, "error": f"Only {left:g} can be returned."}
+	return {"ok": True, "error": ""}
+
+
+def return_warehouse(reason) -> str:
+	if str(reason or "").casefold() in {"damaged", "expired"}:
+		return "Damaged"
+	return ""
+
+
+def purchase_checks(supplier_invoice, batch_item, batch_no, expiry) -> dict:
+	if not str(supplier_invoice or "").strip():
+		return {"ok": False, "error": "Supplier invoice number is required."}
+	if batch_item and not str(batch_no or "").strip():
+		return {"ok": False, "error": "Enter the batch number."}
+	if batch_item and not str(expiry or "").strip():
+		return {"ok": False, "error": "Enter the expiry date."}
+	return {"ok": True, "error": ""}
+
+
+def expense_document(has_gst_bill) -> str:
+	return "Purchase Invoice" if has_gst_bill else "Journal Entry"
+
+
+def stock_value_impact(kind, qty, rate) -> float:
+	amount = round(float(qty or 0) * float(rate or 0), 2)
+	if str(kind or "").casefold() in {"reduce", "issue"}:
+		return -abs(amount)
+	return abs(amount)
+
+
 def duplicate_warning(previous, current, minutes) -> str:
 	if not previous or not current:
 		return ""
