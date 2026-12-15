@@ -1,0 +1,26 @@
+/* Shared pieces. Nothing on the desk has class hisab-ui yet, so this does not change a screen. */
+
+.hisab-ui {
+	color: var(--hisab-ink, #1c1917);
+	background: var(--hisab-cream, #fbf6ee);
+}
+
+.hisab-ui .hisab-ui-button {
+	min-height: 44px;
+	font-size: 16px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--hisab-sales, #15803d);
+	color: var(--hisab-card, #fffaf3);
+}
+
+.hisab-ui .hisab-ui-card,
+.hisab-ui .hisab-ui-row {
+	background: var(--hisab-card, #fffaf3);
+	border: 1px solid var(--hisab-line, #ead9c8);
+	border-radius: 14px;
+}
+
+.hisab-ui .hisab-ui-row {
+	min-height: 44px;
+}

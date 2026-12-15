@@ -33,6 +33,8 @@ app_include_css = [
 	f"/assets/melliflous_branding/css/desk_theme.css?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/css/recipes.css?v={DESK_ASSET_VERSION}",
 	"/assets/melliflous_branding/css/hisab_theme.css?v=20261214desk",
+	# Selectors are under .hisab-ui. No page uses that class yet.
+	"/assets/melliflous_branding/css/hisab_ui.css?v=20261215ui",
 ]
 app_include_js = [
 	f"/assets/melliflous_branding/js/melliflous_branding.js?v={DESK_ASSET_VERSION}",
@@ -51,6 +53,8 @@ app_include_js = [
 	f"/assets/melliflous_branding/js/dispatch.js?v={DESK_ASSET_VERSION}",
 	# HSN warnings. Own file so the desk theme and invoice naming stay untouched.
 	"/assets/melliflous_branding/js/hsn_guard.js?v=20261211hsn",
+	# Loaded last. Pages do not call it yet. A throw inside the file stays in its own try/catch.
+	"/assets/melliflous_branding/js/hisab_ui.js?v=20261215ui",
 ]
 
 # Desk boot. sessions.get calls extend_bootinfo on every boot, including a
@@ -103,12 +107,17 @@ doc_events = {
 		"on_update": [
 			"melliflous_branding.invoice_number_records.sync_invoice_number",
 			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.hisab_events.publish_doc_changed",
 		],
 		"on_submit": [
 			"melliflous_branding.inline_payment_records.settle_on_submit",
 			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.hisab_events.publish_doc_changed",
 		],
-		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_cancel": [
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.hisab_events.publish_doc_changed",
+		],
 		"before_rename": "melliflous_branding.invoice_admin_records.guard_rename",
 		"after_rename": "melliflous_branding.invoice_admin_records.log_rename",
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
@@ -118,6 +127,9 @@ doc_events = {
 			"melliflous_branding.division_records.apply_division",
 			"melliflous_branding.hsn_records.validate_document",
 		],
+		"on_update": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_submit": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_cancel": ["melliflous_branding.hisab_events.publish_doc_changed"],
 		"before_rename": "melliflous_branding.invoice_admin_records.guard_rename",
 		"after_rename": "melliflous_branding.invoice_admin_records.log_rename",
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
@@ -149,9 +161,18 @@ doc_events = {
 			"melliflous_branding.hsn_records.validate_document",
 			"melliflous_branding.pipeline_records.note_pipeline_document",
 		],
-		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
-		"on_submit": "melliflous_branding.pipeline_records.note_pipeline_document",
-		"on_cancel": "melliflous_branding.pipeline_records.note_pipeline_document",
+		"on_update": [
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.hisab_events.publish_doc_changed",
+		],
+		"on_submit": [
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.hisab_events.publish_doc_changed",
+		],
+		"on_cancel": [
+			"melliflous_branding.pipeline_records.note_pipeline_document",
+			"melliflous_branding.hisab_events.publish_doc_changed",
+		],
 	},
 	"Payment Entry": {
 		"before_validate": "melliflous_branding.payment_records.compat_payment_accounts",
@@ -159,20 +180,30 @@ doc_events = {
 		"on_update": [
 			"melliflous_branding.pipeline_records.note_pipeline_document",
 			"melliflous_branding.payment_sync_records.sync_party_payment",
+			"melliflous_branding.hisab_events.publish_doc_changed",
 		],
 		"on_submit": [
 			"melliflous_branding.pipeline_records.note_pipeline_document",
 			"melliflous_branding.payment_sync_records.sync_party_payment",
+			"melliflous_branding.hisab_events.publish_doc_changed",
 		],
 		"on_cancel": [
 			"melliflous_branding.pipeline_records.note_pipeline_document",
 			"melliflous_branding.payment_sync_records.sync_party_payment",
+			"melliflous_branding.hisab_events.publish_doc_changed",
 		],
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
 	},
 	"Journal Entry": {
-		"on_submit": "melliflous_branding.payment_sync_records.sync_party_payment",
-		"on_cancel": "melliflous_branding.payment_sync_records.sync_party_payment",
+		"on_update": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_submit": [
+			"melliflous_branding.payment_sync_records.sync_party_payment",
+			"melliflous_branding.hisab_events.publish_doc_changed",
+		],
+		"on_cancel": [
+			"melliflous_branding.payment_sync_records.sync_party_payment",
+			"melliflous_branding.hisab_events.publish_doc_changed",
+		],
 	},
 	"Pick List": {
 		"on_update": "melliflous_branding.pipeline_records.note_pipeline_document",
@@ -186,9 +217,27 @@ doc_events = {
 		]
 	},
 	"Purchase Order": {"validate": "melliflous_branding.division_records.apply_division"},
-	"Stock Entry": {"validate": "melliflous_branding.recipe_records.guard_recipe_stock"},
+	"Stock Entry": {
+		"validate": "melliflous_branding.recipe_records.guard_recipe_stock",
+		"on_update": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_submit": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_cancel": ["melliflous_branding.hisab_events.publish_doc_changed"],
+	},
+	"Stock Reconciliation": {
+		"on_update": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_submit": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_cancel": ["melliflous_branding.hisab_events.publish_doc_changed"],
+	},
 	"Van Daily Report": {
 		"validate": "melliflous_branding.van_records.prepare_report",
+		"on_update": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_submit": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_cancel": ["melliflous_branding.hisab_events.publish_doc_changed"],
+	},
+	"Cash Transfer": {
+		"on_update": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_submit": ["melliflous_branding.hisab_events.publish_doc_changed"],
+		"on_cancel": ["melliflous_branding.hisab_events.publish_doc_changed"],
 	},
 	"Daily Task Report": {
 		"validate": "melliflous_branding.team_records.prepare_daily_task",
