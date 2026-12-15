@@ -94,7 +94,9 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 	}
 	function logSkip(doctype, reason) {
 		try {
-			console.info("[hisab] skipped tile " + doctype + ": " + (reason || "no read permission"));
+			const line = "[hisab] skipped tile " + doctype + ": " + (reason || "no read permission");
+			if (reason === "could not load") console.warn(line);
+			else console.info(line);
 		} catch (error) {}
 	}
 	function canRead(doctype) {

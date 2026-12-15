@@ -219,6 +219,60 @@ class DeskUxTests(unittest.TestCase):
 		self.assertTrue(raised["skipped"])
 		self.assertEqual(raised["reason"], "no read permission")
 
+	def test_a_permission_skip_is_silent_and_a_load_failure_is_logged(self):
+		"""No read permission stays quiet. Any other load error is logged once, and the next tile still loads."""
+		import sys
+		import types
+
+		fake = types.ModuleType("frappe")
+		fake.logged = []
+
+		def log_error(title=None, message=None):
+			fake.logged.append((title, message))
+
+		fake.log_error = log_error
+		fake.get_traceback = lambda: "traceback"
+		previous = sys.modules.get("frappe")
+		sys.modules["frappe"] = fake
+		try:
+			class PermissionError(Exception):
+				pass
+
+			quiet = tile_or_skip("Van Daily Report", lambda doctype: False, lambda: (_ for _ in ()).throw(RuntimeError("unread")))
+			self.assertEqual(quiet["reason"], "no read permission")
+			during = tile_or_skip(
+				"Cash Transfer",
+				lambda doctype: True,
+				lambda: (_ for _ in ()).throw(PermissionError("Insufficient Permission")),
+			)
+			self.assertEqual(during["reason"], "no read permission")
+			self.assertEqual(fake.logged, [])
+			broken = tile_or_skip("Account", lambda doctype: True, lambda: (_ for _ in ()).throw(RuntimeError("db down")))
+			self.assertTrue(broken["skipped"])
+			self.assertEqual(broken["reason"], "could not load")
+			self.assertEqual(len(fake.logged), 1)
+			self.assertEqual(fake.logged[0][0], "Hisab home tile failed: Account")
+			self.assertEqual(fake.logged[0][1], "traceback")
+			called = []
+			sales = tile_or_skip("Sales Invoice", lambda doctype: True, lambda: called.append("sales") or 40)
+			self.assertFalse(sales["skipped"])
+			self.assertEqual(sales["value"], 40)
+			self.assertEqual(called, ["sales"])
+			self.assertEqual(len(fake.logged), 1)
+
+			def refuse(title=None, message=None):
+				raise RuntimeError("log down")
+
+			fake.log_error = refuse
+			still = tile_or_skip("Bin", lambda doctype: True, lambda: (_ for _ in ()).throw(ValueError("x")))
+			self.assertEqual(still["reason"], "could not load")
+			self.assertTrue(still["skipped"])
+		finally:
+			if previous is None:
+				sys.modules.pop("frappe", None)
+			else:
+				sys.modules["frappe"] = previous
+
 	def test_cash_book_does_not_fold_van_cash_into_the_bank(self):
 		cards = account_cards(
 			[{"account": "Cash", "account_type": "Cash", "balance": 500}, {"account": "HDFC", "account_type": "Bank", "balance": 1500}]

@@ -176,17 +176,13 @@ def _command_payload(company, division, window, today, span) -> dict:
 
 def _van_cash_tile(company, division) -> dict:
 	"""Van cash reads two doctypes. Skip the tile only when both are closed."""
-	from melliflous_branding.desk_ux import skipped_tile
+	from melliflous_branding.desk_ux import skipped_tile, tile_or_skip
 
 	report = _can("Van Daily Report")
 	cash = _can("Cash Transfer")
 	if not report and not cash:
 		return skipped_tile("Van Daily Report")
-	try:
-		return {"doctype": "Van Daily Report", "skipped": False, "value": _van_cash(company, division)}
-	except Exception as exc:
-		reason = "no read permission" if exc.__class__.__name__ == "PermissionError" else "could not load"
-		return skipped_tile("Van Daily Report", reason)
+	return tile_or_skip("Van Daily Report", lambda _doctype: True, lambda: _van_cash(company, division))
 
 
 def _memo(key, ttl, build):
