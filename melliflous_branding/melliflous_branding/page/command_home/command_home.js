@@ -92,18 +92,51 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 			frappe.set_route("cash-bank");
 		}
 	}
+	function logSkip(doctype, reason) {
+		try {
+			console.info("[hisab] skipped tile " + doctype + ": " + (reason || "no read permission"));
+		} catch (error) {}
+	}
+	function canRead(doctype) {
+		try {
+			if (!doctype || !window.frappe || !frappe.model || !frappe.model.can_read) return true;
+			return !!frappe.model.can_read(doctype);
+		} catch (error) {
+			logSkip(doctype, "no read permission");
+			return false;
+		}
+	}
+	function tileSkipped(data, key, doctype) {
+		const tile = data && data.tiles && data.tiles[key];
+		if (tile && tile.skipped) {
+			logSkip(tile.doctype || doctype || key, tile.reason);
+			return true;
+		}
+		if (doctype && !canRead(doctype)) {
+			logSkip(doctype, "no read permission");
+			return true;
+		}
+		return false;
+	}
+	function addPart(parent, node) {
+		try {
+			if (node) parent.appendChild(node);
+		} catch (error) {
+			try { console.warn("[hisab] skipped tile: could not load"); } catch (ignored) {}
+		}
+	}
 	function draw() {
 		const data = state.data || {};
 		const kpis = data.kpis || {};
 		root.innerHTML = "";
-		root.appendChild(topbar());
-		root.appendChild(kpisRow(kpis));
-		root.appendChild(strip(kpis));
-		root.appendChild(quickNav());
-		root.appendChild(moreActions());
-		root.appendChild(chart(data.chart || {}));
-		root.appendChild(table(data.transactions || []));
-		root.appendChild(appsLink());
+		addPart(root, topbar());
+		addPart(root, kpisRow(kpis, data));
+		addPart(root, strip(kpis, data));
+		addPart(root, quickNav());
+		addPart(root, moreActions());
+		addPart(root, chart(data.chart || {}, data));
+		addPart(root, table(data.transactions || []));
+		addPart(root, appsLink());
 	}
 	function topbar() {
 		const row = el("div", "mx-top");
@@ -122,23 +155,25 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		row.appendChild(eye);
 		return row;
 	}
-	function kpisRow(kpis) {
+	function kpisRow(kpis, data) {
 		const wrap = el("div", "mx-kpis");
-		wrap.appendChild(kpi(__("To Collect"), money(kpis.to_collect), "is-in", KPI_ROUTES.to_collect));
-		wrap.appendChild(kpi(__("To Pay"), money(kpis.to_pay), "is-out", KPI_ROUTES.to_pay));
-		wrap.appendChild(kpi(__("Cash + Bank"), money(kpis.cash_bank), "", KPI_ROUTES.cash_bank));
-		const van = kpi(__("Van Cash"), money(kpis.van_cash), "", KPI_ROUTES.van_cash);
-		van.appendChild(el("span", "mx-sub", __("All-time net") + " " + money(kpis.van_cash_all_time)));
-		wrap.appendChild(van);
+		if (!tileSkipped(data, "to_collect", "Sales Invoice")) wrap.appendChild(kpi(__("To Collect"), money(kpis.to_collect), "is-in", KPI_ROUTES.to_collect));
+		if (!tileSkipped(data, "to_pay", "Purchase Invoice")) wrap.appendChild(kpi(__("To Pay"), money(kpis.to_pay), "is-out", KPI_ROUTES.to_pay));
+		if (!tileSkipped(data, "cash_bank", "Account")) wrap.appendChild(kpi(__("Cash + Bank"), money(kpis.cash_bank), "", KPI_ROUTES.cash_bank));
+		if (!tileSkipped(data, "van_cash", "Van Daily Report")) {
+			const van = kpi(__("Van Cash"), money(kpis.van_cash), "", KPI_ROUTES.van_cash);
+			van.appendChild(el("span", "mx-sub", __("All-time net") + " " + money(kpis.van_cash_all_time)));
+			wrap.appendChild(van);
+		}
 		return wrap;
 	}
-	function strip(kpis) {
+	function strip(kpis, data) {
 		const row = el("div", "mx-strip");
 		[
-			[__("Stock Value"), money(kpis.stock_value), KPI_ROUTES.stock],
-			[__("Low Stock"), String(kpis.low_stock || 0), KPI_ROUTES.low],
-			[__("Expiring"), String(kpis.expiring || 0), KPI_ROUTES.expiring],
-		].forEach((item, index) => {
+			[__("Stock Value"), money(kpis.stock_value), KPI_ROUTES.stock, "stock", "Bin"],
+			[__("Low Stock"), String(kpis.low_stock || 0), KPI_ROUTES.low, "stock", "Item"],
+			[__("Expiring"), String(kpis.expiring || 0), KPI_ROUTES.expiring, "expiring", "Batch"],
+		].filter((item) => !tileSkipped(data, item[3], item[4])).forEach((item, index) => {
 			if (index) row.appendChild(el("span", "mx-dot", "·"));
 			const button = el("button", "mx-strip-btn", item[0] + " " + item[1]);
 			button.type = "button";
@@ -177,14 +212,14 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		const body = el("div", "mx-more-body");
 		[
 			[__("Selling"), [
-				[__("+ Sales Invoice"), () => frappe.new_doc("Sales Invoice")],
-				[__("New Quotation"), () => frappe.new_doc("Quotation")],
-				[__("New Sales Order"), () => frappe.new_doc("Sales Order")],
+				[__("+ Sales Invoice"), () => frappe.new_doc("Sales Invoice"), "Sales Invoice"],
+				[__("New Quotation"), () => frappe.new_doc("Quotation"), "Quotation"],
+				[__("New Sales Order"), () => frappe.new_doc("Sales Order"), "Sales Order"],
 			]],
 			[__("Purchase"), [
-				[__("+ Purchase Invoice"), () => frappe.new_doc("Purchase Invoice")],
-				[__("New Purchase Order"), () => frappe.new_doc("Purchase Order")],
-				[__("Purchase Receipt"), () => frappe.new_doc("Purchase Receipt")],
+				[__("+ Purchase Invoice"), () => frappe.new_doc("Purchase Invoice"), "Purchase Invoice"],
+				[__("New Purchase Order"), () => frappe.new_doc("Purchase Order"), "Purchase Order"],
+				[__("Purchase Receipt"), () => frappe.new_doc("Purchase Receipt"), "Purchase Receipt"],
 			]],
 			[__("Accounts"), [
 				[__("Receive Payment"), () => go(KPI_ROUTES.to_collect)],
@@ -196,6 +231,10 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 			const row = el("div", "mx-actions");
 			row.appendChild(el("span", "mx-group", group[0]));
 			group[1].forEach((pair) => {
+				if (pair[2] && !canRead(pair[2])) {
+					logSkip(pair[2], "no read permission");
+					return;
+				}
 				const button = el("button", "mx-btn", pair[0]);
 				button.type = "button";
 				button.addEventListener("click", pair[1]);
@@ -338,7 +377,7 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 };
 
 const MX_CSS = [
-	".mx-home{display:flex;flex-direction:column;gap:14px;padding:2px 2px calc(96px + env(safe-area-inset-bottom))}",
+	".mx-home{display:flex;flex-direction:column;gap:14px;padding:2px 2px calc(148px + env(safe-area-inset-bottom))}",
 	".mx-top{display:flex;gap:8px;align-items:center}",
 	".mx-primary{flex:1;min-height:48px;border:0;border-radius:14px;background:#c8102e;color:#fff;font-weight:700;font-size:16px;cursor:pointer}",
 	".mx-eye{flex:0 0 auto;min-width:44px;min-height:48px;border:1px solid #ead9c8;border-radius:14px;background:#fff;padding:8px 12px;font-weight:700;cursor:pointer}",

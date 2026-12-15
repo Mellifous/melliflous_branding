@@ -31,6 +31,7 @@ from melliflous_branding.desk_ux import (
 	reminder_message,
 	sales_chart,
 	stock_health,
+	tile_or_skip,
 	van_transfer,
 	whatsapp_link,
 )
@@ -193,6 +194,30 @@ class DeskUxTests(unittest.TestCase):
 		self.assertIn("No text", blank["warning"])
 		self.assertEqual(match_party("A J Enterprises", [{"name": "CUST-1", "customer_name": "A J Enterprises"}]), "CUST-1")
 		self.assertEqual(match_item({"item": "Chilli", "hsn": "0910"}, [{"item_code": "CH", "item_name": "Chilli", "gst_hsn_code": "0910"}]), "CH")
+
+	def test_a_closed_tile_is_skipped_and_the_next_tile_still_loads(self):
+		"""Accountant cannot read Van Daily Report or Cash Transfer. Other tiles stay."""
+
+		def can_read(doctype):
+			return doctype not in {"Van Daily Report", "Cash Transfer"}
+
+		class PermissionError(Exception):
+			pass
+
+		van = tile_or_skip("Van Daily Report", can_read, lambda: (_ for _ in ()).throw(PermissionError("Insufficient Permission")))
+		self.assertTrue(van["skipped"])
+		self.assertEqual(van["reason"], "no read permission")
+		self.assertEqual(van["doctype"], "Van Daily Report")
+		cash = tile_or_skip("Cash Transfer", can_read, lambda: 1)
+		self.assertTrue(cash["skipped"])
+		called = []
+		sales = tile_or_skip("Sales Invoice", can_read, lambda: called.append("sales") or 40)
+		self.assertFalse(sales["skipped"])
+		self.assertEqual(sales["value"], 40)
+		self.assertEqual(called, ["sales"])
+		raised = tile_or_skip("Account", lambda doctype: True, lambda: (_ for _ in ()).throw(PermissionError("Insufficient Permission")))
+		self.assertTrue(raised["skipped"])
+		self.assertEqual(raised["reason"], "no read permission")
 
 	def test_cash_book_does_not_fold_van_cash_into_the_bank(self):
 		cards = account_cards(

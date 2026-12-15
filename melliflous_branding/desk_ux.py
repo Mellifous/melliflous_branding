@@ -687,6 +687,25 @@ def _normalise_date(value) -> str:
 	return ""
 
 
+def skipped_tile(doctype, reason="no read permission") -> dict:
+	"""A tile the user cannot read. The home page omits it. Nothing is raised."""
+	return {"doctype": clean(doctype), "skipped": True, "reason": reason or "no read permission"}
+
+
+def tile_or_skip(doctype, can_read, load) -> dict:
+	"""Run one tile. No permission and a permission failure both come back as a skip."""
+	kind = clean(doctype)
+	if kind and not can_read(kind):
+		return skipped_tile(kind)
+	try:
+		value = load()
+	except Exception as exc:
+		if exc.__class__.__name__ == "PermissionError":
+			return skipped_tile(kind)
+		return skipped_tile(kind, "could not load")
+	return {"doctype": kind, "skipped": False, "value": value}
+
+
 def van_transfer(company, division, holder, bank, amount, day, reference) -> dict:
 	"""The Cash Transfer Vans 360 already reads. It does not post the general ledger by itself."""
 	return {

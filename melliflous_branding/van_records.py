@@ -554,10 +554,18 @@ def _vans(company, division, van):
 	)
 
 
+def _may_read(doctype) -> bool:
+	"""False when this user cannot read the doctype. Never raises."""
+	try:
+		return bool(frappe.has_permission(doctype, "read"))
+	except Exception:
+		return False
+
+
 def van_cash_rows(company, division=None, vans=None):
 	"""Submitted cash movements for the shared van-cash total. No date window."""
 	reports = []
-	if frappe.db.table_exists("Van Daily Report"):
+	if frappe.db.table_exists("Van Daily Report") and _may_read("Van Daily Report"):
 		filters = {"docstatus": 1}
 		if vans:
 			filters["van"] = ["in", list(vans)]
@@ -575,7 +583,7 @@ def van_cash_rows(company, division=None, vans=None):
 		except Exception:
 			reports = []
 	transfers = []
-	if frappe.db.table_exists("Cash Transfer"):
+	if frappe.db.table_exists("Cash Transfer") and _may_read("Cash Transfer"):
 		filters = {}
 		if company:
 			filters["company"] = company
