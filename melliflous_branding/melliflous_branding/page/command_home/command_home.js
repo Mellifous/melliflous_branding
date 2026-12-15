@@ -377,7 +377,7 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 };
 
 const MX_CSS = [
-	".mx-home{display:flex;flex-direction:column;gap:14px;padding:2px 2px calc(148px + env(safe-area-inset-bottom))}",
+	".mx-home{display:flex;flex-direction:column;gap:14px;padding:2px}",
 	".mx-top{display:flex;gap:8px;align-items:center}",
 	".mx-primary{flex:1;min-height:48px;border:0;border-radius:14px;background:#c8102e;color:#fff;font-weight:700;font-size:16px;cursor:pointer}",
 	".mx-eye{flex:0 0 auto;min-width:44px;min-height:48px;border:1px solid #ead9c8;border-radius:14px;background:#fff;padding:8px 12px;font-weight:700;cursor:pointer}",

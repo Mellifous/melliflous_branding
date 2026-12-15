@@ -423,6 +423,17 @@ body.hisab-shell.hisab-side-collapsed {
 	body.hisab-shell #body {
 		margin-left: 0;
 	}
+
+	/* The menu button is 48px tall and sits 12px above the screen edge.
+	   One pad on the desk page, so a form, a list, and a Hisab page all clear it. */
+	body.hisab-shell .layout-main-section {
+		padding-bottom: calc(48px + 12px + 12px + env(safe-area-inset-bottom));
+	}
+
+	body.hisab-shell .form-footer,
+	body.hisab-shell .list-paging-area {
+		bottom: calc(48px + 12px + 12px + env(safe-area-inset-bottom));
+	}
 }
 
 .hisab-skel {
