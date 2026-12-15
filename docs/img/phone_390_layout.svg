@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="640" viewBox="0 0 390 640" role="img" aria-label="Phone layout at 390 pixels. The save button sits above the bottom nav.">
+  <rect width="390" height="640" fill="#fbf6ee"/>
+  <text x="16" y="36" font-family="sans-serif" font-size="20" font-weight="700" fill="#1c1917">Hisab 360</text>
+  <g font-family="sans-serif" font-size="14" font-weight="700" fill="#fffaf3">
+    <rect x="16" y="56" width="172" height="72" rx="14" fill="#15803d"/>
+    <text x="32" y="98" fill="#fffaf3">Sale bill</text>
+    <rect x="202" y="56" width="172" height="72" rx="14" fill="#15803d"/>
+    <text x="218" y="98" fill="#fffaf3">Payment In</text>
+    <rect x="16" y="140" width="172" height="72" rx="14" fill="#7e22ce"/>
+    <text x="32" y="182" fill="#fffaf3">Parties</text>
+    <rect x="202" y="140" width="172" height="72" rx="14" fill="#0f766e"/>
+    <text x="218" y="182" fill="#fffaf3">Stock</text>
+  </g>
+  <rect x="16" y="228" width="358" height="56" rx="12" fill="#fffaf3" stroke="#ead9c8"/>
+  <text x="28" y="262" font-family="sans-serif" font-size="16" fill="#1c1917">Anil Traders</text>
+  <text x="250" y="262" font-family="sans-serif" font-size="16" fill="#15803d">1,200</text>
+  <rect x="16" y="508" width="358" height="48" rx="14" fill="#292524"/>
+  <text x="150" y="538" font-family="sans-serif" font-size="16" font-weight="700" fill="#fffaf3">Save bill</text>
+  <rect x="0" y="568" width="390" height="72" fill="#fffaf3" stroke="#ead9c8"/>
+  <g font-family="sans-serif" font-size="12" font-weight="700" fill="#292524">
+    <text x="22" y="610">Home</text>
+    <text x="88" y="610">Parties</text>
+    <text x="168" y="610">Vans</text>
+    <text x="236" y="610">Cash</text>
+    <text x="316" y="610">More</text>
+  </g>
+</svg>
