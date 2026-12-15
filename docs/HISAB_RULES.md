@@ -262,6 +262,8 @@ The page learns the party or the van from that re-fetch, not from the event. If 
 
 `hisab_payment` becomes the old name. New code publishes `hisab_doc_changed`. Distributor 360’s current listener moves to the new event and stops reloading the whole board.
 
+On submit, both on_update and on_submit fire, so each submit sends two `hisab_doc_changed` events. Every listener must debounce about 1 second per doctype+name.
+
 ### B4. Where the same fact is stored twice
 
 | Data | Stored in A | Stored in B | Risk | Proposed winner | Migration note |
@@ -281,7 +283,7 @@ One pull request each. The next one starts only after AJ has accepted the one be
 | Step | What ships | What the user sees |
 |---|---|---|
 | (a) | `hisab_ui` plus `hisab.open_doc`, `hisab.open_party`, and `hisab.new_doc`, plus the `hisab_doc_changed` event | Nothing. No screen is switched over yet. |
-| (b) | Home | Home uses the shared pieces |
+| (b) | Home. Every listener must debounce about 1 second per doctype+name, because a submit sends the event twice. | Home uses the shared pieces |
 | (c) | Distributor 360 | That board uses the shared pieces |
 | (d) | Vans 360 | That board uses the shared pieces |
 | (e) | Parties & Khata, Cash & Bank, and Reports | Those three use the shared pieces |

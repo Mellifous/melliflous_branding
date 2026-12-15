@@ -1,5 +1,7 @@
 // Shared open helpers. No page calls these yet. A failure is written to the
 // console and is not shown to the user.
+// On submit, on_update and on_submit both fire, so each submit sends two
+// hisab_doc_changed events. Every listener must debounce about 1 second per doctype+name.
 (function () {
 	function report(error) {
 		try {

@@ -114,6 +114,34 @@ class EventTests(unittest.TestCase):
 			sys.modules.pop("frappe", None)
 		self.assertEqual(seen, [])
 
+	def test_journal_entry_publishes_only_when_a_row_has_a_party(self):
+		seen = []
+
+		def publish_realtime(event, payload, after_commit=False):
+			seen.append(dict(payload))
+
+		sys.modules["frappe"] = self._frappe(publish_realtime)
+		try:
+			publish_doc_changed(
+				{
+					"doctype": "Journal Entry",
+					"name": "ACC-JV-2026-00001",
+					"accounts": [{"account": "Cash", "party_type": "", "party": ""}],
+				}
+			)
+			publish_doc_changed(
+				{
+					"doctype": "Journal Entry",
+					"name": "ACC-JV-2026-00002",
+					"accounts": [
+						{"account": "Debtors", "party_type": "Customer", "party": "Anil Traders"},
+					],
+				}
+			)
+		finally:
+			sys.modules.pop("frappe", None)
+		self.assertEqual(seen, [{"doctype": "Journal Entry", "name": "ACC-JV-2026-00002"}])
+
 	def test_a_failed_publish_does_not_raise(self):
 		def publish_realtime(event, payload, after_commit=False):
 			raise RuntimeError("socket down")
