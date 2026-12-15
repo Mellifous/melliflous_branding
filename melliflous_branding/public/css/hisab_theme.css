@@ -455,3 +455,14 @@ body:not(.melliflous-show-desk) .standard-sidebar,
 body:not(.melliflous-show-desk) .desk-sidebar {
 	display: none !important;
 }
+
+body.hisab-shell input,
+body.hisab-shell select,
+body.hisab-shell textarea {
+	font-size: 16px;
+}
+
+body.hisab-shell .hisab-backbar,
+body.hisab-shell .page-head {
+	padding-bottom: env(safe-area-inset-bottom);
+}

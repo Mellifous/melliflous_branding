@@ -203,3 +203,61 @@ def duplicate_warning(previous, current, minutes) -> str:
 		and float(previous.get("total") or 0) == float(current.get("total") or 0)
 	)
 	return "This looks like the bill you just saved." if same else ""
+
+
+REPORT_GROUPS = (
+	("Sales", ("Sales register", "Item-wise sales", "Party-wise sales")),
+	("Purchases", ("Purchase register", "Item-wise purchases")),
+	("Parties", ("Party statement", "To collect", "To pay", "Ageing")),
+	("Stock", ("Stock summary", "Batch-wise stock", "Expiring batches", "Low stock")),
+	("GST", ("GSTR-1", "GSTR-3B", "HSN summary")),
+	("Money", ("Day book", "Profit and loss", "Bill-wise profit", "Cash flow", "Balance sheet")),
+)
+
+SETTINGS_TABS = (
+	"Company & GST",
+	"Invoice print & numbering",
+	"Payment accounts",
+	"Switches",
+	"Users",
+)
+
+
+def cheque_counts_in_bank(status) -> bool:
+	"""A cheque is not bank money until it is cleared."""
+	return str(status or "").strip().casefold() == "cleared"
+
+
+def split_cheques(rows) -> dict:
+	received = []
+	issued = []
+	for row in rows or []:
+		mode = str(row.get("mode") or row.get("mode_of_payment") or "").casefold()
+		if "cheque" not in mode:
+			continue
+		status = str(row.get("status") or row.get("cheque_status") or "Pending")
+		item = {"name": row.get("name"), "status": status, "in_bank": cheque_counts_in_bank(status)}
+		if str(row.get("payment_type") or "").casefold() == "pay":
+			issued.append(item)
+		else:
+			received.append(item)
+	return {"received": received, "issued": issued}
+
+
+def find_reports(query) -> list:
+	needle = " ".join(str(query or "").split()).casefold()
+	found = []
+	for group, names in REPORT_GROUPS:
+		for name in names:
+			if not needle or needle in name.casefold() or needle in group.casefold():
+				found.append({"group": group, "name": name})
+	return found
+
+
+def layout_columns(width) -> int:
+	width = int(width or 0)
+	if width < 480:
+		return 1
+	if width < 900:
+		return 2
+	return 3
