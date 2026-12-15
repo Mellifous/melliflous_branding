@@ -17,7 +17,7 @@ The Hisab shell already has one palette. The names are in `melliflous_branding/d
 
 | Section | Token | Colour today |
 |---|---|---|
-| Home | `--hisab-home` | `#c8102e` red |
+| Home | `--hisab-home` | `#292524` deep ink (proposed). Today the code paints Home `#c8102e` red. That changes. |
 | Sales, money in, paid | `--hisab-sales`, `--hisab-receivable`, `--hisab-paid` | `#15803d` green |
 | Purchase, expiry | `--hisab-purchase`, `--hisab-expiry` | `#c2410c` orange |
 | Accounts, partial pay | `--hisab-accounts`, `--hisab-partial` | `#1d4ed8` blue |
@@ -32,7 +32,19 @@ The Hisab shell already has one palette. The names are in `melliflous_branding/d
 | Line | `--hisab-line` | `#ead9c8` |
 | Text | `--hisab-ink` | `#1c1917` |
 
-**Proposed palette:** keep this table. Do not add a second one.
+**Proposed palette:** keep every row except Home. Home becomes `#292524`.
+
+`#292524` is the next step up from the ink already used for text (`--hisab-ink` is `#1c1917` in `hisab_theme.css`). It sits in the same cream and ink family (`#fbf6ee`, `#fffaf3`, `#ead9c8`, `#1c1917`). It is not red.
+
+Red is only for to pay, overdue, and out of stock (`--hisab-payable`, `--hisab-overdue`, `--hisab-out`, all `#b91c1c`). The Home red `#c8102e` must come off every Home surface:
+
+- `hisab_theme.css` sets `--hisab-home: #c8102e`, then uses it on the Home section border, the Home label, the active-row bar, and the Home button background.
+- `page/command_home/command_home.js` paints `.mx-primary` (`+ New Invoice`) `#c8102e`.
+- `public/js/desk_theme.js` and `public/css/desk_theme.css` set `--melliflous-red: #c8102e` and use it as the brand bar.
+- `public/css/melliflous_branding.css` uses the same red on the desk header.
+- `public/js/sales_invoice_fast.js` and `public/js/melliflous_branding.js` paint the save button `#c8102e`.
+
+Those buttons become the ink `#292524`, or the sales green when the job is a sale. They do not stay red.
 
 A second palette is already injected by `melliflous_branding/public/js/desk_theme.js`. Examples: selling `#1f9d55`, buying `#2f6fdb`, accounts `#7a45c4`, stock `#0e8f8a`. New work must not use those. It must use the `--hisab-*` tokens above.
 
@@ -80,7 +92,27 @@ Rules for every new or changed Hisab screen:
 
 - A tap target is at least 44px tall. `hisab_theme.css` already sets `min-height: 44px` on sidebar rows. Home, Khata, Cash & Bank, Smart Reports, Distributor 360, and Vans 360 also set 44px on many buttons. That must become the shared button, not a copy in each file.
 - Typed text is at least 16px. Today this is explicit on the van date boxes (`page/vans_360/vans_360.js`, `.vans-custom input` and the search field). Other pages do not set it.
-- The main action is one big button fixed to the bottom of the phone. Today the red “+ New Invoice” on Home sits at the top (`command_home.js`, `topbar`). The bottom of the screen is the sidebar, not the job button (`hisab_theme.css`, `position: fixed` on the side and bottom nav).
+- The main action is one big button fixed to the bottom of the phone, sitting directly above the bottom nav. Today the red “+ New Invoice” on Home sits at the top (`command_home.js`, `topbar`). The bottom of the screen is the sidebar, not the job button (`hisab_theme.css`, `position: fixed` on the side and bottom nav).
+
+The nav stays visible. It does not collapse into a Home or Menu button. Collapsing it would add a tap before Parties, Vans, or Cash, and the six-tap jobs would get longer. The action is 48px tall. The nav under it is 56px, plus the phone’s safe area. The page content keeps a bottom pad of those two heights so the last row is not hidden.
+
+![Phone at 390px](img/phone_390_layout.svg)
+
+The same picture is also saved as `docs/img/phone_390_layout.png`.
+
+```
++-------------------------------- 390px --+
+| Hisab 360                               |
+| [ Sale bill ]  [ Payment In ]           |
+| [ Parties   ]  [ Stock      ]           |
+| Anil Traders          to collect  1,200 |
+|                                         |
+| +-------------------------------------+ |
+| | Save bill                           | |  48px action
+| +-------------------------------------+ |
+| Home    Parties    Vans    Cash    More |  56px nav
++-----------------------------------------+
+```
 
 ### A3. Six taps
 
@@ -90,8 +122,8 @@ These are the targets. Today a sale and a purchase still open the full ERPNext f
 
 | Job | Target | How it should go |
 |---|---|---|
-| Sale invoice (cash) | 6 | New bill, party, item, qty, Save. Rate and tax stay filled. More holds the rest. |
-| Sale invoice (credit) | 6 | Same, with credit as the mode instead of a new screen. |
+| Sale invoice (cash) | 6 | New bill, party, item, qty, Save. The bill auto-picks the batch: the earliest expiry that still has stock. The user can change that batch. GST is filled from the party’s state: CGST+SGST when the party is in the same state as the company, IGST when the party is in another state. Rate stays filled. More holds the rest. |
+| Sale invoice (credit) | 6 | Same batch pick and same GST fill. Credit is the mode, not a new screen. |
 | Payment In | 5 | Payment In, party, amount, the open bills (already ticked), Save. |
 | Payment Out | 5 | Same shape as Payment In. |
 | Purchase bill | 6 | New purchase, supplier, item, qty, Save. |
@@ -200,11 +232,23 @@ The only listener is Distributor 360 (`page/distributor_360/distributor_360.js`,
 
 **Proposed event:** `hisab_doc_changed`
 
-Payload: `{doctype, name, company, party_type, party, van}`
+Payload on the wire: `{doctype, name}` only.
 
-Publish it once when any of these is saved, submitted, or cancelled: Sales Invoice, Payment Entry, Delivery Note, Stock Entry, Van Daily Report. Journal Entry stays in the same event when it hits a party.
+The page that hears it loads the document again through the API it already uses. That API checks permission. The event does not carry company, party, or van. Today `hisab_payment` sends the customer names to every connected desk (`payment_sync_records.py` calls `publish_realtime` with no `user=`). A richer payload would tell a user in another company who was paid. Sending one event per permitted user is easy to get wrong, because company access, user permissions, and card access are three different lists. The small payload plus a fresh read is the rule.
 
-Each open page refreshes only the matching party or van:
+Publish it once when any of these is saved, submitted, or cancelled:
+
+- Sales Invoice
+- Purchase Invoice
+- Payment Entry
+- Journal Entry, when it hits a party
+- Delivery Note
+- Stock Entry
+- Stock Reconciliation
+- Van Daily Report
+- Cash Transfer (that is the doctype name in `melliflous_branding/doctype/cash_transfer/cash_transfer.json`)
+
+Each open page refreshes only the row it can still read:
 
 | Page | Refresh |
 |---|---|
@@ -213,6 +257,8 @@ Each open page refreshes only the matching party or van:
 | Vans 360 | That van’s row |
 | Parties & Khata | That party’s ledger, if it is on screen |
 | Cash & Bank | That voucher’s row |
+
+The page learns the party or the van from that re-fetch, not from the event. If the API refuses the document, the page changes nothing.
 
 `hisab_payment` becomes the old name. New code publishes `hisab_doc_changed`. Distributor 360’s current listener moves to the new event and stops reloading the whole board.
 
@@ -223,10 +269,22 @@ Each open page refreshes only the matching party or van:
 | Van day sales, cash, online, credit | `Van Daily Report` fields `sales`, `cash`, `online`, `credit` (`van_records.py`, `prepare_report`) | A Sales Invoice is a different document and is not the van day | Staff can treat the van total as the company’s billed sale | Van Daily Report for the van day. Sales Invoice for a tax bill. Do not copy the van total onto an invoice | No copy to move. Do not add one. |
 | Secondary qty at a distributor | Van Daily Report item lines | `Distributor Stock Statement` item `secondary_qty`, written by `_apply_secondary` in `van_records.py` (about line 260) and `add_secondary_qty` in `vans.py` | Edit the report later and the statement still shows the old qty | The report lines. The statement qty is calculated when the page opens | Recalculate the open statement from the reports. Do not type `secondary_qty` by hand. |
 | FieldAssist SKU and lines | The uploaded file, parsed by `upload_fieldassist` (`van_records.py`, about line 796) | `FieldAssist Item Map` (`fa_sku` to item) and the report lines the user then saves | The same shop sale can sit on the van report and again on a Sales Invoice | The map is only a lookup. The qty lives on the Van Daily Report line once | Keep the map. Do not store the file’s amounts in a second doctype. |
-| Distributor name, firm, GST, territory | `Customer` | `Distributor Profile` fields `customer_name`, `firm_name`, `gstin`, `pan`, `territory` (`distributor_profile.json`) | The profile shows an old name after the customer is renamed | Customer for name, GST, and territory. Profile keeps visit, KYC, cheque, and exit notes | Where Customer is blank, copy once from the profile. Then those profile fields are display-only. |
+| Distributor name, firm, GST, territory | `Customer` | `Distributor Profile` fields `customer_name`, `firm_name`, `gstin`, `pan`, `territory` (`distributor_profile.json`) | The profile shows an old name after the customer is renamed | Customer for name, GST, and territory. Profile keeps visit, KYC, cheque, and exit notes | Take a Frappe Cloud backup first. Show AJ a dry-run list of the customers that would change. Run the copy only after he says OK. Then those profile fields are display-only. |
 | Pipeline stage | The documents themselves (order, invoice, delivery, payment) | `custom_pipeline_stage` and `custom_pipeline_stage_on` on the document (`pipeline.py`, and written again by `payment_sync_records.py`) | The stamp can say payment while the bill still has an outstanding amount | Compute the stage when the board loads. The stamp is a cache, not the book | `backfill_payment_stages` already recomputes the stamp. Screens must not edit it. |
 | Home rupees | GL Entry and invoice `outstanding_amount` | 45 second server cache `_memo` in `desk_ux_records.py`, and 60 second `sessionStorage` in `melliflousCachedPage` (`hisab_sidebar.js`) | The screen can be up to a minute behind a payment | The documents. The cache only avoids a repeat query | No migration. A `hisab_doc_changed` event should drop the cache for that company. |
 | To collect | `Sales Invoice.outstanding_amount` | GL Entry for the party | Two ERPNext numbers can disagree if a bill was not reposted | `outstanding_amount` for “to collect” on a bill. GL for cash and bank. Do not add a third total | No new store. |
+
+## Rollout order
+
+One pull request each. The next one starts only after AJ has accepted the one before it. Each branch starts from `main`.
+
+| Step | What ships | What the user sees |
+|---|---|---|
+| (a) | `hisab_ui` plus `hisab.open_doc`, `hisab.open_party`, and `hisab.new_doc`, plus the `hisab_doc_changed` event | Nothing. No screen is switched over yet. |
+| (b) | Home | Home uses the shared pieces |
+| (c) | Distributor 360 | That board uses the shared pieces |
+| (d) | Vans 360 | That board uses the shared pieces |
+| (e) | Parties & Khata, Cash & Bank, and Reports | Those three use the shared pieces |
 
 ## PR checklist
 
@@ -239,8 +297,9 @@ Every future PR ticks these before AJ is asked to merge. Leave the box empty if 
 - [ ] Tap targets at least 44px. Input text at least 16px. Main action fixed at the bottom on a phone.
 - [ ] Success and error use the Hinglish lines (or a new line added to that list in this file).
 - [ ] Opens go through `hisab.open_doc`, `hisab.open_party`, or `hisab.new_doc`. No new direct `frappe.set_route` or `frappe.new_doc`.
-- [ ] A save, submit, or cancel of Sales Invoice, Payment Entry, Delivery Note, Stock Entry, or Van Daily Report publishes `hisab_doc_changed`.
-- [ ] Open screens refresh only the party or van in the payload.
+- [ ] A save, submit, or cancel publishes `hisab_doc_changed` with only `{doctype, name}` for Sales Invoice, Purchase Invoice, Payment Entry, Journal Entry, Delivery Note, Stock Entry, Stock Reconciliation, Van Daily Report, and Cash Transfer.
+- [ ] The page re-fetches through its permission-checked API. It does not trust names or amounts from the event.
+- [ ] No new link opens a standard ERPNext form for a non-admin user.
 - [ ] No new copy of money, stock, or status. The table in B4 was checked.
 - [ ] Tested in the Melliflous TEST company on the live site, as each affected test user.
 - [ ] Screenshots at 390px width and on a Fold 8 cover and inner screen.
