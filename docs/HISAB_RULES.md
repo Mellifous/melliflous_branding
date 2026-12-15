@@ -51,7 +51,7 @@ A second palette is already injected by `melliflous_branding/public/js/desk_them
 **Buttons, cards, lists, Home, Back today**
 
 - Sidebar sections use the colours above (`hisab_theme.css`, the `.hisab-section` rules).
-- Home goes to Command Home from the sidebar (`hisab_sidebar.js`, `goHome`, about line 140). The logo path in `public/js/command_home.js` still goes to the desktop first, then Command Home.
+- Home is the launcher (`page/launcher/launcher.js`). The logo, the sidebar Home (`hisab_sidebar.js`, `goHome`), and the phone bottom-nav Home all open it in one tap. Hisaab 360 is the Command Home card on that screen, not the landing page.
 - Back is only on a standard ERPNext form: the text is `← Back to Hisab 360` (`hisab_sidebar.js`, `mountBack`, about line 426). Hisab pages themselves have no shared Back button.
 - Cards and lists are not one component. Each page draws its own.
 
@@ -67,7 +67,7 @@ Pieces:
 - `HisabButton` (primary, quiet)
 - `HisabCard`
 - `HisabList` and `HisabRow`
-- `HisabHome` (always Command Home)
+- `HisabHome` (always the launcher). Hisaab 360 is the `command-home` card on it.
 - `HisabBack` (same label on every page)
 - `HisabMore` (hides extra fields)
 - `HisabMessage` (success and error)

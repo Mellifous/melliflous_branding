@@ -1,10 +1,9 @@
 # Copyright (c) 2026, Melliflous and contributors
 # License: MIT. See license.txt
-"""The desk opens on app cards. Hisab 360 is one card, not the landing itself.
+"""Hisab 360 is one apps-screen card. Login lands on the launcher.
 
-No Frappe import. Opening /desk or /app stays on this grid. The old Home
-workspace, the one with the profit chart, stays hidden so it is not a second home.
-The page route stays /desk/command-home. Only the visible label is Hisab 360.
+No Frappe import. The old Home workspace stays hidden so it is not a second home.
+The Hisab 360 page route stays /desk/command-home. Only the visible label is Hisab 360.
 """
 
 from __future__ import annotations
@@ -42,10 +41,10 @@ LANDING_CARDS: tuple[dict, ...] = (
 
 # Full page loads of these addresses land on /desk, which draws the card grid.
 LANDING_REDIRECTS: tuple[dict, ...] = (
-	{"source": "/app", "target": "/desk/command-home"},
-	{"source": "/app/home", "target": "/desk/command-home"},
-	{"source": "/desk/home", "target": "/desk/command-home"},
-	{"source": "/desk", "target": "/desk/command-home"},
+	{"source": "/app", "target": "/desk/launcher"},
+	{"source": "/app/home", "target": "/desk/launcher"},
+	{"source": "/desk/home", "target": "/desk/launcher"},
+	{"source": "/desk", "target": "/desk/launcher"},
 )
 
 

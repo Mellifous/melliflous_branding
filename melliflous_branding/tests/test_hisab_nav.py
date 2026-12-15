@@ -76,6 +76,7 @@ REPORTS = {
 }
 PAGES = {
 	"command-home",
+	"launcher",
 	"parties-khata",
 	"cash-bank",
 	"smart-reports",

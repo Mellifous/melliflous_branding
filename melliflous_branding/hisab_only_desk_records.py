@@ -40,7 +40,7 @@ def _standard_name(name) -> bool:
 
 
 def apply_hisab_boot(bootinfo) -> None:
-	"""Landing is Hisab 360. The apps grid keeps our cards. Admins get the escape flag."""
+	"""Landing is the launcher. The apps grid keeps our cards. Admins get the escape flag."""
 	import frappe
 
 	user = getattr(frappe.session, "user", None) or ""
@@ -53,10 +53,10 @@ def apply_hisab_boot(bootinfo) -> None:
 	if not isinstance(branding, dict):
 		branding = {}
 	branding["desk_escape"] = escape
-	branding["home_page"] = "command-home"
+	branding["home_page"] = "launcher"
 	bootinfo.melliflous_branding = branding
 	try:
-		bootinfo.home_page = "command-home"
+		bootinfo.home_page = "launcher"
 	except Exception:
 		pass
 	bootinfo.app_data = visible_apps(getattr(bootinfo, "app_data", None))

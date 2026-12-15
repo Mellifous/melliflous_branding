@@ -66,7 +66,7 @@ class SingleHomePageTests(unittest.TestCase):
 		script = (PACKAGE / "public/js/command_home.js").read_text()
 		for path in ("/desk/home", "/app/home", "/desk", "/app"):
 			self.assertIn(path, script)
-		self.assertIn('frappe.set_route("command-home")', script)
+		self.assertIn('frappe.set_route("launcher")', script)
 		self.assertIn("show_desk", script)
 		self.assertIn("melliflous-home", script)
 		self.assertIn("workspaces", script)

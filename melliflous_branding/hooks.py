@@ -43,10 +43,10 @@ app_include_js = [
 	"/assets/melliflous_branding/js/desk_theme.js?v=20261214erp",
 	"/assets/melliflous_branding/js/hisab_colours.js?v=20261214erp",
 	"/assets/melliflous_branding/js/payment_allocate.js?v=20261214hist",
-	"/assets/melliflous_branding/js/hisab_sidebar.js?v=20261214desk",
+	"/assets/melliflous_branding/js/hisab_sidebar.js?v=20261215launch",
 	"/assets/melliflous_branding/js/payment_history.js?v=20261214hist",
 	"/assets/melliflous_branding/js/hisab_routes.js?v=20261213hisab",
-	"/assets/melliflous_branding/js/command_home.js?v=20261214desk",
+	"/assets/melliflous_branding/js/command_home.js?v=20261215launch",
 	"/assets/melliflous_branding/js/receive_payment.js?v=20261214hist",
 	f"/assets/melliflous_branding/js/download_pdf.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/attendance_panel.js?v={DESK_ASSET_VERSION}",
@@ -54,7 +54,7 @@ app_include_js = [
 	# HSN warnings. Own file so the desk theme and invoice naming stay untouched.
 	"/assets/melliflous_branding/js/hsn_guard.js?v=20261211hsn",
 	# Loaded last. Pages do not call it yet. A throw inside the file stays in its own try/catch.
-	"/assets/melliflous_branding/js/hisab_ui.js?v=20261215ui",
+	"/assets/melliflous_branding/js/hisab_ui.js?v=20261215launch",
 ]
 
 # Desk boot. sessions.get calls extend_bootinfo on every boot, including a

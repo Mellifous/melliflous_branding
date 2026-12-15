@@ -7,6 +7,7 @@ from __future__ import annotations
 HISAB_ROUTES = frozenset(
 	{
 		"command-home",
+		"launcher",
 		"parties-khata",
 		"cash-bank",
 		"smart-reports",
@@ -98,6 +99,7 @@ REPORTS = (
 )
 PAGES = (
 	"command-home",
+	"launcher",
 	"parties-khata",
 	"cash-bank",
 	"smart-reports",
@@ -324,7 +326,7 @@ def build_sidebar(*, can_read, reports, doctypes, pages, is_admin) -> dict:
 		if rows:
 			sections.append({"label": title, "tone": tone, "links": rows})
 
-	add("Home", "home", [keep(_page("Home", "command-home"))])
+	add("Home", "home", [keep(_page("Home", "launcher"))])
 	add(
 		"Sales",
 		"sales",

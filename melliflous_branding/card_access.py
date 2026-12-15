@@ -95,6 +95,35 @@ CARDS = (
 		"paths": ("/desk/bulk-invoice", "/desk/quick-invoice", "/desk/sales-invoice"),
 		"methods": ("melliflous_branding.bulk_invoice_records.", "melliflous_branding.invoice_records."),
 	},
+	# Launcher cards. No doctypes, so Team Manager DocPerm is not touched.
+	{
+		"key": "hisaab",
+		"label": "Hisaab 360",
+		"doctypes": (),
+		"paths": (),
+		"methods": (),
+	},
+	{
+		"key": "sell",
+		"label": "Sell",
+		"doctypes": (),
+		"paths": (),
+		"methods": (),
+	},
+	{
+		"key": "purchases",
+		"label": "Purchases",
+		"doctypes": (),
+		"paths": (),
+		"methods": (),
+	},
+	{
+		"key": "reports",
+		"label": "Reports",
+		"doctypes": (),
+		"paths": (),
+		"methods": (),
+	},
 )
 
 CARD_KEYS = tuple(card["key"] for card in CARDS)

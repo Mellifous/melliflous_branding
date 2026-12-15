@@ -1,4 +1,4 @@
-// Shared open helpers. No page calls these yet. A failure is written to the
+// Shared open helpers. The launcher calls these. A failure is written to the
 // console and is not shown to the user.
 // On submit, on_update and on_submit both fire, so each submit sends two
 // hisab_doc_changed events. Every listener must debounce about 1 second per doctype+name.
@@ -13,11 +13,27 @@
 		return String(value || "").replace(/\s+/g, " ").trim();
 	}
 
+	var PAGES = {
+		"command-home": true,
+		"distributor-360": true,
+		"vans-360": true,
+		"smart-reports": true,
+		"check-in": true,
+		"access": true,
+		launcher: true,
+		"cash-bank": true,
+	};
+
 	function openDoc(doctype, name) {
 		try {
 			if (!window.frappe || !frappe.set_route) return;
 			var kind = clean(doctype);
 			var label = clean(name);
+			if (PAGES[kind]) {
+				if (kind === "smart-reports" && label) frappe.route_options = { tab: label };
+				frappe.set_route(kind);
+				return;
+			}
 			if (kind === "Customer" || kind === "Supplier") {
 				frappe.route_options = { party: label, party_type: kind };
 				frappe.set_route("parties-khata");
@@ -52,7 +68,11 @@
 	function newDoc(doctype, values) {
 		try {
 			if (!window.frappe || !frappe.new_doc) return;
-			frappe.new_doc(doctype, values || {});
+			var payload = values || {};
+			if (payload.melliflous_fast) {
+				frappe.route_options = { melliflous_fast: 1 };
+			}
+			frappe.new_doc(doctype, payload);
 		} catch (error) {
 			report(error);
 		}
