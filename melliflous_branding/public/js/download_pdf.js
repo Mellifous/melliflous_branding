@@ -167,14 +167,28 @@
 		};
 	}
 
-	window.melliflousDownloadVoucher = function (name) {
+	window.melliflousDownloadVoucher = function (name, party, paymentType) {
 		if (!name) return;
+		const format = String(paymentType || "").toLowerCase() === "pay" ? "Payment Voucher" : "Payment Receipt";
 		const params = new URLSearchParams();
 		params.set("doctype", "Payment Entry");
 		params.set("name", name);
-		params.set("format", "Payment Receipt");
-		params.set("no_letterhead", "0");
-		openPdf("/api/method/frappe.utils.print_format.download_pdf?" + params.toString());
+		params.set("format", format);
+		params.set("no_letterhead", "1");
+		const url = "/api/method/frappe.utils.print_format.download_pdf?" + params.toString();
+		const file = [name, party].filter(Boolean).join(" ") + ".pdf";
+		fetch(url, { credentials: "same-origin" })
+			.then((response) => response.blob())
+			.then((blob) => {
+				const link = document.createElement("a");
+				link.href = URL.createObjectURL(blob);
+				link.download = file;
+				document.body.appendChild(link);
+				link.click();
+				link.remove();
+				URL.revokeObjectURL(link.href);
+			})
+			.catch(() => openPdf(url));
 	};
 
 	window.melliflousPrintVoucher = function (name) {

@@ -42,11 +42,11 @@ app_include_js = [
 	"/assets/melliflous_branding/js/hisab_colours.js?v=20261214erp",
 	"/assets/melliflous_branding/js/payment_allocate.js?v=20261214hist",
 	"/assets/melliflous_branding/js/hisab_sidebar.js?v=20261214desk",
-	"/assets/melliflous_branding/js/payment_history.js?v=20261214hist",
+	"/assets/melliflous_branding/js/payment_history.js?v=20261215card",
 	"/assets/melliflous_branding/js/hisab_routes.js?v=20261213hisab",
 	"/assets/melliflous_branding/js/command_home.js?v=20261214desk",
 	"/assets/melliflous_branding/js/receive_payment.js?v=20261214hist",
-	f"/assets/melliflous_branding/js/download_pdf.js?v={DESK_ASSET_VERSION}",
+	"/assets/melliflous_branding/js/download_pdf.js?v=20261215card",
 	f"/assets/melliflous_branding/js/attendance_panel.js?v={DESK_ASSET_VERSION}",
 	f"/assets/melliflous_branding/js/dispatch.js?v={DESK_ASSET_VERSION}",
 	# HSN warnings. Own file so the desk theme and invoice naming stay untouched.

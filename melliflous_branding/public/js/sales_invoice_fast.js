@@ -151,6 +151,26 @@ function mountFastButtons(frm, remember) {
 		if (remember) remember();
 		frm.save("Save", () => frappe.new_doc("Sales Invoice", { company: frm.doc.company }));
 	});
+	frm.add_custom_button(__("Save & Submit"), () => {
+		if (remember) remember();
+		const total = frm.doc.rounded_total || frm.doc.grand_total || 0;
+		const mode = frm.doc.custom_payment_mode || __("Credit");
+		frappe.confirm(__("Save and submit? Total {0}. Mode {1}.", [format_currency(total), mode]), () => {
+			frm.save("Submit");
+		});
+	});
+	if (cint(frm.doc.docstatus) === 1) {
+		frm.add_custom_button(__("Cancel or edit"), () => {
+			frappe.call({
+				method: "melliflous_branding.hisab_simple_records.guided_cancel",
+				args: { invoice: frm.doc.name },
+				callback(response) {
+					const plan = (response && response.message) || {};
+					frappe.msgprint(plan.message || __("Nothing to cancel."));
+				},
+			});
+		});
+	}
 	frm.add_custom_button(__("WhatsApp"), () => shareInvoice(frm));
 	if (frm.doc && frm.doc.customer && window.melliflousAllocatePayment) {
 		frm.add_custom_button(__("Allocate to invoices"), () => {

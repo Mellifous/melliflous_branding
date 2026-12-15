@@ -97,13 +97,105 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		const kpis = data.kpis || {};
 		root.innerHTML = "";
 		root.appendChild(topbar());
-		root.appendChild(kpisRow(kpis));
-		root.appendChild(strip(kpis));
-		root.appendChild(quickNav());
-		root.appendChild(moreActions());
-		root.appendChild(chart(data.chart || {}));
-		root.appendChild(table(data.transactions || []));
-		root.appendChild(appsLink());
+		root.appendChild(launchCards(kpis, data));
+		root.appendChild(bigButtons());
+		root.appendChild(moneyTiles(kpis, data));
+		root.appendChild(stockTiles(kpis));
+		root.appendChild(todayList(data.transactions || []));
+		root.appendChild(vanStrip(kpis));
+	}
+	function canOpenCard(readDoc, createDoc, adminOnly) {
+		if (adminOnly) {
+			const roles = (frappe.user_roles) || [];
+			return frappe.session.user === "Administrator" || roles.indexOf("System Manager") !== -1;
+		}
+		if (readDoc && frappe.model && frappe.model.can_read && !frappe.model.can_read(readDoc)) return false;
+		if (createDoc && frappe.model && frappe.model.can_create && !frappe.model.can_create(createDoc)) return false;
+		return true;
+	}
+	function launchCards(kpis, data) {
+		const grid = el("div", "mx-launch");
+		const numbers = {
+			sales_today: salesMoney((data.chart || {}).primary_total),
+			to_collect: money(kpis.to_collect),
+			to_pay: money(kpis.to_pay),
+			van_cash: money(kpis.van_cash),
+			low_stock: String(kpis.low_stock || 0),
+		};
+		const cards = [
+			["Hisaab 360", "#c8102e", "sales_today", () => {}, "", "", false],
+			["Distributor 360", "#4338ca", "to_collect", () => frappe.set_route("distributor-360"), "Customer", "", false],
+			["Vans 360", "#0f766e", "van_cash", () => frappe.set_route("vans-360"), "Van", "", false],
+			["Payment In", "#15803d", "to_collect", () => (window.melliflousAllocatePayment ? window.melliflousAllocatePayment({ direction: "in" }) : frappe.set_route("cash-bank")), "", "Payment Entry", false],
+			["Payment Out", "#c2410c", "to_pay", () => (window.melliflousAllocatePayment ? window.melliflousAllocatePayment({ direction: "out" }) : frappe.set_route("cash-bank")), "", "Payment Entry", false],
+			["New Bill", "#16a34a", "sales_today", () => frappe.new_doc("Sales Invoice", { melliflous_fast: 1 }), "", "Sales Invoice", false],
+			["Purchases", "#ea580c", "", () => frappe.set_route("List", "Purchase Invoice"), "Purchase Invoice", "", false],
+			["Stock", "#7e22ce", "low_stock", () => { frappe.route_options = { tab: "stock" }; frappe.set_route("smart-reports"); }, "Item", "", false],
+			["Reports", "#57534e", "", () => frappe.set_route("smart-reports"), "Sales Invoice", "", false],
+			["Attendance", "#b45309", "", () => frappe.set_route("check-in"), "Employee Checkin", "", false],
+			["ERP Access", "#334155", "", () => frappe.set_route("access"), "", "", true],
+		];
+		cards.filter((card) => canOpenCard(card[4], card[5], card[6])).forEach((card) => {
+			const button = el("button", "mx-launch-card");
+			button.type = "button";
+			button.style.background = card[1];
+			button.style.minHeight = "96px";
+			button.appendChild(el("strong", "", __(card[0])));
+			if (card[2] && numbers[card[2]] != null) button.appendChild(el("span", "", numbers[card[2]]));
+			button.addEventListener("click", card[3]);
+			grid.appendChild(button);
+		});
+		return grid;
+	}
+	function bigButtons() {
+		const wrap = el("div", "mx-nav");
+		[
+			[__("New Sale"), () => frappe.new_doc("Sales Invoice", { melliflous_fast: 1 })],
+			[__("Payment In"), () => window.melliflousAllocatePayment ? window.melliflousAllocatePayment({ direction: "in" }) : frappe.set_route("cash-bank")],
+			[__("New Purchase"), () => frappe.new_doc("Purchase Invoice")],
+			[__("Payment Out"), () => window.melliflousAllocatePayment ? window.melliflousAllocatePayment({ direction: "out" }) : frappe.set_route("cash-bank")],
+			[__("Add Expense"), () => frappe.new_doc("Journal Entry", { voucher_type: "Journal Entry" })],
+			[__("Add Party"), () => frappe.new_doc("Customer")],
+		].forEach((pair) => {
+			const button = el("button", "mx-tile", pair[0]);
+			button.type = "button";
+			button.style.minHeight = "44px";
+			button.addEventListener("click", pair[1]);
+			wrap.appendChild(button);
+		});
+		return wrap;
+	}
+	function moneyTiles(kpis, data) {
+		const wrap = el("div", "mx-kpis");
+		wrap.appendChild(kpi(__("To Collect"), money(kpis.to_collect), "is-in", KPI_ROUTES.to_collect));
+		wrap.appendChild(kpi(__("To Pay"), money(kpis.to_pay), "is-out", KPI_ROUTES.to_pay));
+		wrap.appendChild(kpi(__("Cash + Bank"), money(kpis.cash_bank), "", KPI_ROUTES.cash_bank));
+		const sales = kpi(__("Sales Today"), salesMoney((data.chart || {}).primary_total), "", "/desk/smart-reports");
+		sales.appendChild(el("span", "mx-sub", __("This Month") + " " + salesMoney((data.chart || {}).secondary_total)));
+		if (data.updated) sales.appendChild(el("span", "mx-sub", __("updated {0}", [data.updated])));
+		wrap.appendChild(sales);
+		return wrap;
+	}
+	function stockTiles(kpis) {
+		const wrap = el("div", "mx-kpis");
+		wrap.appendChild(kpi(__("Low Stock"), String(kpis.low_stock || 0), "", KPI_ROUTES.low));
+		wrap.appendChild(kpi(__("Expiring"), String(kpis.expiring || 0), "", KPI_ROUTES.expiring));
+		return wrap;
+	}
+	function todayList(rows) {
+		const box = el("section", "mx-list");
+		box.appendChild(el("h2", "", __("Last 5 bills")));
+		(rows || []).slice(0, 5).forEach((row) => {
+			box.appendChild(el("p", "", [row.date, row.party || row.customer, row.name].filter(Boolean).join(" · ")));
+		});
+		return box;
+	}
+	function vanStrip(kpis) {
+		const row = el("div", "mx-strip");
+		row.appendChild(el("span", "", __("Distributor 360")));
+		row.appendChild(el("span", "mx-dot", "·"));
+		row.appendChild(el("span", "", __("Vans") + " " + __("Van Cash") + " " + money(kpis.van_cash)));
+		return row;
 	}
 	function topbar() {
 		const row = el("div", "mx-top");
@@ -379,5 +471,7 @@ const MX_CSS = [
 	".mx-txn-amt{flex-shrink:0;font-variant-numeric:tabular-nums}",
 	".mx-note{color:#57534e;margin:8px 0 0}",
 	".mx-apps{align-self:center;border:0;background:transparent;color:#78716c;min-height:44px;text-decoration:underline;cursor:pointer}",
+	".mx-launch{display:grid;grid-template-columns:1fr;gap:12px}.mx-launch-card{min-height:96px;border:0;border-radius:18px;color:#fff;font-size:18px;font-weight:800;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:16px}",
+	"@media (min-width:480px){.mx-launch{grid-template-columns:1fr 1fr}}@media (min-width:900px){.mx-launch{grid-template-columns:repeat(4,minmax(0,1fr))}}",
 	"@media (max-width:720px){.mx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mx-nav{grid-template-columns:repeat(3,minmax(0,1fr))}.mx-tile{min-height:64px}}",
 ].join("");
