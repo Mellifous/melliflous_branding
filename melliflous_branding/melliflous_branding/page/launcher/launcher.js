@@ -14,7 +14,7 @@ frappe.pages["launcher"].on_page_load = function (wrapper) {
 		{ key: "hisaab", label: __("Hisaab 360"), tone: "var(--hisab-ink)", run: () => window.hisab.open_doc("command-home") },
 		{ key: "distributor", label: __("Distributor 360"), tone: "var(--hisab-customers)", run: () => window.hisab.open_doc("distributor-360") },
 		{ key: "vans", label: __("Vans 360"), tone: "var(--hisab-items)", run: () => window.hisab.open_doc("vans-360") },
-		{ key: "payment", label: __("Payments"), tone: "var(--hisab-accounts)", run: () => window.hisab.open_doc("Payment Entry") },
+		{ key: "payment", label: __("Payments"), tone: "var(--hisab-accounts)", needsCreate: true, run: () => window.hisab.open_payment("in") },
 		{ key: "sell", label: __("Sell"), tone: "var(--hisab-sales)", run: () => window.hisab.new_doc("Sales Invoice", { melliflous_fast: 1 }) },
 		{ key: "purchases", label: __("Purchases"), tone: "var(--hisab-purchase)", run: () => window.hisab.new_doc("Purchase Invoice", { melliflous_fast: 1 }) },
 		{ key: "stock", label: __("Stock"), tone: "var(--hisab-items)", run: () => window.hisab.open_doc("smart-reports", "stock") },
@@ -25,9 +25,15 @@ frappe.pages["launcher"].on_page_load = function (wrapper) {
 
 	function allowed(card) {
 		const access = (frappe.boot && frappe.boot.melliflous_access) || {};
+		if (!access.cards) return card.key === "attendance";
 		if (card.owner) return !!access.owner;
-		if (!access.cards) return true;
-		return !!access.cards[card.key];
+		if (!access.cards[card.key]) return false;
+		if (!card.needsCreate) return true;
+		try {
+			return !!(frappe.model && frappe.model.can_create && frappe.model.can_create("Payment Entry"));
+		} catch (error) {
+			return false;
+		}
 	}
 
 	cards.filter(allowed).forEach((card) => {

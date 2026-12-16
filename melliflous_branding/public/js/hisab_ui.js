@@ -65,6 +65,34 @@
 		}
 	}
 
+	function button(label, kind) {
+		var node = document.createElement("button");
+		node.type = "button";
+		node.className = "hisab-ui-button" + (kind === "quiet" ? " is-quiet" : "");
+		node.textContent = label;
+		return node;
+	}
+
+	function headerCompany() {
+		try {
+			var boot = window.frappe && frappe.boot && frappe.boot.melliflous_branding;
+			if (boot && boot.company) return boot.company;
+		} catch (error) {
+			report(error);
+		}
+		return "";
+	}
+
+	function openPayment(direction) {
+		try {
+			if (!window.melliflousAllocatePayment) return;
+			var side = direction === "out" ? "out" : "in";
+			window.melliflousAllocatePayment({ direction: side, company: headerCompany() });
+		} catch (error) {
+			report(error);
+		}
+	}
+
 	function newDoc(doctype, values) {
 		try {
 			if (!window.frappe || !frappe.new_doc) return;
@@ -80,8 +108,10 @@
 
 	try {
 		var hisab = window.hisab || {};
+		hisab.button = button;
 		hisab.open_doc = openDoc;
 		hisab.open_party = openParty;
+		hisab.open_payment = openPayment;
 		hisab.new_doc = newDoc;
 		window.hisab = hisab;
 	} catch (error) {
