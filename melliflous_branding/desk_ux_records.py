@@ -16,7 +16,9 @@ import frappe
 from frappe import _
 from frappe.utils import cint, getdate
 
+from melliflous_branding.branding import resolve_desk_company
 from melliflous_branding.company_records import refuse_company
+from melliflous_branding.companies import get_permitted_companies, sees_all_companies
 from melliflous_branding.desk_ux import (
 	account_cards,
 	allowed_company,
@@ -35,6 +37,7 @@ from melliflous_branding.desk_ux import (
 	parse_bill_text,
 	party_tone,
 	receivable_ageing,
+	readable_party_rows,
 	reminder_message,
 	report_period,
 	resolve_unit_cost,
@@ -46,6 +49,16 @@ from melliflous_branding.desk_ux import (
 from melliflous_branding.payments import MODES, money
 
 
+def _readable_names(doctype, rows) -> list:
+	names = [row.get("name") for row in rows or [] if row.get("name")]
+	if not names:
+		return []
+	try:
+		return frappe.get_list(doctype, filters={"name": ["in", names]}, pluck="name", limit=0) or []
+	except Exception:
+		return []
+
+
 def _user():
 	user = frappe.session.user
 	if not user or user == "Guest":
@@ -55,9 +68,17 @@ def _user():
 
 def _company(company) -> str:
 	_user()
-	from melliflous_branding.companies import get_permitted_companies, sees_all_companies
-
-	requested = " ".join(str(company or "").split()) or frappe.defaults.get_user_default("company")
+	saved = None
+	permitted = []
+	try:
+		saved = frappe.defaults.get_user_default("company")
+	except Exception:
+		saved = None
+	try:
+		permitted = get_permitted_companies()
+	except Exception:
+		permitted = []
+	requested = resolve_desk_company(company, saved, permitted)
 	if not requested:
 		frappe.throw(_("Pick a company."))
 	view_all = False
@@ -210,9 +231,11 @@ def parties(company=None, division=None, bucket="all", search="", party_type="")
 	division = _division(company, division)
 	rows = []
 	if party_type in {"", "Customer"} and _can("Customer"):
-		rows.extend(_party_rows("Customer", "customer_name", "Sales Invoice", "customer", company, division))
+		found = _party_rows("Customer", "customer_name", "Sales Invoice", "customer", company, division)
+		rows.extend(readable_party_rows(found, _readable_names("Customer", found)))
 	if party_type in {"", "Supplier"} and _can("Supplier"):
-		rows.extend(_party_rows("Supplier", "supplier_name", "Purchase Invoice", "supplier", company, division))
+		found = _party_rows("Supplier", "supplier_name", "Purchase Invoice", "supplier", company, division)
+		rows.extend(readable_party_rows(found, _readable_names("Supplier", found)))
 	text = " ".join(str(search or "").split()).casefold()
 	if text:
 		rows = [row for row in rows if text in " ".join([row["name"], row["party_name"], row["mobile"], row["group"]]).casefold()]

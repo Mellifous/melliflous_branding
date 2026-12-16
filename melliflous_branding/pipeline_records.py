@@ -92,12 +92,24 @@ def distributor_pipeline(company=None, territory=None, month=None, stage=None, d
 	with a non-cancelled quotation, sales order, or sales invoice for this
 	company and division. Missing a profile does not hide the documents.
 	"""
+	from melliflous_branding.branding import resolve_desk_company
+	from melliflous_branding.companies import get_permitted_companies
 	from melliflous_branding.company_records import refuse_company
 	from melliflous_branding.distributor_records import _require_360, _visible_profiles
 	from melliflous_branding.target_records import company_currency
 
 	_require_360()
-	company = clean_text(company) or frappe.defaults.get_user_default("company")
+	saved = None
+	permitted = []
+	try:
+		saved = frappe.defaults.get_user_default("company")
+	except Exception:
+		saved = None
+	try:
+		permitted = get_permitted_companies()
+	except Exception:
+		permitted = []
+	company = resolve_desk_company(company, saved, permitted)
 	if not company:
 		frappe.throw(_("Pick a company."))
 	refuse_company(company)

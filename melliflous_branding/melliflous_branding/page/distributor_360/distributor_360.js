@@ -3145,6 +3145,9 @@
 			return true;
 		}
 
+		let pipelineFlight = null;
+		let pipelineFlightKey = "";
+
 		function loadPipeline() {
 			window.melliflousDistributorPipelineReload = loadPipeline;
 			viewMode = "all";
@@ -3161,17 +3164,39 @@
 				division: filters.division || "",
 			};
 			if (pipelineMonth) args.month = pipelineMonth;
-			frappe
+			const flightKey = JSON.stringify(args);
+			if (pipelineFlight && pipelineFlightKey === flightKey) {
+				pipelineFlight
+					.then((response) => {
+						if (current !== requestId) return;
+						drawPipeline((response && response.message) || {});
+					})
+					.catch((error) => {
+						if (current !== requestId) return;
+						body.replaceChildren();
+						show(errorText(error), true);
+						body.appendChild(el("p", "", __("The pipeline could not be loaded.")));
+					});
+				return;
+			}
+			pipelineFlightKey = flightKey;
+			pipelineFlight = frappe
 				.call({ method: "melliflous_branding.pipeline_records.distributor_pipeline", args })
 				.then((response) => {
-					if (current !== requestId) return;
+					if (current !== requestId) return response;
 					drawPipeline(response.message || {});
+					return response;
 				})
 				.catch((error) => {
-					if (current !== requestId) return;
-					body.replaceChildren();
-					show(errorText(error), true);
-					body.appendChild(el("p", "", __("The pipeline could not be loaded.")));
+					if (current === requestId) {
+						body.replaceChildren();
+						show(errorText(error), true);
+						body.appendChild(el("p", "", __("The pipeline could not be loaded.")));
+					}
+					throw error;
+				})
+				.finally(() => {
+					if (pipelineFlightKey === flightKey) pipelineFlight = null;
 				});
 		}
 
@@ -4379,11 +4404,9 @@
 
 		const options = frappe.route_options || {};
 		const openedAll = pageQuery().get("view") === "all" || options.view === "all";
+		silence = true;
 		if (options.company) companyControl.set_value(options.company);
-		else {
-			const presetCompany = frappe.defaults.get_user_default("company");
-			if (presetCompany) companyControl.set_value(presetCompany);
-		}
+		else companyControl.set_value(bootCompany || (frappe.defaults.get_user_default && frappe.defaults.get_user_default("company")) || "");
 		if (!openedAll && options.distributor) distributorControl.set_value(options.distributor);
 		if (frappe.route_options) {
 			delete frappe.route_options.distributor;
@@ -4391,6 +4414,9 @@
 			delete frappe.route_options.view;
 		}
 		if (!selectedDistributor()) loadPipeline();
+		window.setTimeout(() => {
+			silence = false;
+		}, 300);
 		window.melliflousDistributor360Reload = function () {
 			if (viewMode === "one" && selectedDistributor()) load();
 			else if (viewMode === "tasks") loadTaskBoard();
@@ -4399,7 +4425,12 @@
 		};
 	}
 
+	let openedOnce = false;
 	frappe.pages["distributor-360"].on_page_show = function () {
+		if (!openedOnce) {
+			openedOnce = true;
+			return;
+		}
 		if (window.melliflousDistributor360Reload) window.melliflousDistributor360Reload();
 	};
 

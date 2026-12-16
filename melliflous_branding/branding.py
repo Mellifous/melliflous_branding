@@ -100,6 +100,30 @@ def picker_visible(companies: list[str]) -> bool:
 	return len([company for company in companies if (company or "").strip()]) > 1
 
 
+def _desk_name(value) -> str:
+	if isinstance(value, (list, tuple)):
+		for item in value:
+			text = _desk_name(item)
+			if text:
+				return text
+		return ""
+	return " ".join(str(value or "").split())
+
+
+def resolve_desk_company(requested, saved, permitted) -> str:
+	"""The company a desk call should use.
+
+	A name the caller sent, or a saved default, is returned as-is so the caller
+	can still refuse a company the user may not open. When both are empty, the
+	single permitted company is used. Several permitted companies and no name
+	return nothing, and the caller asks the user to pick one.
+	"""
+	name = _desk_name(requested) or _desk_name(saved)
+	if name:
+		return name
+	return choose_company(None, list(permitted or [])) or ""
+
+
 def choose_company(saved: str | None, companies: list[str]) -> str | None:
 	"""The company to show. Keep a saved default that is still allowed.
 
