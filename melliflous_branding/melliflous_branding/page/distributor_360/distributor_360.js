@@ -1,5 +1,6 @@
 // Distributor 360. Frappe evals this file when the page opens. The body is drawn
 // here, and a failed call is written into the page instead of failing silently.
+// ?v=20261216pipe
 (function () {
 	const API = "melliflous_branding.distributor_records";
 	const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -766,6 +767,14 @@
 			.trim();
 	}
 
+	function isRefused(error) {
+		const status = Number(error && (error.status || error.statusCode));
+		if (status === 403) return true;
+		const payload = (error && (error.responseJSON || error)) || {};
+		const blob = [payload.exc_type, payload.exception, payload._error_message, errorText(error)].join(" ");
+		return /PermissionError|Not permitted|cannot open Distributor 360|do not have enough permissions/i.test(blob);
+	}
+
 	function errorText(error) {
 		const payload = (error && (error.responseJSON || error)) || {};
 		if (payload._server_messages) {
@@ -867,6 +876,17 @@
 			note.hidden = false;
 			note.classList.toggle("is-error", !!isError);
 			note.textContent = message;
+		}
+
+		function showSectionError(error, fallback) {
+			body.replaceChildren();
+			if (isRefused(error)) {
+				note.hidden = true;
+				body.appendChild(el("p", "hint", __("Not available for your role")));
+				return;
+			}
+			show(errorText(error), true);
+			body.appendChild(el("p", "", __(fallback)));
 		}
 
 		const toolbar = el("div", "toolbar");
@@ -1533,17 +1553,18 @@
 			const current = ++requestId;
 			body.appendChild(el("p", "", __("Loading…")));
 			note.hidden = true;
-			frappe
-				.call({
-					method: `${API}.dashboard`,
-					args: {
-						customer: customer,
-						company: selectedCompany(),
-						growth_pct: growth.value,
-						history_preset: historyPreset,
-					},
-				})
-				.then((response) => {
+			frappe.call({
+				method: `${API}.dashboard`,
+				args: {
+					customer: customer,
+					company: selectedCompany(),
+					growth_pct: growth.value,
+					history_preset: historyPreset,
+				},
+				silent: true,
+				error() {},
+			}).then(
+				(response) => {
 					if (current !== requestId) return;
 					state = response.message || {};
 					if (state.company && selectedCompany() !== state.company) {
@@ -1554,13 +1575,12 @@
 						}, 800);
 					}
 					draw(state);
-				})
-				.catch((error) => {
+				},
+				(error) => {
 					if (current !== requestId) return;
-					body.replaceChildren();
-					show(errorText(error), true);
-					body.appendChild(el("p", "", __("The distributor could not be loaded.")));
-				});
+					showSectionError(error, "The distributor could not be loaded.");
+				}
+			);
 		}
 
 		function pill(label, tone, onClick) {
@@ -3165,39 +3185,36 @@
 			};
 			if (pipelineMonth) args.month = pipelineMonth;
 			const flightKey = JSON.stringify(args);
+			function endFlight() {
+				if (pipelineFlightKey === flightKey) pipelineFlight = null;
+			}
+			function paintPipeline(response, error) {
+				endFlight();
+				if (current !== requestId) return;
+				if (error) {
+					showSectionError(error, "The pipeline could not be loaded.");
+					return;
+				}
+				drawPipeline((response && response.message) || {});
+			}
 			if (pipelineFlight && pipelineFlightKey === flightKey) {
-				pipelineFlight
-					.then((response) => {
-						if (current !== requestId) return;
-						drawPipeline((response && response.message) || {});
-					})
-					.catch((error) => {
-						if (current !== requestId) return;
-						body.replaceChildren();
-						show(errorText(error), true);
-						body.appendChild(el("p", "", __("The pipeline could not be loaded.")));
-					});
+				pipelineFlight.then(
+					(response) => paintPipeline(response),
+					(error) => paintPipeline(null, error)
+				);
 				return;
 			}
 			pipelineFlightKey = flightKey;
-			pipelineFlight = frappe
-				.call({ method: "melliflous_branding.pipeline_records.distributor_pipeline", args })
-				.then((response) => {
-					if (current !== requestId) return response;
-					drawPipeline(response.message || {});
-					return response;
-				})
-				.catch((error) => {
-					if (current === requestId) {
-						body.replaceChildren();
-						show(errorText(error), true);
-						body.appendChild(el("p", "", __("The pipeline could not be loaded.")));
-					}
-					throw error;
-				})
-				.finally(() => {
-					if (pipelineFlightKey === flightKey) pipelineFlight = null;
-				});
+			pipelineFlight = frappe.call({
+				method: "melliflous_branding.pipeline_records.distributor_pipeline",
+				args: args,
+				silent: true,
+				error() {},
+			});
+			pipelineFlight.then(
+				(response) => paintPipeline(response),
+				(error) => paintPipeline(null, error)
+			);
 		}
 
 		function drawPipeline(data) {
