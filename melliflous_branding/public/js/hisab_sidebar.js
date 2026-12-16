@@ -449,12 +449,28 @@
 		});
 	}
 
-	function loadHints() {
-		if (hintsCache || !window.frappe || !frappe.call) return;
+	function loadHints(done) {
+		if (hintsCache) {
+			if (done) done();
+			return;
+		}
+		try {
+			const stored = sessionStorage.getItem("hisab-form-hints");
+			if (stored) {
+				hintsCache = JSON.parse(stored);
+				if (done) done();
+				return;
+			}
+		} catch (error) {}
+		if (!window.frappe || !frappe.call) return;
 		frappe.call({
 			method: "melliflous_branding.hisab_shell_records.form_hints",
 			callback(response) {
 				hintsCache = (response && response.message) || {};
+				try {
+					sessionStorage.setItem("hisab-form-hints", JSON.stringify(hintsCache));
+				} catch (error) {}
+				if (done) done();
 			},
 		});
 	}
@@ -516,7 +532,6 @@
 			mountBack(shellKind(routeNow()));
 			window.setTimeout(() => mountBack(shellKind(routeNow())), 250);
 		});
-		loadHints();
 		if (window.melliflousPaintTones) window.melliflousPaintTones(document);
 	}
 
@@ -539,7 +554,7 @@
 		["Sales Invoice", "Purchase Invoice", "Payment Entry", "Customer", "Supplier", "Item", "Journal Entry"].forEach((doctype) => {
 			frappe.ui.form.on(doctype, {
 				refresh(frm) {
-					applyHints(frm);
+					loadHints(() => applyHints(frm));
 					if (doctype === "Sales Invoice") showBatch(frm);
 				},
 			});

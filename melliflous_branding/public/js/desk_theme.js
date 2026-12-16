@@ -660,13 +660,14 @@
 	function showShortcuts() {
 		const home = isHome();
 		const selling = fold(workspaceName()) === "selling";
-		const bar = document.getElementById("melliflous-shortcuts") || shortcutBar();
+		const existing = document.getElementById("melliflous-shortcuts");
 		if (!home && !selling) {
-			if (bar.parentElement) bar.remove();
+			if (existing && existing.parentElement) existing.remove();
 			const link = document.getElementById("melliflous-access-link");
 			if (link) link.remove();
 			return;
 		}
+		const bar = existing || shortcutBar();
 		const host = home
 			? document.querySelector(".desktop-container") || document.querySelector(".layout-main")
 			: document.querySelector(".layout-main-section") ||

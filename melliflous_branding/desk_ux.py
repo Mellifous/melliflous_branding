@@ -50,6 +50,12 @@ def inr(value) -> str:
 	return text
 
 
+def readable_party_rows(rows, readable_names) -> list:
+	"""Drop parties the user cannot open. The list SQL does not apply that check."""
+	allowed = {clean(name) for name in readable_names or [] if clean(name)}
+	return [row for row in rows or [] if clean((row or {}).get("name")) in allowed]
+
+
 def allowed_company(requested, allowed, sees_all=False) -> str:
 	name = clean(requested)
 	if not name:

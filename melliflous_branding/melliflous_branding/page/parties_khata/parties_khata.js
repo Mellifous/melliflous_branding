@@ -30,12 +30,9 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 			args: { company: company(), bucket: state.bucket, search: state.search, party_type: state.party_type },
 			callback(response) {
 				state.list = (response && response.message) || {};
-				if (!state.party && state.list.rows && state.list.rows[0]) {
-					state.party = state.list.rows[0].name;
-					state.party_type = state.list.rows[0].party_type;
-				}
+				const rows = (state.list && state.list.rows) || [];
+				if (state.party && !rows.some((item) => item.name === state.party)) state.party = "";
 				draw();
-				if (state.party) loadDetail();
 			},
 		});
 	}
