@@ -420,7 +420,7 @@ class TeamTests(unittest.TestCase):
 
 	def test_check_in_mounts_a_jquery_main_and_the_team_page_still_mounts(self):
 		hooks = (PACKAGE / "hooks.py").read_text()
-		self.assertIn('DESK_ASSET_VERSION = "20261217b"', hooks)
+		self.assertIn('DESK_ASSET_VERSION = "20261217c"', hooks)
 		self.assertIn("attendance_panel.js?v={DESK_ASSET_VERSION}", hooks)
 		check_in = (PACKAGE / "melliflous_branding" / "page" / "check_in" / "check_in.js").read_text()
 		team = (PACKAGE / "melliflous_branding" / "page" / "team" / "team.js").read_text()

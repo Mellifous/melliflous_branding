@@ -135,12 +135,32 @@
 	}
 
 	// Desk loads distributor-360 with frappe.desk.desk_page.getpage before the
-	// page script exists. Only that call, and only that page name, stays quiet.
+	// page script exists. Every such call stays quiet. No other page does.
+	var GETPAGE = "frappe.desk.desk_page.getpage";
+
 	function isDistributorGetpage(opts) {
 		if (!opts || typeof opts !== "object") return false;
-		if (opts.method !== "frappe.desk.desk_page.getpage") return false;
 		var args = opts.args || {};
-		return args.name === "distributor-360";
+		var url = String(opts.url || "");
+		var named =
+			opts.method === GETPAGE ||
+			args.cmd === GETPAGE ||
+			/(?:^|\/)frappe\.desk\.desk_page\.getpage(?:\?|$)/.test(url);
+		if (opts.method !== "frappe.desk.desk_page.getpage" && !named) return false;
+		if (args.name === "distributor-360") return true;
+		return /(?:^|[?&])name=distributor-360(?:&|$)/.test(url);
+	}
+
+	function silenceDistributorCall(opts) {
+		if (!opts) return;
+		opts.silent = true;
+		if (opts._melliflous_quiet) return;
+		opts._melliflous_quiet = true;
+		var prior = opts.error;
+		opts.error = function () {
+			showRoleNote();
+			if (typeof prior === "function") return prior.apply(this, arguments);
+		};
 	}
 
 	function showRoleNote() {
@@ -164,35 +184,65 @@
 		line.textContent = text;
 	}
 
+	function asCall(opts) {
+		if (typeof opts !== "string") return opts;
+		return {
+			method: opts,
+			args: arguments[1],
+			callback: arguments[2],
+			headers: arguments[3],
+		};
+	}
+
 	function watchDistributorGetpage() {
-		if (!window.frappe || !frappe.call || frappe.call._melliflous_getpage) return;
+		if (!window.frappe) return;
+		wrapFrappeCall();
+		wrapFrappeRequest();
+		// pageview.with_page is what the router calls. Wrap it before that call.
+		wrapPageview();
+	}
+
+	function wrapFrappeCall() {
+		if (!frappe.call || frappe.call._melliflous_getpage) return;
 		var original = frappe.call;
 		function wrapped(opts) {
-			var call = opts;
-			if (typeof opts === "string") {
-				call = {
-					method: opts,
-					args: arguments[1],
-					callback: arguments[2],
-					headers: arguments[3],
-				};
-			}
+			var call = asCall.apply(null, arguments);
 			if (!isDistributorGetpage(call)) return original.apply(this, arguments);
-			var prior = call.error;
-			call.silent = true;
-			call.error = function () {
-				showRoleNote();
-				if (typeof prior === "function") return prior.apply(this, arguments);
-			};
+			silenceDistributorCall(call);
 			return original.call(this, call);
 		}
 		wrapped._melliflous_getpage = true;
 		frappe.call = wrapped;
 	}
 
+	function wrapFrappeRequest() {
+		if (!frappe.request || !frappe.request.call || frappe.request.call._melliflous_getpage) return;
+		var original = frappe.request.call;
+		function wrapped(opts) {
+			if (isDistributorGetpage(opts)) silenceDistributorCall(opts);
+			return original.apply(this, arguments);
+		}
+		wrapped._melliflous_getpage = true;
+		frappe.request.call = wrapped;
+	}
+
+	function wrapPageview() {
+		var view = frappe.views && frappe.views.pageview;
+		if (!view || !view.with_page || view.with_page._melliflous_getpage) return;
+		var original = view.with_page;
+		function wrapped() {
+			// Re-arm in case frappe.call was replaced after this file ran.
+			wrapFrappeCall();
+			wrapFrappeRequest();
+			return original.apply(this, arguments);
+		}
+		wrapped._melliflous_getpage = true;
+		view.with_page = wrapped;
+	}
+
 	function dropCachedPages() {
 		try {
-			var version = "20261217b";
+			var version = "20261217c";
 			if (window.localStorage.getItem("melliflous-page-cache") === version) return;
 			["distributor-360", "launcher", "parties-khata"].forEach(function (name) {
 				window.localStorage.removeItem("_page:" + name);
