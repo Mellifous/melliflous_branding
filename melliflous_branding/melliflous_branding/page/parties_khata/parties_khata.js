@@ -21,6 +21,10 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 	document.head.appendChild(style);
 	page.set_primary_action(__("+ New Party"), () => frappe.new_doc(state.party_type === "Supplier" ? "Supplier" : "Customer"), "add");
 
+	function distributorPageOpen() {
+		if (!window.hisab || typeof hisab.page_open !== "function") return true;
+		return hisab.page_open("distributor-360");
+	}
 	function company() {
 		return options.company || frappe.defaults.get_user_default("company") || "";
 	}
@@ -113,7 +117,7 @@ frappe.pages["parties-khata"].on_page_load = function (wrapper) {
 		actions.appendChild(action(__("Print / PDF Statement"), () => printStatement(data)));
 		actions.appendChild(action(__("CSV"), () => downloadCsv(data)));
 		if (data.whatsapp) actions.appendChild(action(__("WhatsApp Reminder"), () => window.open(data.whatsapp, "_blank")));
-		if (data.party_type === "Customer") actions.appendChild(action(__("Distributor 360"), () => frappe.set_route("distributor-360", data.party)));
+		if (data.party_type === "Customer" && distributorPageOpen()) actions.appendChild(action(__("Distributor 360"), () => frappe.set_route("distributor-360", data.party)));
 		pane.appendChild(actions);
 		const tabs = el("div", "mx-tabs mx-row");
 		[["timeline", __("Khata Timeline")], ["transactions", __("Transactions")], ["items", __("Item-Wise Report")], ["profile", __("Profile")]].forEach((pair) => {

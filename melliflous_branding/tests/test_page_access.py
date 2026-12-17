@@ -5,7 +5,8 @@ import json
 import unittest
 from pathlib import Path
 
-from melliflous_branding.page_access import page_is_open
+from melliflous_branding.hisab_nav import build_sidebar
+from melliflous_branding.page_access import bundled_page_catalog, page_is_open, pages_for_boot
 
 PACKAGE = Path(__file__).resolve().parents[1]
 ANU = ["Sales Manager", "Sales User", "Customer", "Distributor Editor", "Raven User"]
@@ -38,3 +39,97 @@ class PageAccessTests(unittest.TestCase):
 		self.assertIn("ignore_permissions=True", body)
 		self.assertIn('"Has Role"', body)
 		self.assertIn("roles_for_page", body)
+		self.assertIn("raise frappe.PermissionError", body)
+		self.assertIn('frappe.response["403"] = 1', body)
+
+	def test_accounts_user_cannot_open_distributor_360_and_the_page_gains_no_role(self):
+		roles = page_roles("distributor_360")
+		self.assertEqual(
+			roles,
+			["System Manager", "Sales Manager", "Sales User", "Distributor & Van Manager"],
+		)
+		self.assertNotIn("Accounts User", roles)
+		self.assertFalse(page_is_open(["Accounts User"], roles))
+		self.assertTrue(page_is_open(["Sales User"], roles))
+		self.assertTrue(page_is_open(["Distributor & Van Manager"], roles))
+		catalog = bundled_page_catalog()
+		accounts = pages_for_boot("test.accountant", ["Accounts User"], catalog)
+		sales = pages_for_boot("sales@example.com", ["Sales User"], catalog)
+		van = pages_for_boot("van@example.com", ["Van Manager"], catalog)
+		both = pages_for_boot("lead@example.com", ["Distributor & Van Manager"], catalog)
+		self.assertNotIn("distributor-360", accounts)
+		self.assertNotIn("vans-360", accounts)
+		self.assertTrue(accounts)
+		self.assertIn("distributor-360", sales)
+		self.assertIn("vans-360", sales)
+		self.assertIn("vans-360", van)
+		self.assertNotIn("distributor-360", van)
+		self.assertIn("distributor-360", both)
+		self.assertIn("vans-360", both)
+
+	def test_a_failed_boot_list_does_not_hide_distributor_from_sales_van_or_owner(self):
+		self.assertIsNone(pages_for_boot("sales@example.com", ["Sales User"], None))
+		self.assertIsNone(pages_for_boot("van@example.com", ["Van Manager"], []))
+		self.assertIsNone(pages_for_boot("Administrator", ["Administrator"], None))
+		self.assertIsNone(pages_for_boot("akash@skgourmetspices.com", ["Employee"], None))
+		self.assertEqual(pages_for_boot("test.accountant", ["Accounts User"], None), [])
+		self.assertEqual(pages_for_boot("test.accountant", ["Accounts User"], []), [])
+		self.assertIsNone(pages_for_boot("test.accountant", None, None))
+		partial = [("launcher", ["Accounts User", "Sales User"])]
+		self.assertIn("distributor-360", pages_for_boot("sales@example.com", ["Sales User"], partial))
+		self.assertNotIn("distributor-360", pages_for_boot("test.accountant", ["Accounts User"], partial))
+
+	def test_sidebar_and_parties_omit_distributor_360_for_an_accounts_user(self):
+		catalog = bundled_page_catalog()
+		accounts = set(pages_for_boot("test.accountant", ["Accounts User"], catalog))
+		sales = set(pages_for_boot("sales@example.com", ["Sales User"], catalog))
+
+		def labels(pages):
+			nav = build_sidebar(
+				can_read=lambda doctype: doctype == "Customer",
+				reports=set(),
+				doctypes={"Customer"},
+				pages=pages,
+				is_admin=False,
+			)
+			found = []
+			for section in nav["sections"]:
+				for link in section["links"]:
+					found.append(link["label"])
+			return found
+
+		self.assertNotIn("Distributor 360", labels(accounts))
+		self.assertIn("Distributor 360", labels(sales))
+		parties = (PACKAGE / "melliflous_branding/page/parties_khata/parties_khata.js").read_text()
+		line = next(row for row in parties.splitlines() if "Distributor 360" in row)
+		self.assertIn("distributorPageOpen()", line)
+		self.assertIn('hisab.page_open("distributor-360")', parties)
+
+	def test_the_getpage_intercept_names_distributor_360_only(self):
+		script = (PACKAGE / "public/js/hisab_ui.js").read_text()
+		check = script.split("function isDistributorGetpage", 1)[1].split("function showRoleNote", 1)[0]
+		watch = script.split("function watchDistributorGetpage", 1)[1].split("function dropCachedPages", 1)[0]
+		self.assertIn('opts.method !== "frappe.desk.desk_page.getpage"', check)
+		self.assertIn('args.name === "distributor-360"', check)
+		self.assertNotIn("403", check)
+		self.assertNotIn("403", watch)
+		self.assertIn("silent", watch)
+		self.assertIn("Not available for your role", script)
+		self.assertIn("melliflous_open_pages", script)
+
+	def test_the_narrow_distributor_layout_folds_filters_and_clears_the_nav(self):
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		self.assertIn("@media (max-width: 767.98px)", page)
+		narrow = page.split("@media (max-width: 767.98px)", 1)[1]
+		self.assertIn("compact row", narrow)
+		self.assertIn("minmax(0, 1fr) minmax(0, 1fr)", narrow)
+		self.assertIn("d360-filters-toggle", narrow)
+		self.assertIn("d360-pipe-filters", narrow)
+		self.assertIn("var(--hisab-burger-clearance)", narrow)
+		self.assertIn('__("Filters")', page)
+		toggle = page.split('__("Filters")', 1)[1].split("root.appendChild(modeRow)", 1)[0]
+		self.assertNotIn("pipelineTerritory", toggle)
+		self.assertNotIn("pipelineMonth", toggle)
+		self.assertNotIn("pipelineStage", toggle)
+		desktop = page.split("@media (max-width: 767.98px)", 1)[0]
+		self.assertIn("grid-template-columns: 1fr 1fr", desktop)

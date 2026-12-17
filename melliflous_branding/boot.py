@@ -95,6 +95,14 @@ def boot_session(bootinfo):
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not build card access")
 		bootinfo.melliflous_access = {"owner": True, "tier": "Owner", "cards": {}}
+	# Page names this person may open. Same rule as the sidebar (page_is_open).
+	# Unset when the list could not be built for someone who already holds a page role.
+	try:
+		from melliflous_branding.page_access import attach_open_pages
+
+		attach_open_pages(bootinfo)
+	except Exception:
+		frappe.logger("melliflous_branding").exception("Could not list the pages this user may open")
 
 
 def branding_boot() -> dict:

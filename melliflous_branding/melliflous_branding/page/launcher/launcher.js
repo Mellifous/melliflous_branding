@@ -23,11 +23,17 @@ frappe.pages["launcher"].on_page_load = function (wrapper) {
 		{ key: "access", label: __("ERP Access"), tone: "var(--hisab-cancelled)", owner: true, run: () => window.hisab.open_doc("access") },
 	];
 
+	function distributorPageOpen() {
+		if (!window.hisab || typeof hisab.page_open !== "function") return true;
+		return hisab.page_open("distributor-360");
+	}
+
 	function allowed(card) {
 		const access = (frappe.boot && frappe.boot.melliflous_access) || {};
 		if (!access.cards) return card.key === "attendance";
 		if (card.owner) return !!access.owner;
 		if (!access.cards[card.key]) return false;
+		if (card.key === "distributor" && !distributorPageOpen()) return false;
 		if (!card.needsCreate) return true;
 		try {
 			return !!(frappe.model && frappe.model.can_create && frappe.model.can_create("Payment Entry"));

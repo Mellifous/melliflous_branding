@@ -1,6 +1,6 @@
 // Distributor 360. Frappe evals this file when the page opens. The body is drawn
 // here, and a failed call is written into the page instead of failing silently.
-// ?v=20261216pipe
+// ?v=20261217b
 (function () {
 	const API = "melliflous_branding.distributor_records";
 	const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -350,7 +350,6 @@
 .melliflous-360 .legend-dot.tone-red,
 .melliflous-360 .legend-dot.tone-still { background: #c0392b; }
 @media (max-width: 720px) {
-	.melliflous-360 .toolbar,
 	.melliflous-360 .kpi-grid {
 		grid-template-columns: 1fr;
 	}
@@ -729,6 +728,30 @@
 	.melliflous-360 .d360-strip, .melliflous-360 .d360-age, .melliflous-360 .d360-cards { grid-template-columns: 1fr; }
 	.melliflous-360 .d360-stat-value { font-size: 1.8rem; }
 }
+.melliflous-360 .d360-filters-toggle {
+	display: none;
+	align-items: center;
+	min-height: 44px;
+	margin-top: 8px;
+	padding: 0 14px;
+	border: 1px solid #eadfd8;
+	border-radius: 999px;
+	background: #fff;
+	color: #1c1917;
+	font-weight: 700;
+}
+@media (max-width: 767.98px) {
+	/* Phone, under 768: Distributor and Company stay on one compact row. */
+	.melliflous-360 .toolbar {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 8px;
+	}
+	.melliflous-360 .toolbar .frappe-control { min-width: 0; }
+	.melliflous-360 .d360-filters-toggle { display: inline-flex; }
+	.melliflous-360:not(.is-filters-open) .d360-mode,
+	.melliflous-360:not(.is-filters-open) .d360-pipe-filters { display: none; }
+	.melliflous-360 { padding-bottom: var(--hisab-burger-clearance); }
+}
 `;
 
 	function installStyles() {
@@ -898,13 +921,22 @@
 		toolbar.appendChild(companySlot);
 		root.appendChild(toolbar);
 
-		const modeRow = el("div", "btn-row");
+		const modeRow = el("div", "btn-row d360-mode");
 		const allButton = pill(__("All distributors"), "stock", () => showAll());
 		const oneButton = pill(__("This distributor"), "visit", () => showOne());
 		const tasksButton = pill(__("Tasks"), "quote", () => showTasks());
 		modeRow.appendChild(allButton);
 		modeRow.appendChild(oneButton);
 		modeRow.appendChild(tasksButton);
+		const filtersToggle = el("button", "d360-filters-toggle", __("Filters"));
+		filtersToggle.type = "button";
+		filtersToggle.setAttribute("aria-expanded", "false");
+		filtersToggle.addEventListener("click", () => {
+			// Keep the current territory, month, and stage. The row stays in the page.
+			const open = root.classList.toggle("is-filters-open");
+			filtersToggle.setAttribute("aria-expanded", open ? "true" : "false");
+		});
+		root.appendChild(filtersToggle);
 		root.appendChild(modeRow);
 
 		const filters = {
@@ -3246,7 +3278,7 @@
 		}
 
 		function pipelineFilters(data) {
-			const row = el("div", "pipe-filters");
+			const row = el("div", "pipe-filters d360-pipe-filters");
 			const territory = el("select", "form-control");
 			territory.appendChild(optionNode("", __("All territories")));
 			(data.territories || []).forEach((name) => territory.appendChild(optionNode(name, name)));
