@@ -2,6 +2,7 @@
 # License: MIT. See license.txt
 
 import json
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -113,9 +114,116 @@ class PageAccessTests(unittest.TestCase):
 		self.assertIn('args.name === "distributor-360"', check)
 		self.assertNotIn("403", check)
 		self.assertNotIn("403", watch)
-		self.assertIn("silent", watch)
+		self.assertIn("opts.silent = true", check)
 		self.assertIn("Not available for your role", script)
 		self.assertIn("melliflous_open_pages", script)
+		self.assertIn("frappe.views.pageview", script)
+		self.assertIn("frappe.request.call", script)
+
+	def test_two_distributor_getpage_403s_stay_quiet_and_another_page_does_not(self):
+		"""Both router loads are quiet. A 403 for a different page still opens the modal."""
+		script = PACKAGE / "public/js/hisab_ui.js"
+		runner = r"""
+const fs = require("fs");
+const modals = [];
+const byId = {};
+const host = {
+	firstChild: null,
+	insertBefore(node) { this.firstChild = node; },
+};
+function element() {
+	const node = { id: "", textContent: "" };
+	return new Proxy(node, {
+		set(obj, prop, value) {
+			obj[prop] = value;
+			if (prop === "id" && value) byId[value] = obj;
+			return true;
+		},
+	});
+}
+global.window = global;
+global.localStorage = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } };
+global.document = {
+	body: host,
+	querySelector() { return host; },
+	getElementById(id) { return byId[id] || null; },
+	createElement: element,
+};
+function rawRequest(opts) {
+	opts = opts || {};
+	if (opts.error && !opts.error_callback) opts.error_callback = opts.error;
+	if (opts.silent) {
+		if (typeof opts.error_callback === "function") opts.error_callback();
+		return;
+	}
+	modals.push((opts.args && opts.args.name) || opts.method || opts.url || "modal");
+	if (typeof opts.error_callback === "function") opts.error_callback();
+}
+function rawCall(opts) {
+	if (typeof opts === "string") opts = { method: opts, args: arguments[1] };
+	return frappe.request.call({
+		method: opts.method,
+		url: "/api/method/" + (opts.method || ""),
+		args: Object.assign({}, opts.args || {}),
+		silent: !!opts.silent,
+		error: opts.error,
+	});
+}
+global.frappe = {
+	call: rawCall,
+	request: { call: rawRequest },
+	views: {
+		pageview: {
+			with_page(name, callback) {
+				return frappe.call({
+					method: "frappe.desk.desk_page.getpage",
+					args: { name: name },
+					type: "GET",
+					error() {},
+					callback: callback,
+				});
+			},
+		},
+	},
+};
+const savedCall = frappe.call;
+eval(fs.readFileSync(process.argv[1], "utf8"));
+function distributor() {
+	return { method: "frappe.desk.desk_page.getpage", args: { name: "distributor-360" } };
+}
+const beforeSaved = modals.length;
+savedCall(distributor());
+savedCall(distributor());
+const savedQuiet = modals.length - beforeSaved;
+const beforeView = modals.length;
+frappe.views.pageview.with_page("distributor-360", function () {});
+frappe.views.pageview.with_page("distributor-360", function () {});
+const viewQuiet = modals.length - beforeView;
+const beforeOther = modals.length;
+frappe.views.pageview.with_page("vans-360", function () {});
+const otherPageModals = modals.length - beforeOther;
+const line = (host.firstChild && host.firstChild.textContent) || "";
+process.stdout.write(JSON.stringify({
+	savedQuiet: savedQuiet,
+	viewQuiet: viewQuiet,
+	otherPageModals: otherPageModals,
+	otherPage: modals[modals.length - 1] || "",
+	line: line,
+}));
+"""
+		result = subprocess.run(
+			["node", "-e", runner, str(script)],
+			check=False,
+			capture_output=True,
+			text=True,
+		)
+		self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+		payload = json.loads(result.stdout)
+		self.assertEqual(payload["savedQuiet"], 0)
+		self.assertEqual(payload["viewQuiet"], 0)
+		self.assertEqual(payload["otherPageModals"], 1)
+		self.assertEqual(payload["otherPage"], "vans-360")
+		self.assertEqual(payload["line"], "Not available for your role")
 
 	def test_the_narrow_distributor_layout_folds_filters_and_clears_the_nav(self):
 		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
