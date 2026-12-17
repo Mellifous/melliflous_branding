@@ -2,6 +2,7 @@
 # License: MIT. See license.txt
 
 import json
+import subprocess
 import unittest
 from datetime import date
 from pathlib import Path
@@ -39,6 +40,119 @@ from melliflous_branding.daily import (
 
 PACKAGE = Path(__file__).resolve().parents[1]
 OFFICE = {"name": "Office", "location_name": "Office", "latitude": OFFICE_LAT, "longitude": OFFICE_LNG}
+# Check in passes page.main (jQuery, no appendChild). Team passes a DOM node.
+ATTENDANCE_MOUNT = r"""
+const fs = require("fs");
+function el(tag) {
+  const node = {
+    nodeType: 1,
+    tag,
+    className: "",
+    children: [],
+    dataset: {},
+    style: {},
+    classList: { names: [], add(name) { this.names.push(name); } },
+    appendChild(child) {
+      if (!child || child.nodeType !== 1) throw new Error("appendChild expected a node");
+      this.children.push(child);
+      return child;
+    },
+    append() {
+      Array.from(arguments).forEach((child) => this.appendChild(child));
+    },
+    addEventListener() {},
+    querySelector() { return null; },
+    set textContent(value) { this.text = String(value); },
+    get textContent() { return this.text || ""; },
+    set innerHTML(value) { this.markup = String(value); },
+    get innerHTML() { return this.markup || ""; },
+  };
+  return node;
+}
+function panel(host) {
+  return (host.children || []).find((child) => child.className === "check-day");
+}
+function buttonReady(host) {
+  const section = panel(host);
+  return section && section.markup.indexOf('data-act="punch"') !== -1 && section.markup.indexOf("Check in") !== -1;
+}
+global.window = global;
+global.document = {
+  createElement: (tag) => el(tag),
+  getElementById() { return null; },
+  head: el("head"),
+};
+global.__ = (text) => text;
+const opened = {};
+global.frappe = {
+  pages: { "check-in": {}, team: {} },
+  utils: { escape_html: (value) => String(value == null ? "" : value) },
+  ui: {
+    make_app_page(opts) {
+      const node = el("main");
+      const main = {
+        0: node,
+        length: 1,
+        jquery: "3.7.1",
+        append() { Array.from(arguments).forEach((child) => node.appendChild(child)); },
+      };
+      if (typeof main.appendChild === "function") {
+        console.error("jquery main must not have appendChild");
+        process.exit(1);
+      }
+      opened[opts.title] = node;
+      return { main };
+    },
+  },
+  call(opts) {
+    const method = (opts && opts.method) || "";
+    if (method.indexOf("my_attendance") !== -1) {
+      opts.callback({
+        message: {
+          employee: "HR-1",
+          employee_name: "Raju",
+          staff_kind: "Office",
+          work_location: { location_name: "Office" },
+        },
+      });
+      return;
+    }
+    if (opts && opts.callback) opts.callback({ message: { rows: [], companies: [], counts: {} } });
+  },
+};
+eval(fs.readFileSync(process.argv[1], "utf8"));
+const host = el("div");
+window.melliflousMountAttendance(host);
+if (!buttonReady(host)) {
+  console.error("dom mount " + (panel(host) && panel(host).markup));
+  process.exit(1);
+}
+const box = el("div");
+window.melliflousMountAttendance({ 0: box, length: 1, jquery: "3.7.1" });
+if (!buttonReady(box)) {
+  console.error("jquery mount " + (panel(box) && panel(box).markup));
+  process.exit(1);
+}
+window.melliflousMountAttendance(null);
+window.melliflousMountAttendance({ length: 0, jquery: "3.7.1" });
+eval(fs.readFileSync(process.argv[2], "utf8"));
+frappe.pages["check-in"].on_page_load(el("div"));
+if (!buttonReady(opened["Check in"])) {
+  console.error("check-in page " + (panel(opened["Check in"]) && panel(opened["Check in"]).markup));
+  process.exit(1);
+}
+eval(fs.readFileSync(process.argv[3], "utf8"));
+const wrapper = el("div");
+frappe.pages.team.on_page_load(wrapper);
+const day = opened.Attendance.children.find((child) => child.className === "team-day");
+const mine = day && day.children[0];
+const board = day && day.children[1];
+if (!wrapper.classList.names.includes("team-page") || !buttonReady(mine) || !board || board.markup.indexOf("All companies") === -1) {
+  console.error("team page " + (board && board.markup));
+  process.exit(1);
+}
+console.log("check-in button; team board");
+"""
 PHOTO = "data:image/jpeg;base64," + ("a" * 40)
 PASSING = {"ok": True, "faces": 1, "sharpness": 800, "brightness": 120, "hot": 0}
 
@@ -303,6 +417,30 @@ class TeamTests(unittest.TestCase):
 		grant = (PACKAGE / "team_records.py").read_text()
 		self.assertNotIn("priti@", grant)
 		self.assertNotIn("priti@", (PACKAGE / "daily.py").read_text())
+
+	def test_check_in_mounts_a_jquery_main_and_the_team_page_still_mounts(self):
+		hooks = (PACKAGE / "hooks.py").read_text()
+		self.assertIn('DESK_ASSET_VERSION = "20261217a"', hooks)
+		self.assertIn("attendance_panel.js?v={DESK_ASSET_VERSION}", hooks)
+		check_in = (PACKAGE / "melliflous_branding" / "page" / "check_in" / "check_in.js").read_text()
+		team = (PACKAGE / "melliflous_branding" / "page" / "team" / "team.js").read_text()
+		self.assertIn("melliflousMountAttendance(page.main)", check_in)
+		self.assertIn("melliflousMountAttendance(mine)", team)
+		rendered = subprocess.run(
+			[
+				"node",
+				"-e",
+				ATTENDANCE_MOUNT,
+				str(PACKAGE / "public" / "js" / "attendance_panel.js"),
+				str(PACKAGE / "melliflous_branding" / "page" / "check_in" / "check_in.js"),
+				str(PACKAGE / "melliflous_branding" / "page" / "team" / "team.js"),
+			],
+			check=False,
+			capture_output=True,
+			text=True,
+		)
+		self.assertEqual(rendered.returncode, 0, rendered.stderr or rendered.stdout)
+		self.assertIn("check-in button; team board", rendered.stdout)
 
 	def test_a_clear_matching_photo_counts_and_a_bad_one_does_not(self):
 		from io import BytesIO

@@ -71,7 +71,9 @@
 	}
 
 	function mount(parent) {
-		if (!parent) return;
+		// Check in passes page.main, a jQuery object. Team passes a DOM node.
+		if (parent && typeof parent.appendChild !== "function") parent = parent[0];
+		if (!parent || typeof parent.appendChild !== "function") return;
 		ensureStyle();
 		const root = document.createElement("section");
 		root.className = "check-day";
