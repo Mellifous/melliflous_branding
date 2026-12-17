@@ -136,3 +136,21 @@ class LauncherCardTests(unittest.TestCase):
 		page = (PACKAGE / "melliflous_branding/page/launcher/launcher.js").read_text()
 		self.assertNotIn("!access.cards ||", page)
 		self.assertIn('card.key === "attendance"', page)
+
+	def test_distributor_card_follows_the_open_page_list(self):
+		held = {card["key"]: "Full" for card in LAUNCHER_CARDS if not card.get("owner")}
+		hidden = visible_launcher_cards(held, is_owner=False, open_pages=["launcher", "vans-360"])
+		self.assertNotIn("distributor", hidden)
+		self.assertIn("vans", hidden)
+		self.assertIn("hisaab", hidden)
+		shown = visible_launcher_cards(held, is_owner=False, open_pages=["distributor-360"])
+		self.assertIn("distributor", shown)
+		self.assertIn("distributor", visible_launcher_cards(held, is_owner=False, open_pages=None))
+		self.assertIn("distributor", visible_launcher_cards(held, is_owner=True))
+		script = (PACKAGE / "melliflous_branding/page/launcher/launcher.js").read_text()
+		self.assertIn('card.key === "distributor"', script)
+		self.assertIn('hisab.page_open("distributor-360")', script)
+		helper = (PACKAGE / "public/js/hisab_ui.js").read_text()
+		open_doc = helper.split("function openDoc", 1)[1].split("function openParty", 1)[0]
+		self.assertIn('kind === "distributor-360"', open_doc)
+		self.assertIn("pageOpen(kind)", open_doc)

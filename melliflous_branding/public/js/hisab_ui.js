@@ -24,12 +24,27 @@
 		"cash-bank": true,
 	};
 
+	function pageOpen(name) {
+		try {
+			var boot = window.frappe && frappe.boot;
+			var pages = boot && boot.melliflous_open_pages;
+			// Missing list: the boot build failed. Show the link.
+			// An empty list is a real denial for someone with no page role.
+			if (!Array.isArray(pages)) return true;
+			return pages.indexOf(name) !== -1;
+		} catch (error) {
+			report(error);
+			return true;
+		}
+	}
+
 	function openDoc(doctype, name) {
 		try {
 			if (!window.frappe || !frappe.set_route) return;
 			var kind = clean(doctype);
 			var label = clean(name);
 			if (PAGES[kind]) {
+				if (kind === "distributor-360" && !pageOpen(kind)) return;
 				if (kind === "smart-reports" && label) frappe.route_options = { tab: label };
 				frappe.set_route(kind);
 				return;
@@ -113,7 +128,100 @@
 		hisab.open_party = openParty;
 		hisab.open_payment = openPayment;
 		hisab.new_doc = newDoc;
+		hisab.page_open = pageOpen;
 		window.hisab = hisab;
+	} catch (error) {
+		report(error);
+	}
+
+	// Desk loads distributor-360 with frappe.desk.desk_page.getpage before the
+	// page script exists. Only that call, and only that page name, stays quiet.
+	function isDistributorGetpage(opts) {
+		if (!opts || typeof opts !== "object") return false;
+		if (opts.method !== "frappe.desk.desk_page.getpage") return false;
+		var args = opts.args || {};
+		return args.name === "distributor-360";
+	}
+
+	function showRoleNote() {
+		var host =
+			document.querySelector(".layout-main-section") ||
+			document.querySelector(".page-content") ||
+			document.body;
+		if (!host) return;
+		var line = document.getElementById("melliflous-role-note");
+		if (!line) {
+			line = document.createElement("p");
+			line.id = "melliflous-role-note";
+			host.insertBefore(line, host.firstChild);
+		}
+		var text = "Not available for your role";
+		try {
+			if (typeof __ === "function") text = __("Not available for your role");
+		} catch (error) {
+			report(error);
+		}
+		line.textContent = text;
+	}
+
+	function watchDistributorGetpage() {
+		if (!window.frappe || !frappe.call || frappe.call._melliflous_getpage) return;
+		var original = frappe.call;
+		function wrapped(opts) {
+			var call = opts;
+			if (typeof opts === "string") {
+				call = {
+					method: opts,
+					args: arguments[1],
+					callback: arguments[2],
+					headers: arguments[3],
+				};
+			}
+			if (!isDistributorGetpage(call)) return original.apply(this, arguments);
+			var prior = call.error;
+			call.silent = true;
+			call.error = function () {
+				showRoleNote();
+				if (typeof prior === "function") return prior.apply(this, arguments);
+			};
+			return original.call(this, call);
+		}
+		wrapped._melliflous_getpage = true;
+		frappe.call = wrapped;
+	}
+
+	function dropCachedPages() {
+		try {
+			var version = "20261217b";
+			if (window.localStorage.getItem("melliflous-page-cache") === version) return;
+			["distributor-360", "launcher", "parties-khata"].forEach(function (name) {
+				window.localStorage.removeItem("_page:" + name);
+			});
+			window.localStorage.setItem("melliflous-page-cache", version);
+		} catch (error) {
+			report(error);
+		}
+	}
+
+	function installGetpageWatch() {
+		try {
+			watchDistributorGetpage();
+		} catch (error) {
+			report(error);
+		}
+		if (window.frappe && frappe.call && frappe.call._melliflous_getpage) return;
+		window.setTimeout(function () {
+			try {
+				watchDistributorGetpage();
+			} catch (error) {
+				report(error);
+			}
+		}, 0);
+	}
+
+	try {
+		dropCachedPages();
+		installGetpageWatch();
 	} catch (error) {
 		report(error);
 	}

@@ -23,16 +23,39 @@ LAUNCHER_CARDS = (
 )
 
 
-def visible_launcher_cards(held, is_owner=False) -> list:
-	"""Keys the user may see. A missing card map shows only Attendance."""
+# Cards whose target page must also be on the boot list. Vans is not gated here.
+_GATED_PAGE = {"distributor": "distributor-360"}
+
+
+def visible_launcher_cards(held, is_owner=False, open_pages=None) -> list:
+	"""Keys the user may see. A missing card map shows only Attendance.
+
+	open_pages is the boot list. None means it was not built, so Distributor 360
+	stays. A list that does not include distributor-360 drops that card.
+	"""
 	if not isinstance(held, dict):
 		return ["attendance"]
+	allowed = None if open_pages is None else {_page_name(name) for name in open_pages}
 	shown = []
 	for card in LAUNCHER_CARDS:
 		if card.get("owner"):
 			if is_owner:
 				shown.append(card["key"])
 			continue
-		if card["key"] in held:
-			shown.append(card["key"])
+		if card["key"] not in held:
+			continue
+		if not _launcher_page_open(card["key"], allowed):
+			continue
+		shown.append(card["key"])
 	return shown
+
+
+def _launcher_page_open(key, allowed) -> bool:
+	page = _GATED_PAGE.get(key)
+	if not page or allowed is None:
+		return True
+	return page in allowed
+
+
+def _page_name(name) -> str:
+	return " ".join(str(name or "").split())

@@ -27,7 +27,7 @@ add_to_apps_screen = [
 # The query is bumped when the desk theme changes. The theme is also injected
 # from desk_theme.js, because a cached app_include_css file has shipped stale
 # rules after a deploy. No bench build is required.
-DESK_ASSET_VERSION = "20261217a"
+DESK_ASSET_VERSION = "20261217b"
 # Distributor 360 page script is returned by getpage. ?v=20261216pipe
 app_include_css = [
 	f"/assets/melliflous_branding/css/melliflous_branding.css?v={DESK_ASSET_VERSION}",
@@ -55,7 +55,7 @@ app_include_js = [
 	# HSN warnings. Own file so the desk theme and invoice naming stay untouched.
 	"/assets/melliflous_branding/js/hsn_guard.js?v=20261211hsn",
 	# Loaded last. Pages do not call it yet. A throw inside the file stays in its own try/catch.
-	"/assets/melliflous_branding/js/hisab_ui.js?v=20261215pay2",
+	f"/assets/melliflous_branding/js/hisab_ui.js?v={DESK_ASSET_VERSION}",
 ]
 
 # Desk boot. sessions.get calls extend_bootinfo on every boot, including a

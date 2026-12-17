@@ -11,12 +11,23 @@ page the same way.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 try:
 	import frappe
 except ImportError:  # unit tests run without the Frappe package
 	frappe = None
 
 from melliflous_branding.card_access import clean
+
+_PAGE_ROOT = Path(__file__).resolve().parent / "melliflous_branding" / "page"
+_JSON_ROLES: dict[str, list] = {}
+# Kept on the boot list when the catalog cannot be built. Sales, Van, and Owner.
+_GUARDED_PAGES = (
+	("distributor_360", "distributor-360"),
+	("vans_360", "vans-360"),
+)
 
 
 def _desk_method(fn):
@@ -116,6 +127,145 @@ def _read_page(name):
 	page.load_from_db()
 	page.__islocal = 0
 	return page
+
+
+def bundled_page_catalog() -> list:
+	"""(page name, roles) from the app's Page JSON. No database."""
+	found = []
+	for path in sorted(_PAGE_ROOT.glob("*/*.json")):
+		payload = json.loads(path.read_text(encoding="utf-8"))
+		if payload.get("doctype") != "Page":
+			continue
+		name = clean(payload.get("name"))
+		if not name:
+			continue
+		roles = [clean(row.get("role")) for row in payload.get("roles") or [] if clean(row.get("role"))]
+		found.append((name, roles))
+	return found
+
+
+def pages_for_boot(user, roles, catalog):
+	"""Page names for boot, or None when the client must not hide links.
+
+	None leaves the boot key unset (fail open). An empty list is a real denial.
+	A failed or empty catalog must not come back empty for Sales, Van, or Owner.
+	roles is None when the role list itself could not be read.
+	"""
+	if roles is None:
+		return None
+	if not catalog:
+		if keeps_distributor_when_boot_fails(user, roles):
+			return None
+		return []
+	names = []
+	seen = set()
+	for name, page_roles in _with_guarded_pages(catalog):
+		text = clean(name)
+		if not text or text in seen:
+			continue
+		if page_is_open(roles, page_roles):
+			seen.add(text)
+			names.append(text)
+	if not names and keeps_distributor_when_boot_fails(user, roles):
+		return None
+	return names
+
+
+def keeps_distributor_when_boot_fails(user, roles) -> bool:
+	"""True for someone who already holds a Distributor 360 or Vans 360 role, or is Owner."""
+	from melliflous_branding.card_access import is_owner
+
+	held = roles or []
+	if is_owner(user, user, held):
+		return True
+	for folder, _page in _GUARDED_PAGES:
+		if page_is_open(held, _json_roles(folder)):
+			return True
+	return False
+
+
+def attach_open_pages(bootinfo) -> None:
+	"""Put melliflous_open_pages on boot. Leave it unset when the list must not hide links."""
+	import frappe
+
+	user = getattr(getattr(frappe, "session", None), "user", None)
+	try:
+		decided = pages_for_boot(user, _session_roles(user), _catalog_for_boot())
+	except Exception:
+		frappe.logger("melliflous_branding").exception("Could not list the pages this user may open")
+		return
+	if decided is None:
+		return
+	bootinfo.melliflous_open_pages = decided
+
+
+def _session_roles(user):
+	import frappe
+
+	if not user or user == "Guest":
+		return []
+	try:
+		return list(frappe.get_roles(user) or [])
+	except Exception:
+		return None
+
+
+def _catalog_for_boot():
+	try:
+		catalog = _live_page_catalog()
+	except Exception:
+		catalog = None
+	if catalog:
+		return catalog
+	try:
+		return bundled_page_catalog()
+	except Exception:
+		return None
+
+
+def _live_page_catalog():
+	import frappe
+	from melliflous_branding.hisab_nav import PAGES
+
+	if not getattr(frappe, "db", None) or not frappe.db.table_exists("Has Role"):
+		return None
+	bundled = {name: page_roles for name, page_roles in bundled_page_catalog()}
+	rows = []
+	for name in PAGES:
+		roles = []
+		try:
+			if frappe.db.exists("Page", name):
+				roles = roles_for_page(name)
+		except Exception:
+			return None
+		if not roles and name in bundled:
+			roles = list(bundled[name])
+		rows.append((name, roles))
+	return rows
+
+
+def _with_guarded_pages(catalog):
+	rows = list(catalog)
+	have = {clean(name) for name, _page_roles in rows}
+	for folder, page in _GUARDED_PAGES:
+		if page in have:
+			continue
+		try:
+			rows.append((page, _json_roles(folder)))
+		except Exception:
+			continue
+	return rows
+
+
+def _json_roles(folder: str) -> list:
+	cached = _JSON_ROLES.get(folder)
+	if cached is not None:
+		return cached
+	path = _PAGE_ROOT / folder / f"{folder}.json"
+	payload = json.loads(path.read_text(encoding="utf-8"))
+	roles = [clean(row.get("role")) for row in payload.get("roles") or [] if clean(row.get("role"))]
+	_JSON_ROLES[folder] = roles
+	return roles
 
 
 def _role_rows(parent, parenttype) -> list:
