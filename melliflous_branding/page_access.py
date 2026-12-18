@@ -89,15 +89,112 @@ def user_can_open_page(user, name) -> bool:
 	return page_is_open(roles, roles_for_page(name))
 
 
+DISTRIBUTOR_PAGE = "distributor-360"
+_UNAVAILABLE = "Not available for your role"
+_UNAVAILABLE_HTML = '<p class="melliflous-role-note">Not available for your role</p>'
+_UNAVAILABLE_SCRIPT = """
+try {
+	var page = frappe.pages && frappe.pages["distributor-360"];
+	if (page) {
+		page.on_page_load = function (wrapper) {
+			if (!wrapper || wrapper.querySelector(".melliflous-role-note")) return;
+			var host = wrapper.querySelector(".layout-main-section") || wrapper;
+			var line = document.createElement("p");
+			line.className = "melliflous-role-note";
+			line.textContent = "Not available for your role";
+			host.appendChild(line);
+		};
+	}
+} catch (e) {}
+"""
+_UNAVAILABLE_STYLE = """
+.melliflous-role-note { margin: 16px 0; color: #1c1917; }
+@media (max-width: 767.98px) {
+	.melliflous-role-note { padding-bottom: var(--hisab-burger-clearance, 72px); }
+}
+"""
+
+
+def unavailable_distributor_page(name, can_open):
+	"""Quiet stub for distributor-360, or None so the normal loader runs.
+
+	Other pages, and a person who may open Distributor 360, are None.
+	The stub has the message only. It has no distributor data.
+	"""
+	if clean(name) != DISTRIBUTOR_PAGE or can_open:
+		return None
+	return {
+		"doctype": "Page",
+		"name": DISTRIBUTOR_PAGE,
+		"page_name": DISTRIBUTOR_PAGE,
+		"title": "Distributor 360",
+		"module": "Melliflous Branding",
+		"content": _UNAVAILABLE_HTML,
+		"script": _UNAVAILABLE_SCRIPT,
+		"style": _UNAVAILABLE_STYLE,
+	}
+
+
 @_desk_method
 def getpage(name: str):
-	"""Replacement for frappe.desk.desk_page.getpage."""
+	"""Replacement for frappe.desk.desk_page.getpage.
+
+	distributor-360 without a page role is a stub page, not a 403.
+	Every other page still uses load_page, which raises PermissionError.
+	"""
 	import frappe
 
-	doc = load_page(name)
-	if not getattr(frappe.response, "docs", None):
+	stub = unavailable_distributor_page(name, _request_can_open(name))
+	if stub is not None:
+		_quiet_denied()
+		_append_doc(stub)
+		return
+	_append_doc(load_page(name))
+
+
+def _request_can_open(name) -> bool:
+	import frappe
+
+	try:
+		return bool(user_can_open_page(getattr(getattr(frappe, "session", None), "user", None), name))
+	except Exception:
+		return False
+
+
+def _quiet_denied() -> None:
+	"""Drop a permission message so the stub response is HTTP 200 with no dialog."""
+	import frappe
+
+	clearer = getattr(frappe, "clear_messages", None)
+	if clearer:
+		try:
+			clearer()
+		except Exception:
+			pass
+	local = getattr(frappe, "local", None)
+	if local is not None and hasattr(local, "message_log"):
+		local.message_log = []
+	response = getattr(frappe, "response", None)
+	if response is None:
+		return
+	for key in ("403", "exc", "exc_type", "_server_messages"):
+		try:
+			response.pop(key, None)
+		except Exception:
+			try:
+				del response[key]
+			except Exception:
+				pass
+
+
+def _append_doc(doc) -> None:
+	import frappe
+
+	docs = getattr(frappe.response, "docs", None)
+	if not docs:
 		frappe.response.docs = []
-	frappe.response.docs.append(doc)
+		docs = frappe.response.docs
+	docs.append(doc)
 
 
 def load_page(name):
