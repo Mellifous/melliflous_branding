@@ -311,6 +311,24 @@ class TestDocumentReview(unittest.TestCase):
 		self.assertIn("JEERA", text)
 		self.assertEqual(issue_fingerprint(result["warnings"]), issue_fingerprint(list(result["warnings"])))
 
+	def test_negative_quantity_is_rejected_on_a_sale_and_allowed_on_a_return(self):
+		sale = review_document(_invoice(items=[_line(qty=-2)]))
+		self.assertIn("qty_negative", _codes(sale))
+		self.assertFalse(sale["can_save"])
+		self.assertIn("quantity is negative", format_issues(sale["issues"]))
+
+		unticked = review_document(_invoice(is_return=0, return_against="", items=[_line(qty=-2)]))
+		self.assertIn("qty_negative", _codes(unticked))
+		self.assertFalse(unticked["can_save"])
+
+		credit_note = review_document(_invoice(is_return=1, items=[_line(qty=-2)]))
+		self.assertNotIn("qty_negative", _codes(credit_note))
+		self.assertTrue(credit_note["can_save"])
+
+		against = review_document(_invoice(return_against="SINV-0001", items=[_line(qty=-2)]))
+		self.assertNotIn("qty_negative", _codes(against))
+		self.assertTrue(against["can_save"])
+
 	def test_price_date_uom_and_b2b_gstin(self):
 		cheap = review_document(_invoice(items=[_line(rate=70, valuation_rate=100, price_list_rate=100)]))
 		self.assertIn("rate_below_valuation", _codes(cheap))
@@ -460,6 +478,9 @@ class TestWiring(unittest.TestCase):
 		self.assertNotIn("gst_hsn_code", patch)
 		self.assertIn("ensure_hsn_catalog", patch)
 		records = (PACKAGE / "hsn_records.py").read_text()
+		payload = records.split("def build_payload", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn('"is_return": _get(doc, "is_return")', payload)
+		self.assertIn('"return_against": _get(doc, "return_against")', payload)
 		self.assertIn("only_for", records)
 		self.assertIn("ignore_hsn_guard", records)
 		self.assertNotIn("auto_generate_e_invoice", records)
