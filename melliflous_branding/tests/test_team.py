@@ -187,9 +187,14 @@ class TeamTests(unittest.TestCase):
 		self.assertTrue(sees_team("Administrator", "", []))
 		self.assertTrue(sees_team("Priti", "priti@skgourmetspices.com", ["System Manager"]))
 		self.assertTrue(sees_team("Priti", "priti@skgourmetspices.com", [TEAM_ROLE]))
+		self.assertTrue(sees_team("HR", "hr@example.com", ["HR Manager"]))
+		self.assertTrue(sees_team("HR", "hr@example.com", ["  HR Manager  "]))
 		self.assertTrue(sees_team("Akash", OWNER_EMAIL, ["Sales User"]))
 		self.assertFalse(sees_team("Raju", "raju@example.com", ["Sales User"]))
+		self.assertFalse(sees_team("TEST Sales", "test.sales@example.com", ["Sales User"]))
+		self.assertFalse(sees_team("TEST Accountant", "test.accountant@example.com", ["Accounts User"]))
 		self.assertFalse(sees_team("Priti", "priti@skgourmetspices.com", ["Employee"]))
+		self.assertFalse(sees_team("HR User", "hruser@example.com", ["HR User"]))
 
 	def test_a_weak_fix_waits_and_a_sharp_fix_outside_50m_is_refused(self):
 		self.assertEqual(RADIUS_M, 50)
@@ -227,7 +232,10 @@ class TeamTests(unittest.TestCase):
 		rejected = review_checkin("Pending Approval", "Rejected", True)
 		self.assertEqual(rejected["status"], "Rejected")
 		self.assertIn("no longer waiting", review_checkin("Approved", "Rejected", True)["message"])
-		self.assertIn("Team Manager", request_block("Approved", "Pending Approval", False))
+		refused = request_block("Approved", "Pending Approval", False)
+		self.assertIn("Team Manager", refused)
+		self.assertIn("HR Manager", refused)
+		self.assertIn("AJ", refused)
 		self.assertEqual(request_block("Approved", "Pending Approval", True), "")
 
 	def test_field_staff_need_an_approved_pin_and_cannot_approve_their_own(self):
@@ -246,8 +254,11 @@ class TeamTests(unittest.TestCase):
 		saved = propose_pin("Market", 26.1, 85.4, 10, False, "Pending")
 		self.assertEqual(saved["status"], "Pending")
 		self.assertIn("approve", pin_block("Approved", "Pending", False))
+		self.assertIn("HR Manager", pin_block("Approved", "Pending", False))
 		self.assertEqual(pin_block("Approved", "Pending", True), "")
-		self.assertIn("approved pin", pin_block("Pending", "Approved", False).lower())
+		changed = pin_block("Pending", "Approved", False)
+		self.assertIn("approved pin", changed.lower())
+		self.assertIn("HR Manager", changed)
 
 	def test_checkout_is_required_and_a_saved_picture_is_refused(self):
 		out = decide_checkin("Office", "OUT", *near_office(), 10, OFFICE, None, False, PHOTO, assessment=PASSING)
@@ -366,7 +377,10 @@ class TeamTests(unittest.TestCase):
 		records = (PACKAGE / "team_records.py").read_text()
 		self.assertNotIn("sendmail", records)
 		self.assertIn("OWNER_EMAIL", records)
+		self.assertIn("Only AJ, a Team Manager, or an HR Manager can open the team.", records)
 		self.assertIn(OWNER_EMAIL, (PACKAGE / "daily.py").read_text())
+		page = json.loads((PACKAGE / "melliflous_branding" / "page" / "team" / "team.json").read_text())
+		self.assertIn("HR Manager", [row["role"] for row in page["roles"]])
 		self.assertIn("Bathna Plant", str(SEED_SITES))
 		check = (PACKAGE / "public" / "js" / "attendance_panel.js").read_text()
 		self.assertIn("getUserMedia", check)
@@ -420,7 +434,7 @@ class TeamTests(unittest.TestCase):
 
 	def test_check_in_mounts_a_jquery_main_and_the_team_page_still_mounts(self):
 		hooks = (PACKAGE / "hooks.py").read_text()
-		self.assertIn('DESK_ASSET_VERSION = "20261217c"', hooks)
+		self.assertIn('DESK_ASSET_VERSION = "20261218a"', hooks)
 		self.assertIn("attendance_panel.js?v={DESK_ASSET_VERSION}", hooks)
 		check_in = (PACKAGE / "melliflous_branding" / "page" / "check_in" / "check_in.js").read_text()
 		team = (PACKAGE / "melliflous_branding" / "page" / "team" / "team.js").read_text()
@@ -441,6 +455,96 @@ class TeamTests(unittest.TestCase):
 		)
 		self.assertEqual(rendered.returncode, 0, rendered.stderr or rendered.stdout)
 		self.assertIn("check-in button; team board", rendered.stdout)
+
+	def test_boot_access_sets_team_for_managers_and_fails_closed(self):
+		import importlib
+		import sys
+		import types
+
+		emails = {}
+		roles_for = {}
+		utils = types.ModuleType("frappe.utils")
+		utils.now_datetime = lambda: None
+		fake = types.ModuleType("frappe")
+		fake.utils = utils
+		fake._ = lambda text, *args, **kwargs: text
+		fake.session = types.SimpleNamespace(user="Guest")
+		fake.whitelist = lambda *args, **kwargs: (lambda fn: fn)
+
+		class DB:
+			def table_exists(self, name):
+				return False
+
+			def exists(self, *args, **kwargs):
+				return True
+
+			def get_value(self, *args, **kwargs):
+				user = args[1] if len(args) > 1 else ""
+				return emails.get(user, "")
+
+		fake.db = DB()
+		fake.get_roles = lambda user: list(roles_for.get(user) or [])
+		previous = sys.modules.get("frappe")
+		previous_utils = sys.modules.get("frappe.utils")
+		previous_records = sys.modules.get("melliflous_branding.card_access_records")
+		sys.modules["frappe"] = fake
+		sys.modules["frappe.utils"] = utils
+		sys.modules.pop("melliflous_branding.card_access_records", None)
+		try:
+			records = importlib.import_module("melliflous_branding.card_access_records")
+
+			def person(user, email, roles):
+				emails[user] = email
+				roles_for[user] = roles
+				return records.boot_access(user)
+
+			guest = records.boot_access("Guest")
+			self.assertFalse(guest["team"])
+			self.assertEqual(guest["cards"], {})
+			self.assertTrue(person("Administrator", "", [])["team"])
+			self.assertTrue(person("Akash", OWNER_EMAIL, ["Sales User"])["team"])
+			self.assertTrue(person("Priti", "priti@skgourmetspices.com", ["System Manager"])["team"])
+			self.assertTrue(person("Mina", "mina@example.com", [TEAM_ROLE])["team"])
+			hr = person("HR", "hr@example.com", ["HR Manager"])
+			self.assertTrue(hr["team"])
+			self.assertFalse(hr["owner"])
+			sales = person("TEST Sales", "test.sales@example.com", ["Sales User"])
+			self.assertFalse(sales["team"])
+			self.assertIn("attendance", sales["cards"])
+			self.assertFalse(person("TEST Accountant", "test.accountant@example.com", ["Accounts User"])["team"])
+			self.assertFalse(person("Raju", "raju@example.com", ["Employee"])["team"])
+
+			import melliflous_branding.daily as daily
+
+			original = daily.sees_team
+
+			def broken(*args, **kwargs):
+				raise RuntimeError("team lookup failed")
+
+			daily.sees_team = broken
+			try:
+				closed = person("HR", "hr@example.com", ["HR Manager"])
+			finally:
+				daily.sees_team = original
+			self.assertFalse(closed["team"])
+			self.assertIn("attendance", closed["cards"])
+		finally:
+			sys.modules.pop("melliflous_branding.card_access_records", None)
+			if previous_records is not None:
+				sys.modules["melliflous_branding.card_access_records"] = previous_records
+			if previous is None:
+				sys.modules.pop("frappe", None)
+			else:
+				sys.modules["frappe"] = previous
+			if previous_utils is None:
+				sys.modules.pop("frappe.utils", None)
+			else:
+				sys.modules["frappe.utils"] = previous_utils
+		boot = (PACKAGE / "boot.py").read_text()
+		records = (PACKAGE / "card_access_records.py").read_text()
+		self.assertIn('"team": False', boot)
+		self.assertIn("sees_team", records)
+		self.assertIn('"team": _team_flag(user, email, roles)', records)
 
 	def test_a_clear_matching_photo_counts_and_a_bad_one_does_not(self):
 		from io import BytesIO

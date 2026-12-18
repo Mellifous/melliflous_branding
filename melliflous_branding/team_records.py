@@ -55,7 +55,7 @@ def _sees(user=None) -> bool:
 
 def _require_team() -> None:
 	if not _sees():
-		frappe.throw(_("Only AJ or a Team Manager can open the team."), frappe.PermissionError)
+		frappe.throw(_("Only AJ, a Team Manager, or an HR Manager can open the team."), frappe.PermissionError)
 
 
 def _employee_of(user) -> str:

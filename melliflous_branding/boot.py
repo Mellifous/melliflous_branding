@@ -94,7 +94,7 @@ def boot_session(bootinfo):
 		bootinfo.melliflous_access = boot_access(getattr(frappe.session, "user", None))
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not build card access")
-		bootinfo.melliflous_access = {"owner": True, "tier": "Owner", "cards": {}}
+		bootinfo.melliflous_access = {"owner": True, "tier": "Owner", "cards": {}, "team": False}
 	# Page names this person may open. Same rule as the sidebar (page_is_open).
 	# Unset when the list could not be built for someone who already holds a page role.
 	try:

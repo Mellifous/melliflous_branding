@@ -19,6 +19,7 @@
 		"vans-360": true,
 		"smart-reports": true,
 		"check-in": true,
+		"team": true,
 		"access": true,
 		launcher: true,
 		"cash-bank": true,
@@ -242,7 +243,7 @@
 
 	function dropCachedPages() {
 		try {
-			var version = "20261217c";
+			var version = "20261218a";
 			if (window.localStorage.getItem("melliflous-page-cache") === version) return;
 			["distributor-360", "launcher", "parties-khata"].forEach(function (name) {
 				window.localStorage.removeItem("_page:" + name);

@@ -20,6 +20,7 @@ frappe.pages["launcher"].on_page_load = function (wrapper) {
 		{ key: "stock", label: __("Stock"), tone: "var(--hisab-items)", run: () => window.hisab.open_doc("smart-reports", "stock") },
 		{ key: "reports", label: __("Reports"), tone: "var(--hisab-draft)", run: () => window.hisab.open_doc("smart-reports") },
 		{ key: "attendance", label: __("Attendance"), tone: "var(--hisab-gst)", run: () => window.hisab.open_doc("check-in") },
+		{ key: "team", label: __("Team"), tone: "var(--hisab-gst)", team: true, run: () => window.hisab.open_doc("team") },
 		{ key: "access", label: __("ERP Access"), tone: "var(--hisab-cancelled)", owner: true, run: () => window.hisab.open_doc("access") },
 	];
 
@@ -32,6 +33,7 @@ frappe.pages["launcher"].on_page_load = function (wrapper) {
 		const access = (frappe.boot && frappe.boot.melliflous_access) || {};
 		if (!access.cards) return card.key === "attendance";
 		if (card.owner) return !!access.owner;
+		if (card.team) return !!access.team;
 		if (!access.cards[card.key]) return false;
 		if (card.key === "distributor" && !distributorPageOpen()) return false;
 		if (!card.needsCreate) return true;

@@ -13,6 +13,7 @@ from datetime import date, datetime
 
 OWNER_EMAIL = "akash@skgourmetspices.com"
 TEAM_ROLE = "Team Manager"
+HR_ROLE = "HR Manager"
 RADIUS_M = 50
 ACCURACY_M = 40
 OFFICE_LAT = 26.649149
@@ -30,12 +31,12 @@ def clean(value) -> str:
 
 
 def sees_team(user, email, roles) -> bool:
-	"""Administrator, System Manager, Team Manager, and AJ."""
+	"""Administrator, System Manager, Team Manager, HR Manager, and AJ."""
 	name = clean(user)
 	if name == "Administrator":
 		return True
 	held = {clean(role) for role in roles or []}
-	if "System Manager" in held or TEAM_ROLE in held:
+	if "System Manager" in held or TEAM_ROLE in held or HR_ROLE in held:
 		return True
 	blob = f"{name} {clean(email)}".casefold()
 	return OWNER_EMAIL.casefold() in blob
@@ -351,9 +352,9 @@ def manual_mark(employee, day, log_type, note, is_owner) -> dict:
 
 
 def review_checkin(current, decision, sees_all) -> dict:
-	"""Approve or reject a weak punch. Only AJ or a Team Manager may decide."""
+	"""Approve or reject a weak punch. AJ, a Team Manager, or an HR Manager may decide."""
 	if not sees_all:
-		return _no("Only AJ or a Team Manager can approve a check-in.")
+		return _no("Only AJ, a Team Manager, or an HR Manager can approve a check-in.")
 	if clean(current) != "Pending Approval":
 		return _no("That check-in is no longer waiting.")
 	wanted = clean(decision)
@@ -372,12 +373,12 @@ def request_block(status, previous, sees_all) -> str:
 	if before in {"Approved", "Rejected"} and wanted != before:
 		return "That check-in is no longer waiting."
 	if wanted != before and not sees_all:
-		return "Only AJ or a Team Manager can approve a check-in."
+		return "Only AJ, a Team Manager, or an HR Manager can approve a check-in."
 	return ""
 
 
 def propose_pin(place_name, lat, lng, accuracy, sees_all, status="Pending") -> dict:
-	"""A new pin is Pending unless AJ or a Team Manager saves it as Approved."""
+	"""A new pin is Pending unless AJ, a Team Manager, or an HR Manager saves it as Approved."""
 	if not clean(place_name):
 		return _no("Name the shop or market.")
 	acc = _coord(accuracy)
@@ -389,7 +390,7 @@ def propose_pin(place_name, lat, lng, accuracy, sees_all, status="Pending") -> d
 	if wanted not in {"Pending", "Approved"}:
 		return _no("Status must be Pending or Approved.")
 	if wanted == "Approved" and not sees_all:
-		return _no("Only AJ or a Team Manager can approve a place pin.")
+		return _no("Only AJ, a Team Manager, or an HR Manager can approve a place pin.")
 	return {
 		"ok": True,
 		"status": wanted if sees_all else "Pending",
@@ -406,9 +407,9 @@ def pin_block(status, previous, sees_all) -> str:
 	if wanted not in {"Pending", "Approved"}:
 		return "Status must be Pending or Approved."
 	if wanted == "Approved" and before != "Approved" and not sees_all:
-		return "Only AJ or a Team Manager can approve a place pin."
+		return "Only AJ, a Team Manager, or an HR Manager can approve a place pin."
 	if before == "Approved" and not sees_all:
-		return "An approved pin can only be changed by AJ or a Team Manager."
+		return "An approved pin can only be changed by AJ, a Team Manager, or an HR Manager."
 	return ""
 
 
