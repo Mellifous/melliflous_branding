@@ -446,6 +446,8 @@ def build_payload(doc) -> dict:
 		party_gstin = address.get("gstin") or _party_field(doc, "gstin")
 	return {
 		"doctype": _get(doc, "doctype"),
+		"is_return": _get(doc, "is_return"),
+		"return_against": _get(doc, "return_against"),
 		"posting_date": str(_first(doc, "posting_date", "transaction_date") or "")[:10],
 		"today": today(),
 		"company_gstin": _first(doc, "company_gstin") or _company_gstin(company),

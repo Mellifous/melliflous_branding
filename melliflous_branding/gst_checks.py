@@ -3,8 +3,9 @@
 """Invoice and item checks. No Frappe import.
 
 Warnings are collected into one list. A save is blocked only for a value that
-cannot be right: a negative quantity or rate, a GSTIN that fails the format or
-the check digit, or an HSN that contains letters or an impossible length.
+cannot be right: a negative quantity on a document that is not a return, a
+negative rate, a GSTIN that fails the format or the check digit, or an HSN
+that contains letters or an impossible length.
 Missing HSN, a short HSN, the wrong tax type, and the e-way bill reminder stay
 warnings. Nothing here writes an Item or a tax row.
 """
@@ -179,6 +180,14 @@ def _number(value):
 		return float(value)
 	except (TypeError, ValueError):
 		return None
+
+
+def _is_return_document(data) -> bool:
+	"""A credit note or sales return: Is Return is ticked, or Return Against is set."""
+	flag = str((data or {}).get("is_return") or "").strip().lower()
+	if flag in {"1", "true", "yes"}:
+		return True
+	return bool(str((data or {}).get("return_against") or "").strip())
 
 
 def _issue(code, severity, title, detail, suggestion, **extra) -> dict:
@@ -673,6 +682,7 @@ def review_document(payload) -> dict:
 	"""One list of issues for a selling or purchase document. Does not save anything."""
 	data = payload or {}
 	doctype = data.get("doctype") or "Sales Invoice"
+	return_document = _is_return_document(data)
 	issues = []
 	lines = list(data.get("items") or [])
 	known = data.get("known_hsn")
@@ -705,7 +715,7 @@ def review_document(payload) -> dict:
 		label = item_code or f"Row {index}"
 		if qty is None:
 			issues.append(_issue("qty_missing", "warning", f"{label}: quantity is empty", "Enter the quantity.", "Put a quantity greater than zero.", item_code=item_code, row=index))
-		elif qty < 0:
+		elif qty < 0 and not return_document:
 			issues.append(_issue("qty_negative", "error", f"{label}: quantity is negative", "A negative quantity cannot be saved here.", "Enter a quantity greater than zero, or make a return document.", item_code=item_code, row=index))
 		elif qty == 0:
 			issues.append(_issue("qty_zero", "warning", f"{label}: quantity is zero", "This row will not bill anything.", "Enter the quantity, or remove the row.", item_code=item_code, row=index))
