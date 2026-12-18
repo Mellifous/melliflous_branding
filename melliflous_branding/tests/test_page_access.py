@@ -7,7 +7,13 @@ import unittest
 from pathlib import Path
 
 from melliflous_branding.hisab_nav import build_sidebar
-from melliflous_branding.page_access import bundled_page_catalog, page_is_open, pages_for_boot
+from melliflous_branding.page_access import (
+	bundled_page_catalog,
+	getpage,
+	page_is_open,
+	pages_for_boot,
+	unavailable_distributor_page,
+)
 
 PACKAGE = Path(__file__).resolve().parents[1]
 ANU = ["Sales Manager", "Sales User", "Customer", "Distributor Editor", "Raven User"]
@@ -224,6 +230,90 @@ process.stdout.write(JSON.stringify({
 		self.assertEqual(payload["otherPageModals"], 1)
 		self.assertEqual(payload["otherPage"], "vans-360")
 		self.assertEqual(payload["line"], "Not available for your role")
+
+	def test_distributor_getpage_is_a_stub_for_accounts_and_normal_for_sales(self):
+		"""Accounts User gets a quiet page. Sales gets the real one. Vans still 403s."""
+		denied = unavailable_distributor_page("distributor-360", False)
+		self.assertIn("Not available for your role", denied["content"])
+		self.assertIn("Not available for your role", denied["script"])
+		self.assertNotIn("distributor_records", denied["script"])
+		self.assertNotIn("frappe.call", denied["script"])
+		self.assertNotIn("403", denied["script"])
+		self.assertIsNone(unavailable_distributor_page("distributor-360", True))
+		self.assertIsNone(unavailable_distributor_page("vans-360", False))
+
+		import sys
+		import types
+
+		from melliflous_branding import page_access as page_access
+
+		class Response(dict):
+			def __getattr__(self, key):
+				try:
+					return self[key]
+				except KeyError as exc:
+					raise AttributeError(key) from exc
+
+			def __setattr__(self, key, value):
+				self[key] = value
+
+		class PermissionError(Exception):
+			pass
+
+		fake = types.ModuleType("frappe")
+		fake.PermissionError = PermissionError
+		fake.response = Response({"403": 1, "docs": [], "_server_messages": "[]"})
+		fake.local = types.SimpleNamespace(message_log=["Not permitted"])
+		fake.session = types.SimpleNamespace(user="test.accountant")
+
+		def clear_messages():
+			fake.local.message_log = []
+
+		fake.clear_messages = clear_messages
+		added = "frappe" not in sys.modules
+		previous = sys.modules.get("frappe")
+		sys.modules["frappe"] = fake
+		original_can = page_access.user_can_open_page
+		original_load = page_access.load_page
+		loaded = []
+
+		def remember(name):
+			loaded.append(name)
+			return {"doctype": "Page", "name": name, "script": "real-page"}
+
+		try:
+			page_access.user_can_open_page = lambda user, name: False
+			page_access.load_page = remember
+			getpage("distributor-360")
+			doc = fake.response.docs[-1]
+			self.assertEqual(loaded, [])
+			self.assertEqual(doc["name"], "distributor-360")
+			self.assertIn("Not available for your role", doc["content"])
+			self.assertNotIn("distributor_records", doc["script"])
+			self.assertNotIn("403", fake.response)
+			self.assertNotIn("_server_messages", fake.response)
+			self.assertEqual(fake.local.message_log, [])
+
+			fake.response = Response()
+			page_access.user_can_open_page = lambda user, name: True
+			getpage("distributor-360")
+			self.assertEqual(fake.response.docs[-1]["script"], "real-page")
+			self.assertEqual(loaded, ["distributor-360"])
+
+			def deny(name):
+				raise fake.PermissionError(f"No read permission for Page {name}")
+
+			page_access.user_can_open_page = lambda user, name: False
+			page_access.load_page = deny
+			with self.assertRaises(PermissionError):
+				getpage("vans-360")
+		finally:
+			page_access.user_can_open_page = original_can
+			page_access.load_page = original_load
+			if added:
+				sys.modules.pop("frappe", None)
+			else:
+				sys.modules["frappe"] = previous
 
 	def test_the_narrow_distributor_layout_folds_filters_and_clears_the_nav(self):
 		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()

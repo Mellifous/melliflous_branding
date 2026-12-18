@@ -70,6 +70,7 @@ before_request = ["melliflous_branding.card_access_records.guard_request"]
 
 # Desk opens a page with get_doc("Page"), which needs System Manager.
 # Sales Manager and Sales User are on the page roles, so load it that way.
+# distributor-360 without those roles is a stub page, not a 403. Other pages are unchanged.
 override_whitelisted_methods = {
 	"frappe.desk.desk_page.getpage": "melliflous_branding.page_access.getpage",
 }
