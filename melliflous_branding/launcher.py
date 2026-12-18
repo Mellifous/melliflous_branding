@@ -3,6 +3,7 @@
 """The card screen after login. No document is saved here.
 
 A card is shown only when ERP Access gives the user that key.
+Team follows sees_team instead, and a missing card map still hides it.
 ERP Access itself is Owner only. Cards do not carry numbers.
 """
 
@@ -19,6 +20,7 @@ LAUNCHER_CARDS = (
 	{"key": "stock", "label": "Stock", "open": ("doc", "smart-reports", "stock")},
 	{"key": "reports", "label": "Reports", "open": ("doc", "smart-reports", "")},
 	{"key": "attendance", "label": "Attendance", "open": ("doc", "check-in", "")},
+	{"key": "team", "label": "Team", "open": ("doc", "team", ""), "team": True},
 	{"key": "access", "label": "ERP Access", "open": ("doc", "access", ""), "owner": True},
 )
 
@@ -27,11 +29,12 @@ LAUNCHER_CARDS = (
 _GATED_PAGE = {"distributor": "distributor-360"}
 
 
-def visible_launcher_cards(held, is_owner=False, open_pages=None) -> list:
+def visible_launcher_cards(held, is_owner=False, open_pages=None, sees_team=False) -> list:
 	"""Keys the user may see. A missing card map shows only Attendance.
 
 	open_pages is the boot list. None means it was not built, so Distributor 360
 	stays. A list that does not include distributor-360 drops that card.
+	Team follows sees_team, not the card map. A missing card map still hides it.
 	"""
 	if not isinstance(held, dict):
 		return ["attendance"]
@@ -40,6 +43,10 @@ def visible_launcher_cards(held, is_owner=False, open_pages=None) -> list:
 	for card in LAUNCHER_CARDS:
 		if card.get("owner"):
 			if is_owner:
+				shown.append(card["key"])
+			continue
+		if card.get("team"):
+			if sees_team:
 				shown.append(card["key"])
 			continue
 		if card["key"] not in held:

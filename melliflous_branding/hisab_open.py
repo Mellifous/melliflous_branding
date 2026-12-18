@@ -16,6 +16,7 @@ PAGE_ROUTES = {
 	"vans-360": ["vans-360"],
 	"smart-reports": ["smart-reports"],
 	"check-in": ["check-in"],
+	"team": ["team"],
 	"access": ["access"],
 	"launcher": ["launcher"],
 	"cash-bank": ["cash-bank"],

@@ -79,7 +79,7 @@ def guard_request() -> None:
 def boot_access(user=None) -> dict:
 	user = user or getattr(frappe.session, "user", None)
 	if not user or user == "Guest":
-		return {"owner": False, "tier": "Employee", "cards": {}}
+		return {"owner": False, "tier": "Employee", "cards": {}, "team": False}
 	email, roles = _identity(user)
 	rules, people = _stored()
 	cards = {}
@@ -87,7 +87,22 @@ def boot_access(user=None) -> dict:
 		level = held_level(key, user, email, roles, rules, people)
 		if level:
 			cards[key] = level
-	return {"owner": is_owner(user, email, roles), "tier": tier_of(user, email, roles), "cards": cards}
+	return {
+		"owner": is_owner(user, email, roles),
+		"tier": tier_of(user, email, roles),
+		"cards": cards,
+		"team": _team_flag(user, email, roles),
+	}
+
+
+def _team_flag(user, email, roles) -> bool:
+	"""True when this person may open Team. Any error stays closed."""
+	try:
+		from melliflous_branding.daily import sees_team
+
+		return bool(sees_team(user, email, roles))
+	except Exception:
+		return False
 
 
 @frappe.whitelist()

@@ -12,6 +12,74 @@ from melliflous_branding.hisab_open import open_plan
 from melliflous_branding.launcher import LAUNCHER_CARDS, visible_launcher_cards
 
 PACKAGE = Path(__file__).resolve().parents[1]
+LAUNCHER_RENDER = r"""
+const fs = require("fs");
+function el(tag) {
+  const node = {
+    nodeType: 1,
+    tag,
+    className: "",
+    children: [],
+    style: { setProperty() {} },
+    addEventListener() {},
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+    append() {
+      Array.from(arguments).forEach((child) => this.appendChild(child));
+    },
+    set textContent(value) { this.text = String(value); },
+    get textContent() { return this.text || ""; },
+  };
+  return node;
+}
+const screens = [];
+global.window = global;
+global.document = { createElement: (tag) => el(tag), head: el("head") };
+global.__ = (text) => text;
+global.frappe = {
+  pages: { launcher: {} },
+  boot: {},
+  model: { can_create() { return true; } },
+  ui: {
+    make_app_page() {
+      const main = el("main");
+      screens.push(main);
+      return { main };
+    },
+  },
+};
+eval(fs.readFileSync(process.argv[1], "utf8"));
+function labels(access) {
+  frappe.boot = { melliflous_access: access };
+  frappe.pages.launcher.on_page_load(el("div"));
+  const root = screens[screens.length - 1].children[0];
+  return root.children.map((child) => child.textContent);
+}
+const full = {
+  owner: false,
+  team: false,
+  cards: {
+    hisaab: "Full",
+    distributor: "Full",
+    vans: "Full",
+    payment: "Full",
+    sell: "Full",
+    purchases: "Full",
+    stock: "Full",
+    reports: "Full",
+    attendance: "Full",
+  },
+};
+function show(name, access) {
+  console.log(name + "=" + labels(access).join("|"));
+}
+show("staff", full);
+show("managers", Object.assign({}, full, { team: true }));
+show("closed", { owner: true, team: true });
+show("missing", { owner: true, team: true, cards: null });
+"""
 
 
 def _call(card) -> str:
@@ -154,3 +222,51 @@ class LauncherCardTests(unittest.TestCase):
 		open_doc = helper.split("function openDoc", 1)[1].split("function openParty", 1)[0]
 		self.assertIn('kind === "distributor-360"', open_doc)
 		self.assertIn("pageOpen(kind)", open_doc)
+
+	def test_team_sits_beside_attendance_and_stays_closed_without_cards(self):
+		import subprocess
+
+		script = (PACKAGE / "melliflous_branding/page/launcher/launcher.js").read_text()
+		attendance = script.index('key: "attendance"')
+		team = script.index('key: "team"')
+		access = script.index('key: "access"')
+		self.assertLess(attendance, team)
+		self.assertLess(team, access)
+		self.assertIn('label: __("Team")', script)
+		self.assertIn("team: true", script)
+		self.assertIn('tone: "var(--hisab-gst)"', script)
+		self.assertIn('window.hisab.open_doc("team")', script)
+		self.assertIn("if (card.team) return !!access.team;", script)
+		self.assertLess(
+			script.index('if (!access.cards) return card.key === "attendance"'),
+			script.index("if (card.team) return !!access.team;"),
+		)
+		self.assertIn("min-height:96px", script)
+		held = {card["key"]: "Full" for card in LAUNCHER_CARDS if not card.get("owner") and not card.get("team")}
+		self.assertNotIn("team", visible_launcher_cards(held, is_owner=False))
+		self.assertNotIn("team", visible_launcher_cards(held, is_owner=True, sees_team=False))
+		shown = visible_launcher_cards(held, is_owner=False, sees_team=True)
+		self.assertIn("team", shown)
+		self.assertLess(shown.index("attendance"), shown.index("team"))
+		self.assertEqual(visible_launcher_cards(None, is_owner=True, sees_team=True), ["attendance"])
+		self.assertEqual(open_plan("team")["route"], ["team"])
+		self.assertNotIn("Form", open_plan("team")["route"])
+		pages = (PACKAGE / "public/js/hisab_ui.js").read_text().split("var PAGES = {", 1)[1].split("};", 1)[0]
+		self.assertIn('"team": true', pages)
+		rendered = subprocess.run(
+			["node", "-e", LAUNCHER_RENDER, str(PACKAGE / "melliflous_branding/page/launcher/launcher.js")],
+			check=False,
+			capture_output=True,
+			text=True,
+		)
+		self.assertEqual(rendered.returncode, 0, rendered.stderr or rendered.stdout)
+		rows = {}
+		for line in rendered.stdout.splitlines():
+			name, _, labels = line.partition("=")
+			rows[name] = labels.split("|") if labels else []
+		self.assertIn("Attendance", rows["staff"])
+		self.assertNotIn("Team", rows["staff"])
+		self.assertEqual(rows["managers"].index("Team"), rows["managers"].index("Attendance") + 1)
+		self.assertNotIn("ERP Access", rows["managers"])
+		self.assertEqual(rows["closed"], ["Attendance"])
+		self.assertEqual(rows["missing"], ["Attendance"])
