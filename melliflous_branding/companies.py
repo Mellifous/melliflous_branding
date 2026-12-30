@@ -238,6 +238,30 @@ def company_allowed(company, companies, sees_all) -> bool:
 	return wanted in set(company_names(companies))
 
 
+def restrict_company_rows(rows, company, companies, sees_all, field="company") -> list:
+	"""Keep rows inside the requested company and the viewer's companies.
+
+	An empty company still stays inside the assigned companies. A blank company
+	on the row is kept only when the viewer may see every company.
+	"""
+	wanted = clean(company)
+	allowed = set(company_names(companies))
+	kept = []
+	for row in rows or []:
+		if hasattr(row, "get"):
+			row_company = clean(row.get(field))
+		else:
+			row_company = clean(getattr(row, field, ""))
+		if wanted and row_company != wanted:
+			continue
+		if sees_all:
+			kept.append(row)
+			continue
+		if row_company and row_company in allowed:
+			kept.append(row)
+	return kept
+
+
 def customer_visible(home, shared, companies, sees_all) -> bool:
 	"""Home company, or a company AJ added under Also visible to."""
 	if sees_all:

@@ -12,6 +12,7 @@ from melliflous_branding.vans import (
 	build_report_views,
 	calendar_days_in_month,
 	can_set_van_targets,
+	day_count_label,
 	copy_last_month_amounts,
 	derived_daily_target,
 	draft_report_summary,
@@ -325,6 +326,117 @@ class TestVans360Rules(unittest.TestCase):
 		patch = (Path(__file__).resolve().parents[1] / "patches/v0_39/hide_starter_vans.py").read_text()
 		self.assertIn("starter_hide_plan", patch)
 		self.assertIn("v0_39.hide_starter_vans", (Path(__file__).resolve().parents[1] / "patches.txt").read_text())
+
+	def _records(self):
+		return (Path(__file__).resolve().parents[1] / "van_records.py").read_text()
+
+	def test_restricted_dashboard_company_empty_uses_permission_checked_vans(self):
+		records = self._records()
+		vans = records.split("def _vans", 1)[1].split("\ndef ", 1)[0]
+		dashboard = records.split("def vans_dashboard", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("frappe.get_list", vans)
+		self.assertNotIn("frappe.get_all", vans)
+		self.assertIn("_restrict_rows_to_viewer", vans)
+		self.assertIn("_vans(", dashboard)
+		self.assertIn("refuse_company", dashboard)
+		self.assertIn("_viewer_sees_every_van_company", dashboard)
+
+	def test_restricted_dashboard_own_company_still_refuses_and_lists(self):
+		records = self._records()
+		dashboard = records.split("def vans_dashboard", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("if company:", dashboard)
+		self.assertIn("refuse_company(company)", dashboard)
+		self.assertIn('_vans(company, division, van)', dashboard)
+
+	def test_restricted_dashboard_other_company_is_refused(self):
+		records = self._records()
+		dashboard = records.split("def vans_dashboard", 1)[1].split("\ndef ", 1)[0]
+		self.assertLess(dashboard.index("refuse_company(company)"), dashboard.index("_vans("))
+
+	def test_restricted_download_company_empty_uses_permission_checked_vans(self):
+		records = self._records()
+		download = records.split("def van_report_download", 1)[1].split("\ndef ", 1)[0]
+		vans = records.split("def _vans", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("frappe.get_list", vans)
+		self.assertIn("_vans(", download)
+		self.assertIn("refuse_company", download)
+		self.assertIn("_viewer_sees_every_van_company", download)
+
+	def test_restricted_download_own_company_refuses_then_lists(self):
+		download = self._records().split("def van_report_download", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("refuse_company(company)", download)
+		self.assertLess(download.index("refuse_company(company)"), download.index("_vans("))
+
+	def test_restricted_download_other_company_is_refused(self):
+		download = self._records().split("def van_report_download", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("refuse_company(company)", download)
+		self.assertNotIn("frappe.get_all(\n\t\t\"Van\"", download)
+
+	def test_target_sheet_reports_keep_permission_checks(self):
+		sheet = self._records().split("def van_target_sheet", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn("_reports(", sheet)
+		self.assertNotIn("frappe.get_all", sheet)
+		query = self._records().split("def _division_query", 1)[1].split("\ndef ", 1)[0]
+		self.assertNotIn("ifnull(`tabVan`.`hidden`", query)
+		self.assertNotIn("`tabVan`.`hidden`", query)
+		page = (Path(__file__).resolve().parents[1] / "melliflous_branding/page/vans_360/vans_360.js").read_text()
+		self.assertIn("filters: { hidden: 0 }", page)
+		self.assertNotIn("fallback daily", page)
+		self.assertIn("Type one amount for each van for this month.", page)
+		self.assertIn("Not set", page)
+
+	def test_export_total_collections_day_wording_and_notes(self):
+		self.assertEqual(day_count_label(1), "1 day")
+		self.assertEqual(day_count_label(2), "2 days")
+		targets = [{"month": "2026-12-01", "van": "NORTH VAN", "amount": 31000, "target_kind": "Van"}]
+		report = build_monthly_sales_report(
+			[_van("NORTH VAN"), _van("EAST VAN")],
+			[_day("NORTH VAN", "2026-12-01", 1000, "Priya Shah"), _day("EAST VAN", "2026-12-01", 200, "")],
+			"2026-12-01",
+			"2026-12-01",
+			"2026-12-31",
+			monthly_targets=targets,
+		)
+		notes = [note for note in report["notes"] if "no target set" in note]
+		self.assertEqual(len(notes), 1)
+		_columns, data = monthly_report_export(report)
+		total = data[-1]
+		self.assertEqual(total[0], "TOTAL")
+		self.assertEqual(total[4], report["totals"]["collections"])
+		self.assertEqual(report["totals"]["collections"], 1200)
+
+	def test_case_a_views_reconcile_with_two_srs_and_a_draft(self):
+		vans = [_van("NORTH VAN", sr="Priya Shah"), _van("EAST VAN")]
+		reports = [
+			_day("NORTH VAN", "2026-12-01", 1000, "Priya Shah"),
+			_day("NORTH VAN", "2026-12-01", 400, "Arun Mehta", name="NORTH VAN-2026-12-01-cover"),
+			_day("NORTH VAN", "2026-12-02", 700, "Kiran Bose"),
+			_day("EAST VAN", "2026-12-01", 200, ""),
+			_day("EAST VAN", "2026-12-03", 150, "Neha Iyer", docstatus=0),
+		]
+		targets = [{"month": "2026-12-01", "van": "NORTH VAN", "amount": 31000, "target_kind": "Van"}]
+		payload = assemble_dashboard(vans, reports, [], [], [], "2026-12-03", "2026-12-01", "2026-12-31", targets)
+		report = payload["monthly_report"]
+		views = build_report_views(vans, reports, [], "2026-12-01", "2026-12-31", "2026-12-03")
+		north = next(row for row in report["rows"] if row["van"] == "NORTH VAN")
+		east = next(row for row in report["rows"] if row["van"] == "EAST VAN")
+		self.assertEqual(len(north["split"]), 3)
+		self.assertEqual(sum(line["sales"] for line in north["split"]), north["sales"])
+		self.assertTrue(any(line["name"] == "Unassigned" for line in east["split"]))
+		self.assertEqual(report["kpis"]["sales"], 2450)
+		self.assertEqual(report["totals"]["sales"], 2450)
+		self.assertEqual(sum(row["sales"] for row in report["rows"]), 2450)
+		self.assertEqual(sum(row["sales"] for row in payload["leaderboard"]), 2450)
+		self.assertEqual(views["employee"]["totals"]["sales"], 2450)
+		self.assertEqual(views["van"]["totals"]["sales"], 2450)
+		_columns, data = monthly_report_export(report)
+		exported_sales = [row[3] for row in data if row[1] == "Van total"]
+		self.assertEqual(sum(exported_sales), 2450)
+		self.assertEqual(data[-1][3], 2450)
+		self.assertEqual(data[-1][4], report["totals"]["collections"])
+		self.assertEqual(draft_report_summary(reports, "2026-12-01", "2026-12-03")["count"], 1)
+		self.assertIsNone(east["monthly_target"])
+		self.assertEqual(north["monthly_target"], 31000)
 
 
 if __name__ == "__main__":

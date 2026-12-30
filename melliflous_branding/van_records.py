@@ -405,9 +405,8 @@ def _division_query(user, doctype) -> str:
 		base = "1=0"
 	else:
 		base = ""
-	if doctype == "Van" and frappe.db.has_column("Van", "hidden"):
-		hidden = "ifnull(`tabVan`.`hidden`, 0) = 0"
-		base = merge_conditions(base, hidden)
+	# Hidden vans stay in the Van list so a manager can find one and unhide it.
+	# Vans 360 and the van pickers leave hidden vans out themselves.
 	return merge_conditions(base, doctype_condition(user, doctype))
 
 
@@ -491,6 +490,11 @@ def vans_dashboard(company=None, division=None, preset="MTD", start=None, end=No
 	company = clean(company) if company else company
 	if company:
 		refuse_company(company)
+	elif not _viewer_sees_every_van_company():
+		from melliflous_branding.company_records import viewer
+
+		if not viewer()["companies"]:
+			frappe.throw(_("You cannot open this company."), frappe.PermissionError)
 	day = today() if callable(today) else None
 	start_d, end_d = period_bounds(preset or "MTD", day, start, end)
 	try:
@@ -623,7 +627,9 @@ def _monthly_targets(company, month, end=None):
 	if company:
 		filters["company"] = company
 	try:
-		return [
+		# Readers may see the figures. The form permission stays with managers,
+		# so this read stays get_all and is then cut to the viewer's companies.
+		rows = [
 			plain_row(row)
 			for row in frappe.get_all(
 				"Van Monthly Target",
@@ -634,6 +640,7 @@ def _monthly_targets(company, month, end=None):
 		]
 	except Exception:
 		return []
+	return _restrict_rows_to_viewer(rows, company)
 
 
 def _sheet_people(vans, reports) -> list:
@@ -672,12 +679,7 @@ def van_target_sheet(company=None, month=None, division=None, copy_last=0):
 	reports = []
 	if codes and frappe.db.table_exists("Van Daily Report"):
 		try:
-			reports = frappe.get_all(
-				"Van Daily Report",
-				filters={"van": ["in", codes], "date": ["between", [start.isoformat(), end.isoformat()]], "docstatus": ["in", [0, 1]]},
-				fields=["worked_by"],
-				limit=2000,
-			)
+			reports = _reports(codes, start, end)
 		except Exception:
 			reports = []
 	current = _monthly_targets(company, start)
@@ -797,6 +799,23 @@ def _require_reader() -> None:
 		frappe.throw(_("You cannot open Vans 360."), frappe.PermissionError)
 
 
+def _viewer_sees_every_van_company() -> bool:
+	from melliflous_branding.company_records import viewer
+
+	view = viewer()
+	return report_sees_every_company(view["all"], view["roles"])
+
+
+def _restrict_rows_to_viewer(rows, company, field="company"):
+	"""Second company cut after a permission-checked read."""
+	from melliflous_branding.companies import restrict_company_rows
+	from melliflous_branding.company_records import viewer
+
+	view = viewer()
+	sees_all = report_sees_every_company(view["all"], view["roles"])
+	return restrict_company_rows(rows, company, view["companies"], sees_all, field)
+
+
 def _vans(company, division, van):
 	filters = {}
 	if company:
@@ -814,16 +833,16 @@ def _vans(company, division, van):
 		fields.append("dedicated_sr")
 	if frappe.db.has_column("Van", "sales_officer"):
 		fields.append("sales_officer")
-	# Hidden vans stay readable here so a period with their sales can still show them.
-	# Pickers use the permission query, which leaves hidden vans out.
-	if company:
-		filters["company"] = company
-	return frappe.get_all(
+	# get_list applies the Van permission query and user permissions.
+	# Hidden vans stay in this read so a period with their sales can still show them
+	# after the same company and user checks. Pickers filter hidden vans out.
+	rows = frappe.get_list(
 		"Van",
 		filters=filters,
 		fields=fields,
 		limit=200,
 	)
+	return _restrict_rows_to_viewer(rows, company)
 
 
 def _may_read(doctype) -> bool:
@@ -1137,7 +1156,17 @@ def move_van_stock(van, direction, items, posting_date=None, depot=None):
 
 @frappe.whitelist()
 def van_report_download(kind="Detailed sales", company=None, division=None, preset="MTD", start=None, end=None, file_format="csv"):
+	from melliflous_branding.company_records import refuse_company
+
 	_require_reader()
+	company = clean(company) if company else company
+	if company:
+		refuse_company(company)
+	elif not _viewer_sees_every_van_company():
+		from melliflous_branding.company_records import viewer
+
+		if not viewer()["companies"]:
+			frappe.throw(_("You cannot open this company."), frappe.PermissionError)
 	start_d, end_d = period_bounds(preset, today(), start, end)
 	vans = _vans(company, division, None)
 	codes = [row.code for row in vans]

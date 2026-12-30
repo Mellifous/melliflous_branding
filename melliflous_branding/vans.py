@@ -222,6 +222,12 @@ def van_is_hidden(van) -> bool:
 	return str((van or {}).get("hidden") or "").strip() in {"1", "True", "true"}
 
 
+def day_count_label(count) -> str:
+	"""'1 day' or '2 days'. Zero stays '0 days'."""
+	days = whole(count)
+	return "1 day" if days == 1 else f"{days} days"
+
+
 def report_counts_toward_sales(row) -> bool:
 	"""Which daily reports count. Drafts still count until the owner decides otherwise."""
 	status = (row or {}).get("docstatus")
@@ -1961,6 +1967,7 @@ def build_monthly_sales_report(vans, reports, today, start, end, company="", div
 		"monthly_target": target_total if targeted else None,
 		"target_label": "Not set" if not targeted else "",
 		"days_worked": worked_total,
+		"collections": collections_total,
 		"achievement_percent": achievement,
 		"status": status_band(achievement),
 	}
@@ -1971,8 +1978,6 @@ def build_monthly_sales_report(vans, reports, today, start, end, company="", div
 		payload["notes"].append(
 			f"{drafts['count']} draft report{'s' if drafts['count'] != 1 else ''} included, sales {_plain_money(drafts['sales'])}."
 		)
-	if unset:
-		payload["notes"].append(f"{len(unset)} van{'s' if len(unset) != 1 else ''} have no target set for this period.")
 	return payload
 
 
@@ -2076,7 +2081,18 @@ def monthly_report_export(report) -> tuple:
 	totals = (report or {}).get("totals") or {}
 	target = "Not set" if totals.get("monthly_target") is None else totals.get("monthly_target")
 	percent = "" if totals.get("achievement_percent") is None else totals.get("achievement_percent")
-	data.append(["TOTAL", "", totals.get("days_worked"), totals.get("sales"), "", target, percent, (totals.get("status") or {}).get("label") or ""])
+	data.append(
+		[
+			"TOTAL",
+			"",
+			totals.get("days_worked"),
+			totals.get("sales"),
+			totals.get("collections") if totals.get("collections") is not None else "",
+			target,
+			percent,
+			(totals.get("status") or {}).get("label") or "",
+		]
+	)
 	return columns, data
 
 
@@ -2087,7 +2103,14 @@ def rows_to_html(title, columns, data) -> str:
 		cells = "".join(f"<td>{clean(cell)}</td>" for cell in row)
 		body.append(f"<tr>{cells}</tr>")
 	return (
-		f"<!DOCTYPE html><html><head><title>{clean(title)}</title></head><body>"
-		f"<h1>{clean(title)}</h1><table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+		f"<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+		f"<title>{clean(title)}</title>"
+		"<style>html,body{margin:0;}body{padding:12px;box-sizing:border-box;}"
+		".export-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;}"
+		"table{border-collapse:collapse;width:100%;}"
+		"th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;}"
+		"@media (max-width:799px){table{font-size:11px;}th,td{padding:3px 4px;}}</style>"
+		f"</head><body><h1>{clean(title)}</h1><div class=\"export-wrap\">"
+		f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
 		"<p>Print this page to save a PDF.</p></body></html>"
 	)

@@ -125,6 +125,9 @@
 					label: __("Van"),
 					default: seed.van || "",
 					read_only: seed.van ? 1 : 0,
+					get_query() {
+						return { filters: { hidden: 0 } };
+					},
 				},
 				{ fieldname: "preview", fieldtype: "HTML" },
 			],
