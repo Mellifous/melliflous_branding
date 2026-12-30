@@ -130,6 +130,18 @@ def may_edit(user, email, roles) -> bool:
 	return van_access(user, email, roles) in {"delete", "edit"}
 
 
+TARGET_MANAGER_ROLES = frozenset(
+	{"System Manager", "Sales Manager", "Van Manager", "Distributor & Van Manager"}
+)
+
+
+def can_set_van_targets(user, email, roles) -> bool:
+	"""Owner and managers may set monthly van and person targets. Other roles may not."""
+	if clean(user) == "Administrator" or SEED_OWNER_EMAIL in person_blob(user, email):
+		return True
+	return bool(TARGET_MANAGER_ROLES & {clean(role) for role in roles or []})
+
+
 def _same_person(aliases, *names) -> bool:
 	keys = {clean(value).casefold() for value in aliases or [] if clean(value)}
 	if not keys:
@@ -581,6 +593,57 @@ def sr_leaderboard(reports, start, end) -> list:
 		slot["days"] += 1
 	rows = list(bucket.values())
 	rows.sort(key=lambda row: (-row["sales"], row["worked_by"]))
+	return rows
+
+
+def apply_person_targets(leaderboard, monthly_targets, start, end) -> list:
+	"""Replace a person's summed daily targets when a monthly person target exists."""
+	_van_map, people = index_monthly_targets(monthly_targets, start)
+	month_days = calendar_days_in_month(start)
+	range_days = target_day_count(start, end)
+	full_month = period_is_calendar_month(start, end)
+	seen = set()
+	rows = []
+	for row in leaderboard or []:
+		item = dict(row)
+		name = clean(item.get("worked_by")) or "Unassigned"
+		seen.add(name.casefold())
+		stored = people.get(name.casefold())
+		if stored is not None:
+			daily = derived_daily_target(stored, month_days)
+			item["target"] = money(stored) if full_month else monthly_target_amount(daily, range_days)
+			item["target_basis"] = "monthly"
+		else:
+			item["target_basis"] = "daily"
+		item["achievement_percent"] = achievement_percent(item.get("sales"), item.get("target"))
+		rows.append(item)
+	for key, amount in people.items():
+		if key in seen:
+			continue
+		daily = derived_daily_target(amount, month_days)
+		target = money(amount) if full_month else monthly_target_amount(daily, range_days)
+		rows.append(
+			{
+				"worked_by": key,
+				"sales": 0.0,
+				"days": 0,
+				"target": target,
+				"target_basis": "monthly",
+				"achievement_percent": achievement_percent(0, target),
+			}
+		)
+	# Keep the original display name for people who already worked.
+	for row in rows:
+		stored_name = None
+		for target_row in monthly_targets or []:
+			person = clean(target_row.get("person"))
+			if person and person.casefold() == clean(row.get("worked_by")).casefold():
+				stored_name = person
+				break
+		if stored_name and clean(row.get("worked_by")).casefold() == stored_name.casefold():
+			if row.get("days") == 0 and money(row.get("sales")) == 0:
+				row["worked_by"] = stored_name
+	rows.sort(key=lambda row: (-money(row.get("sales")), clean(row.get("worked_by"))))
 	return rows
 
 
@@ -1107,17 +1170,18 @@ def _report_totals(rows) -> dict:
 	}
 
 
-def assemble_dashboard(vans, reports, invoices, beats, transfers, today, start, end) -> dict:
+def assemble_dashboard(vans, reports, invoices, beats, transfers, today, start, end, monthly_targets=None) -> dict:
 	"""Dashboard for any period, including a fleet with no daily reports yet."""
 	vans = [plain_row(row) for row in vans or []]
 	reports = [plain_row(row) for row in reports or []]
 	invoices = [plain_row(row) for row in invoices or []]
 	beats = [plain_row(row) for row in beats or []]
 	transfers = [plain_row(row) for row in transfers or []]
+	monthly_targets = [plain_row(row) for row in monthly_targets or []]
 	payload = empty_dashboard()
 	payload["overview"] = fleet_overview(vans, reports, today, start, end)
 	payload["vans"] = vans
-	payload["leaderboard"] = sr_leaderboard(reports, start, end)
+	payload["leaderboard"] = apply_person_targets(sr_leaderboard(reports, start, end), monthly_targets, start, end)
 	payload["collections"] = collections_summary(reports, start, end)
 	payload["beats"] = beat_status(beats, reports, today)
 	payload["exceptions"] = exceptions(vans, reports, start, end, today)
@@ -1131,7 +1195,9 @@ def assemble_dashboard(vans, reports, invoices, beats, transfers, today, start, 
 	}
 	payload["reported_vs_invoiced"] = reported_vs_invoiced(reports, invoices, start, end)
 	try:
-		payload["monthly_report"] = build_monthly_sales_report(vans, reports, today, start, end)
+		payload["monthly_report"] = build_monthly_sales_report(
+			vans, reports, today, start, end, monthly_targets=monthly_targets
+		)
 	except Exception:
 		payload["monthly_report"] = empty_monthly_sales_report(today, start, end)
 	return payload
@@ -1157,6 +1223,193 @@ def monthly_target_amount(daily_target, days) -> float:
 	if count <= 0:
 		return 0.0
 	return money(money(daily_target) * count)
+
+
+def derived_daily_target(monthly_amount, days_in_month) -> float:
+	"""Monthly amount divided by calendar days. Zero days stay zero."""
+	days = whole(days_in_month)
+	if days <= 0:
+		return 0.0
+	return money(money(monthly_amount) / days)
+
+
+def month_key(value) -> str:
+	day = as_date(value)
+	if not day:
+		return ""
+	return f"{day.year:04d}-{day.month:02d}"
+
+
+def month_start(value):
+	day = as_date(value)
+	if not day:
+		return None
+	return day.replace(day=1)
+
+
+def previous_month_start(value):
+	start = month_start(value)
+	if not start:
+		return None
+	if start.month == 1:
+		return start.replace(year=start.year - 1, month=12)
+	return start.replace(month=start.month - 1)
+
+
+def unique_target_key(company, month, van="", person="") -> str:
+	subject = f"van:{clean(van)}" if clean(van) else f"person:{clean(person).casefold()}"
+	return f"{clean(company)}|{month_key(month)}|{subject}"
+
+
+def prepare_monthly_target_row(row) -> dict:
+	"""Validate one stored monthly target. Company, month, and van or person are required."""
+	company = clean((row or {}).get("company"))
+	month = month_start((row or {}).get("month"))
+	kind = clean((row or {}).get("target_kind")) or ("Person" if clean((row or {}).get("person")) and not clean((row or {}).get("van")) else "Van")
+	van = clean((row or {}).get("van"))
+	person = clean((row or {}).get("person"))
+	if not company:
+		raise VanError("Choose a company.")
+	if not month:
+		raise VanError("Choose a month.")
+	if kind not in {"Van", "Person"}:
+		raise VanError("Choose Van or Person.")
+	if kind == "Van":
+		if not van:
+			raise VanError("Choose a van.")
+		person = ""
+	else:
+		if not person:
+			raise VanError("Choose a person.")
+		van = ""
+	amount = money((row or {}).get("amount"))
+	if amount < 0:
+		raise VanError("A monthly target cannot be negative.")
+	return {
+		"company": company,
+		"month": month.isoformat(),
+		"target_kind": kind,
+		"van": van,
+		"person": person,
+		"amount": amount,
+		"unique_key": unique_target_key(company, month, van, person),
+	}
+
+
+def duplicate_target_problem(rows) -> str:
+	seen = set()
+	for row in rows or []:
+		try:
+			key = prepare_monthly_target_row(row)["unique_key"]
+		except VanError as exc:
+			return str(exc)
+		if key in seen:
+			return "A monthly target already exists for this company, month, and van or person."
+		seen.add(key)
+	return ""
+
+
+def index_monthly_targets(rows, month) -> tuple:
+	"""Van code -> amount, and person casefold -> amount, for one month."""
+	wanted = month_key(month)
+	vans = {}
+	people = {}
+	for row in rows or []:
+		if wanted and month_key(row.get("month")) != wanted:
+			continue
+		amount = money(row.get("amount"))
+		van = clean(row.get("van"))
+		person = clean(row.get("person"))
+		kind = clean(row.get("target_kind"))
+		if van and kind != "Person":
+			vans[van] = amount
+		elif person:
+			people[person.casefold()] = amount
+	return vans, people
+
+
+def resolve_van_period_target(van, monthly_by_van, start, end) -> dict:
+	"""Use the stored monthly amount when present, otherwise daily_target × days."""
+	code = clean((van or {}).get("code") or (van or {}).get("name"))
+	range_days = target_day_count(start, end)
+	month_days = calendar_days_in_month(start)
+	if code and monthly_by_van and code in monthly_by_van:
+		stored = money(monthly_by_van.get(code))
+		daily = derived_daily_target(stored, month_days)
+		period = money(stored) if period_is_calendar_month(start, end) else monthly_target_amount(daily, range_days)
+		return {
+			"monthly_target": period,
+			"daily_target": daily,
+			"basis": "monthly",
+			"stored_monthly": stored,
+		}
+	daily = money((van or {}).get("daily_target"))
+	return {
+		"monthly_target": monthly_target_amount(daily, range_days),
+		"daily_target": daily,
+		"basis": "daily",
+		"stored_monthly": None,
+	}
+
+
+def copy_last_month_amounts(current_rows, previous_rows) -> list:
+	"""Prefill blank current amounts from last month. Existing typed values stay."""
+	previous_vans, previous_people = index_monthly_targets(previous_rows, None)
+	# index_monthly_targets with month None skips the month filter because wanted is "".
+	filled = []
+	for row in current_rows or []:
+		item = dict(row)
+		if item.get("amount") not in (None, ""):
+			filled.append(item)
+			continue
+		van = clean(item.get("van"))
+		person = clean(item.get("person"))
+		if van and van in previous_vans:
+			item["amount"] = previous_vans[van]
+			item["copied"] = 1
+		elif person and person.casefold() in previous_people:
+			item["amount"] = previous_people[person.casefold()]
+			item["copied"] = 1
+		filled.append(item)
+	return filled
+
+
+def target_sheet_rows(vans, people, current_targets, previous_targets=None) -> dict:
+	"""Month sheet for every van, plus optional person rows."""
+	current_vans, current_people = index_monthly_targets(current_targets, None)
+	van_rows = []
+	for van in vans or []:
+		code = clean(van.get("code") or van.get("name"))
+		if not code:
+			continue
+		amount = current_vans.get(code)
+		van_rows.append(
+			{
+				"van": code,
+				"sr_name": clean(van.get("dedicated_sr")) or "Unassigned",
+				"amount": amount,
+				"fallback_daily": money(van.get("daily_target")),
+				"has_monthly": amount is not None,
+			}
+		)
+	person_rows = []
+	seen = set()
+	for name in people or []:
+		person = clean(name)
+		if not person or person.casefold() in seen:
+			continue
+		seen.add(person.casefold())
+		amount = current_people.get(person.casefold())
+		person_rows.append({"person": person, "amount": amount, "has_monthly": amount is not None})
+	for key, amount in current_people.items():
+		if key in seen:
+			continue
+		person_rows.append({"person": key, "amount": amount, "has_monthly": True})
+	sheet = {"vans": van_rows, "people": person_rows}
+	if previous_targets is not None:
+		sheet["vans"] = copy_last_month_amounts(van_rows, previous_targets)
+		sheet["people"] = copy_last_month_amounts(person_rows, previous_targets)
+	return sheet
 
 
 def achievement_percent(sales, target):
@@ -1395,7 +1648,7 @@ def sr_split_for_van(van, reports) -> dict:
 	}
 
 
-def build_monthly_sales_report(vans, reports, today, start, end, company="", division="") -> dict:
+def build_monthly_sales_report(vans, reports, today, start, end, company="", division="", monthly_targets=None) -> dict:
 	"""Monthly (or custom-range) sales report from vans and daily reports already loaded."""
 	start_d, end_d = as_date(start), as_date(end)
 	as_of = report_as_of(today, start_d, end_d)
@@ -1426,6 +1679,7 @@ def build_monthly_sales_report(vans, reports, today, start, end, company="", div
 	rows = []
 	daily_target_total = 0.0
 	pro_rata_target = 0.0
+	monthly_by_van, _people = index_monthly_targets(monthly_targets, start_d)
 	for van in vans or []:
 		code = clean(van.get("code") or van.get("name"))
 		if not code:
@@ -1442,9 +1696,10 @@ def build_monthly_sales_report(vans, reports, today, start, end, company="", div
 		days_missed = max(elapsed - days_worked, 0)
 		counters = sum(whole(row.get("counters_visited")) for row in van_reports)
 		productive = sum(whole(row.get("productive_counters")) for row in van_reports)
-		daily = money(van.get("daily_target"))
+		resolved = resolve_van_period_target(van, monthly_by_van, start_d, end_d)
+		daily = resolved["daily_target"]
 		daily_target_total = money(daily_target_total + daily)
-		month_target = monthly_target_amount(daily, target_days)
+		month_target = resolved["monthly_target"]
 		percent = achievement_percent(sales, month_target)
 		pro_rata = pro_rata_percent(sales, daily, days_worked)
 		pro_rata_target = money(pro_rata_target + monthly_target_amount(daily, days_worked))
@@ -1494,6 +1749,7 @@ def build_monthly_sales_report(vans, reports, today, start, end, company="", div
 				"collections": collections,
 				"daily_target": daily,
 				"monthly_target": month_target,
+				"target_basis": resolved["basis"],
 				"days_worked": days_worked,
 				"days_missed": days_missed,
 				"counters": counters,
@@ -1544,19 +1800,31 @@ def monthly_report_notes(report) -> list:
 	"""Short notes generated from the live figures. No stored commentary."""
 	notes = []
 	days = whole((report or {}).get("calendar_days"))
-	vans = whole((report or {}).get("van_count"))
-	target = money(((report or {}).get("kpis") or {}).get("monthly_target"))
 	kind = clean((report or {}).get("range_kind")) or "month"
-	if kind == "month":
+	monthly_used = [clean(row.get("van")) for row in (report or {}).get("rows") or [] if row.get("target_basis") == "monthly"]
+	fallback_used = [clean(row.get("van")) for row in (report or {}).get("rows") or [] if row.get("target_basis") != "monthly"]
+	if monthly_used:
 		notes.append(
-			f"Monthly target = daily target × {days} calendar days "
-			f"({_plain_money(target)} total across {vans} van{'s' if vans != 1 else ''})."
+			"Monthly targets set for this month are used for "
+			+ ", ".join(monthly_used[:4])
+			+ ("…" if len(monthly_used) > 4 else "")
+			+ f". Daily target = monthly ÷ {days} calendar days. "
+			"Pro-rata = monthly ÷ days in month × days worked."
 		)
-	else:
-		notes.append(
-			f"Period target = daily target × {days} day{'s' if days != 1 else ''} in the selected range "
-			f"({_plain_money(target)} total across {vans} van{'s' if vans != 1 else ''})."
+	if fallback_used:
+		fallback_total = money(
+			sum(money(row.get("monthly_target")) for row in (report or {}).get("rows") or [] if row.get("target_basis") != "monthly")
 		)
+		if kind == "month":
+			notes.append(
+				f"Vans with no monthly target fall back to daily target × {days} calendar days "
+				f"({_plain_money(fallback_total)} across {len(fallback_used)} van{'s' if len(fallback_used) != 1 else ''})."
+			)
+		else:
+			notes.append(
+				f"Vans with no monthly target fall back to daily target × {days} day{'s' if days != 1 else ''} "
+				f"in the selected range ({_plain_money(fallback_total)} across {len(fallback_used)} van{'s' if len(fallback_used) != 1 else ''})."
+			)
 	pro_bits = []
 	for row in (report or {}).get("rows") or []:
 		pro = row.get("pro_rata_percent")

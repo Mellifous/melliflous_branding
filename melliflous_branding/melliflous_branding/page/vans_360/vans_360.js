@@ -36,6 +36,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 			? '<button type="button" class="vans-btn vans-btn-solid" data-act="receive">Receive payment</button>'
 			: "") +
 		'<button type="button" class="vans-btn vans-btn-solid" data-act="cash">+ Cash Transfer</button>' +
+		'<button type="button" class="vans-btn vans-btn-solid vans-set-targets" data-act="targets" hidden>Set Targets</button>' +
 		'<button type="button" class="vans-btn" data-act="excel">Excel</button>' +
 		'<button type="button" class="vans-btn" data-act="pdf">PDF</button>' +
 		'<a class="vans-text-link" href="/desk/melliflous-branding/van">Van list</a>' +
@@ -142,6 +143,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 			else if (act.dataset.act === "cash") frappe.new_doc("Cash Transfer");
 			else if (act.dataset.act === "excel") download("csv");
 			else if (act.dataset.act === "pdf") download("html");
+			else if (act.dataset.act === "targets") openTargetSheet(state);
 			return;
 		}
 		const preset = event.target.closest("[data-preset]");
@@ -302,6 +304,10 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		if (state.custom && state.customStart && state.customEnd) load();
 	});
 
+	state.reload = function () {
+		load();
+	};
+
 	function load() {
 		const id = ++requestId;
 		if (state.custom && state.customStart && state.customEnd) {
@@ -332,6 +338,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 					state.data = data || {};
 					draw(results, state.data, state);
 					paintHeader(root.querySelector(".vans-exec"), state, state.data);
+					showTargetButton(root, state.data);
 					markVanTasks(results, state);
 				},
 				60000
@@ -353,6 +360,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 				state.data = (response && response.message) || {};
 				draw(results, state.data, state);
 				paintHeader(root.querySelector(".vans-exec"), state, state.data);
+				showTargetButton(root, state.data);
 				markVanTasks(results, state);
 			},
 			error() {
@@ -515,6 +523,128 @@ function ensureHisabUi() {
 	document.head.appendChild(link);
 }
 
+function showTargetButton(root, data) {
+	const button = root && root.querySelector(".vans-set-targets");
+	if (!button) return;
+	if (data && data.can_set_targets) button.removeAttribute("hidden");
+	else button.setAttribute("hidden", "");
+}
+
+function selectedMonth(state) {
+	const start = (state && (state.start || state.anchor)) || todayISO();
+	return String(start).slice(0, 7) + "-01";
+}
+
+function openTargetSheet(state, copyLast) {
+	if (!state || !state.company) {
+		if (window.frappe && frappe.msgprint) frappe.msgprint(__("Choose a company first."));
+		return;
+	}
+	frappe.call({
+		method: "melliflous_branding.van_records.van_target_sheet",
+		args: {
+			company: state.company,
+			division: state.division || "",
+			month: selectedMonth(state),
+			copy_last: copyLast ? 1 : 0,
+		},
+		callback(response) {
+			drawTargetSheet(state, (response && response.message) || {});
+		},
+	});
+}
+
+function drawTargetSheet(state, sheet) {
+	const existing = document.querySelector(".vans-target-sheet");
+	if (existing) existing.remove();
+	const overlay = document.createElement("div");
+	overlay.className = "vans-target-sheet";
+	overlay.setAttribute("role", "dialog");
+	overlay.setAttribute("aria-label", "Set Targets");
+	const vans = (sheet.vans || [])
+		.map(
+			(row) =>
+				'<label class="vans-target-row"><span><strong>' +
+				esc(row.van || "—") +
+				"</strong><small>" +
+				esc(row.sr_name || "Unassigned") +
+				(row.has_monthly ? "" : " · fallback daily " + rupee(row.fallback_daily, false)) +
+				"</small></span>" +
+				'<input type="number" min="0" step="1" inputmode="decimal" data-target-van="' +
+				esc(row.van || "") +
+				'" value="' +
+				esc(row.amount == null ? "" : String(row.amount)) +
+				'" aria-label="' +
+				esc((row.van || "Van") + " monthly target") +
+				'"></label>'
+		)
+		.join("");
+	const people = (sheet.people || [])
+		.map(
+			(row) =>
+				'<label class="vans-target-row"><span><strong>' +
+				esc(row.person || "—") +
+				"</strong><small>Person target</small></span>" +
+				'<input type="number" min="0" step="1" inputmode="decimal" data-target-person="' +
+				esc(row.person || "") +
+				'" value="' +
+				esc(row.amount == null ? "" : String(row.amount)) +
+				'" aria-label="' +
+				esc((row.person || "Person") + " monthly target") +
+				'"></label>'
+		)
+		.join("");
+	overlay.innerHTML =
+		'<div class="vans-target-card">' +
+		'<div class="vans-target-head"><h2>Set Targets</h2>' +
+		'<button type="button" class="vans-btn" data-target-close>Close</button></div>' +
+		"<p>" +
+		esc((sheet.company || state.company || "") + " · " + (sheet.month || selectedMonth(state))) +
+		". Type one monthly amount per van. Daily target is monthly ÷ calendar days.</p>" +
+		'<div class="vans-target-actions">' +
+		'<button type="button" class="vans-btn" data-target-copy>Copy last month</button>' +
+		'<button type="button" class="vans-btn vans-btn-solid" data-target-save>Save</button>' +
+		"</div>" +
+		"<h3>Vans</h3>" +
+		(vans || '<p class="vans-empty">No vans in this company.</p>') +
+		"<h3>People</h3>" +
+		(people || '<p class="vans-empty">No sales officers or SRs to target yet.</p>') +
+		"</div>";
+	overlay.addEventListener("click", (event) => {
+		if (event.target === overlay || event.target.closest("[data-target-close]")) {
+			overlay.remove();
+			return;
+		}
+		if (event.target.closest("[data-target-copy]")) {
+			openTargetSheet(state, true);
+			return;
+		}
+		if (event.target.closest("[data-target-save]")) {
+			saveTargetSheet(state, overlay);
+		}
+	});
+	document.body.appendChild(overlay);
+}
+
+function saveTargetSheet(state, overlay) {
+	const vans = Array.from(overlay.querySelectorAll("[data-target-van]")).map((input) => ({
+		van: input.dataset.targetVan,
+		amount: input.value === "" ? "" : input.value,
+	}));
+	const people = Array.from(overlay.querySelectorAll("[data-target-person]")).map((input) => ({
+		person: input.dataset.targetPerson,
+		amount: input.value === "" ? "" : input.value,
+	}));
+	frappe.call({
+		method: "melliflous_branding.van_records.save_van_monthly_targets",
+		args: { company: state.company, month: selectedMonth(state), vans: vans, people: people },
+		callback() {
+			overlay.remove();
+			if (typeof state.reload === "function") state.reload();
+		},
+	});
+}
+
 function isDeskAdmin() {
 	try {
 		if (!window.frappe) return false;
@@ -595,8 +725,9 @@ function draw(host, data, scope) {
 		safeHtml("Leaderboard", () =>
 			sectionBlock("Leaderboard", "M4 18V6M10 18V10M16 18V4M22 18H2", true, data.leaderboard, [
 				{ label: "Salesperson", text: (row) => row.worked_by || "—" },
-				{ label: "Sales", text: (row) => rupee(row.sales, true) },
+				{ label: "Achieved", text: (row) => rupee(row.sales, true) },
 				{ label: "Target", text: (row) => rupee(row.target, true) },
+				{ label: "%", text: (row) => (row.achievement_percent == null ? "—" : pct(row.achievement_percent)) },
 				{ label: "Days Worked", text: (row) => String(row.days ?? 0) },
 			], (row) => (row.worked_by && row.worked_by !== "Unassigned" ? attr("data-person", row.worked_by) : listAttrs(span, "Van Daily Report", "date")))
 		) +
@@ -1366,6 +1497,51 @@ const VANS_CSS = `
 .vans-actions, .vans-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .vans-actions .vans-btn { flex: 1 1 calc(50% - 8px); }
 .vans-actions { margin-bottom: 12px; }
+.vans-set-targets[hidden] { display: none !important; }
+.vans-target-sheet {
+	position: fixed;
+	inset: 0;
+	z-index: 40;
+	background: rgba(28, 25, 23, 0.45);
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+	padding: 12px;
+}
+.vans-target-card {
+	width: min(640px, 100%);
+	max-height: 92vh;
+	overflow: auto;
+	background: #fffaf3;
+	border-radius: 16px 16px 12px 12px;
+	padding: 14px;
+	box-shadow: 0 12px 32px rgba(28, 25, 23, 0.2);
+}
+.vans-target-head, .vans-target-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.vans-target-head h2, .vans-target-card h3 { margin: 8px 0; }
+.vans-target-card p { margin: 8px 0; color: #57534e; }
+.vans-target-row {
+	display: grid;
+	grid-template-columns: 1fr minmax(7rem, 9rem);
+	gap: 8px;
+	align-items: center;
+	min-height: 52px;
+	padding: 8px 0;
+	border-bottom: 1px solid #ead9c8;
+}
+.vans-target-row small { display: block; color: #78716c; font-weight: 600; }
+.vans-target-row input {
+	min-height: 44px;
+	width: 100%;
+	font-size: 16px;
+	border: 1px solid #d6d3d1;
+	border-radius: 12px;
+	padding: 0 10px;
+}
+@media (min-width: 800px) {
+	.vans-target-sheet { align-items: center; }
+	.vans-target-card { border-radius: 16px; }
+}
 .vans-btn, .vans-filter-toggle {
 	min-height: 44px;
 	padding: 0 14px;
