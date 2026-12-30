@@ -54,6 +54,8 @@ class TestVans(unittest.TestCase):
 		rows = seed_vans()
 		codes = [row["code"] for row in rows]
 		self.assertEqual(codes, ["V01", "V02", "V03", "V10", "V11", "V12", "V13"])
+		records = (Path(__file__).resolve().parents[1] / "van_records.py").read_text()
+		self.assertNotIn("_seed_van_rows()", records.split("def ensure_vans", 1)[1].split("\ndef ", 1)[0])
 		self.assertEqual(rows[0]["area"], "Motihari")
 		self.assertEqual(rows[0]["daily_target"], 6500)
 		self.assertEqual(rows[3]["daily_target"], 8000)

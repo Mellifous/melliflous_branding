@@ -56,9 +56,9 @@ class TestVanMonthlyTargets(unittest.TestCase):
 		self.assertEqual(derived_daily_target(5000, 0), 0)
 		van = _van("NORTH VAN", 1000, "Priya Shah")
 		fallback = resolve_van_period_target(van, {}, "2026-11-01", "2026-11-30")
-		self.assertEqual(fallback["basis"], "daily")
-		self.assertEqual(fallback["monthly_target"], 30000)
-		self.assertEqual(fallback["daily_target"], 1000)
+		self.assertEqual(fallback["basis"], "not_set")
+		self.assertIsNone(fallback["monthly_target"])
+		self.assertEqual(fallback["target_label"], "Not set")
 		monthly = resolve_van_period_target(van, {"NORTH VAN": 45000}, "2026-11-01", "2026-11-30")
 		self.assertEqual(monthly["basis"], "monthly")
 		self.assertEqual(monthly["monthly_target"], 45000)
@@ -89,10 +89,10 @@ class TestVanMonthlyTargets(unittest.TestCase):
 		self.assertEqual(north["monthly_target"], 30000)
 		self.assertEqual(north["daily_target"], 1000)
 		self.assertEqual(north["pro_rata_percent"], 150.0)
-		self.assertEqual(south["target_basis"], "daily")
-		self.assertEqual(south["monthly_target"], 30000)
-		self.assertTrue(any("Monthly targets set for this month" in note and "NORTH VAN" in note for note in report["notes"]))
-		self.assertTrue(any("fall back to daily target" in note for note in report["notes"]))
+		self.assertEqual(south["target_basis"], "not_set")
+		self.assertIsNone(south["monthly_target"])
+		self.assertTrue(any("NORTH VAN" in note for note in report["notes"]))
+		self.assertTrue(any("no target set" in note for note in report["notes"]))
 
 	def test_person_targets_show_on_the_leaderboard(self):
 		reports = [

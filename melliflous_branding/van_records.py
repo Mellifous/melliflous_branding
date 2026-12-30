@@ -50,10 +50,13 @@ from melliflous_branding.vans import (
 	report_figures,
 	report_name,
 	report_table,
+	monthly_report_export,
 	reported_vs_invoiced,
 	rows_to_csv,
 	rows_to_html,
 	seed_vans,
+	should_prefill_worked_by,
+	van_is_hidden,
 	sees_division,
 	sr_leaderboard,
 	stock_action,
@@ -122,7 +125,6 @@ def ensure_vans() -> None:
 			frappe.get_doc({"doctype": "Role", **row}).insert(ignore_permissions=True)
 	_ensure_van_fields()
 	_allow_van_rename()
-	_seed_van_rows()
 	_grant_named_users()
 	hide_retired_links()
 
@@ -202,7 +204,7 @@ def prepare_report(doc) -> None:
 		doc.division = van.division
 		if not doc.target:
 			doc.target = van.daily_target
-		if not doc.worked_by and van.dedicated_sr:
+		if should_prefill_worked_by(doc.is_new(), doc.date, today(), doc.worked_by) and van.dedicated_sr:
 			doc.worked_by = van.dedicated_sr
 		if not doc.sales_officer and van.sales_officer:
 			doc.sales_officer = van.sales_officer
@@ -403,6 +405,9 @@ def _division_query(user, doctype) -> str:
 		base = "1=0"
 	else:
 		base = ""
+	if doctype == "Van" and frappe.db.has_column("Van", "hidden"):
+		hidden = "ifnull(`tabVan`.`hidden`, 0) = 0"
+		base = merge_conditions(base, hidden)
 	return merge_conditions(base, doctype_condition(user, doctype))
 
 
@@ -518,9 +523,13 @@ def vans_dashboard(company=None, division=None, preset="MTD", start=None, end=No
 	except Exception:
 		transfers = []
 	try:
-		monthly_targets = _monthly_targets(company, start_d)
+		monthly_targets = _monthly_targets(company, start_d, end_d)
 	except Exception:
 		monthly_targets = []
+	from melliflous_branding.vans import vans_for_period
+
+	vans = vans_for_period(vans, reports, start_d, end_d)
+	codes = [clean_code(row) for row in vans if clean_code(row)]
 	payload = assemble_dashboard(vans, reports, invoices, beats, transfers, day, start_d, end_d, monthly_targets)
 	try:
 		cash_reports, cash_transfers = van_cash_rows(company, division, codes)
@@ -602,14 +611,15 @@ def _require_target_manager() -> None:
 		frappe.throw(_("You cannot set van targets."), frappe.PermissionError)
 
 
-def _monthly_targets(company, month):
+def _monthly_targets(company, month, end=None):
 	"""Load stored monthly targets for the report. Readers see the figures, not the form."""
 	if not frappe.db.table_exists("Van Monthly Target"):
 		return []
 	start = month_start(month)
 	if not start:
 		return []
-	filters = {"month": start.isoformat()}
+	last = month_start(end or month) or start
+	filters = {"month": ["between", [start.isoformat(), last.isoformat()]]}
 	if company:
 		filters["company"] = company
 	try:
@@ -656,10 +666,20 @@ def van_target_sheet(company=None, month=None, division=None, copy_last=0):
 	start = month_start(month or today())
 	if not start:
 		frappe.throw(_("Choose a month."))
-	vans = [plain_row(row) for row in _vans(company, division, None)]
+	vans = [plain_row(row) for row in _vans(company, division, None) if not van_is_hidden(row)]
 	codes = [clean_code(row) for row in vans if clean_code(row)]
 	end = start.replace(day=calendar_days_in_month_safe(start))
-	reports = _reports(codes, start, end) if codes else []
+	reports = []
+	if codes and frappe.db.table_exists("Van Daily Report"):
+		try:
+			reports = frappe.get_all(
+				"Van Daily Report",
+				filters={"van": ["in", codes], "date": ["between", [start.isoformat(), end.isoformat()]], "docstatus": ["in", [0, 1]]},
+				fields=["worked_by"],
+				limit=2000,
+			)
+		except Exception:
+			reports = []
 	current = _monthly_targets(company, start)
 	previous = _monthly_targets(company, previous_month_start(start)) if cint(copy_last) else None
 	sheet = target_sheet_rows(vans, _sheet_people(vans, reports), current, previous)
@@ -697,6 +717,10 @@ def save_van_monthly_targets(company=None, month=None, vans=None, people=None):
 		if row.get("amount") in (None, ""):
 			_clear_monthly_target(company, start, van=clean(row.get("van")))
 			continue
+		van_name = clean(row.get("van"))
+		van_company = frappe.db.get_value("Van", van_name, "company") if van_name and frappe.db.exists("Van", van_name) else ""
+		if van_company and van_company != company:
+			frappe.throw(_("That van belongs to another company."))
 		rows.append(
 			{
 				"company": company,
@@ -784,11 +808,17 @@ def _vans(company, division, van):
 	if not frappe.db.table_exists("Van"):
 		return []
 	fields = ["name", "code", "area", "van_type", "status", "daily_target", "company", "division", "warehouse", "distributor"]
+	if frappe.db.has_column("Van", "hidden"):
+		fields.append("hidden")
 	if frappe.db.has_column("Van", "dedicated_sr"):
 		fields.append("dedicated_sr")
 	if frappe.db.has_column("Van", "sales_officer"):
 		fields.append("sales_officer")
-	return frappe.get_list(
+	# Hidden vans stay readable here so a period with their sales can still show them.
+	# Pickers use the permission query, which leaves hidden vans out.
+	if company:
+		filters["company"] = company
+	return frappe.get_all(
 		"Van",
 		filters=filters,
 		fields=fields,
@@ -1120,6 +1150,17 @@ def van_report_download(kind="Detailed sales", company=None, division=None, pres
 		)
 	beats = _beats(codes)
 	transfers = _transfers(company, division, start_d, end_d)
+	if clean(kind).lower() in {"monthly", "monthly report", "van 360"}:
+		from melliflous_branding.vans import monthly_report_export, vans_for_period
+
+		targets = _monthly_targets(company, start_d, end_d)
+		visible = vans_for_period([plain_row(row) for row in vans], reports, start_d, end_d)
+		report = build_monthly_sales_report(visible, reports, today(), start_d, end_d, company or "", division or "", targets)
+		columns, data = monthly_report_export(report)
+		title = f"{report.get('title')} · {report.get('period_label')}"
+		if (file_format or "").lower() == "html":
+			return {"filename": "vans-monthly.html", "body": rows_to_html(title, columns, data)}
+		return {"filename": "vans-monthly.csv", "body": rows_to_csv(columns, data)}
 	columns, data = report_table(kind, reports, vans, beats, transfers, today())
 	if (file_format or "").lower() == "html":
 		return {"filename": "vans.html", "body": rows_to_html(kind, columns, data)}

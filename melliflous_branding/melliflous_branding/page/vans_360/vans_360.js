@@ -121,6 +121,9 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		fieldname: "van",
 		fieldtype: "Link",
 		options: "Van",
+		get_query() {
+			return { filters: { hidden: 0 } };
+		},
 		label: __("All vans"),
 		change: onVan,
 		onchange: onVan,
@@ -433,7 +436,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		frappe.call({
 			method: "melliflous_branding.van_records.van_report_download",
 			args: {
-				kind: "Detailed sales",
+				kind: "Monthly report",
 				company: state.company,
 				division: state.division,
 				preset: "Custom",
@@ -540,6 +543,7 @@ function openTargetSheet(state, copyLast) {
 		if (window.frappe && frappe.msgprint) frappe.msgprint(__("Choose a company first."));
 		return;
 	}
+	drawTargetSheet(state, { loading: true, company: state.company, month: selectedMonth(state) });
 	frappe.call({
 		method: "melliflous_branding.van_records.van_target_sheet",
 		args: {
@@ -550,6 +554,9 @@ function openTargetSheet(state, copyLast) {
 		},
 		callback(response) {
 			drawTargetSheet(state, (response && response.message) || {});
+		},
+		error() {
+			drawTargetSheet(state, { error: true, company: state.company, month: selectedMonth(state) });
 		},
 	});
 }
@@ -594,6 +601,21 @@ function drawTargetSheet(state, sheet) {
 				'"></label>'
 		)
 		.join("");
+	if (sheet.loading || sheet.error) {
+		overlay.innerHTML =
+			'<div class="vans-target-card">' +
+			'<div class="vans-target-head"><h2>Set Targets</h2>' +
+			'<button type="button" class="vans-btn" data-target-close>Close</button></div>' +
+			"<p>" + esc(sheet.loading ? "Loading targets…" : "Could not load targets.") + "</p>" +
+			(sheet.error ? '<button type="button" class="vans-btn vans-btn-solid" data-target-retry>Retry</button>' : "") +
+			"</div>";
+		overlay.addEventListener("click", (event) => {
+			if (event.target === overlay || event.target.closest("[data-target-close]")) overlay.remove();
+			if (event.target.closest("[data-target-retry]")) openTargetSheet(state, false);
+		});
+		document.body.appendChild(overlay);
+		return;
+	}
 	overlay.innerHTML =
 		'<div class="vans-target-card">' +
 		'<div class="vans-target-head"><h2>Set Targets</h2>' +
@@ -719,15 +741,15 @@ function draw(host, data, scope) {
 			"</div>"
 		: "";
 	host.innerHTML =
-		ownerPrompt +
 		safeHtml("Monthly sales report", () => monthlyReportSection(data, span)) +
+		ownerPrompt +
 		safeHtml("View by", () => reportSection(data, span)) +
 		safeHtml("Leaderboard", () =>
 			sectionBlock("Leaderboard", "M4 18V6M10 18V10M16 18V4M22 18H2", true, data.leaderboard, [
 				{ label: "Salesperson", text: (row) => row.worked_by || "—" },
 				{ label: "Achieved", text: (row) => rupee(row.sales, true) },
-				{ label: "Target", text: (row) => rupee(row.target, true) },
-				{ label: "%", text: (row) => (row.achievement_percent == null ? "—" : pct(row.achievement_percent)) },
+				{ label: "Target", text: (row) => (row.target_basis === "monthly" ? rupee(row.target, true) : "Not set") },
+				{ label: "%", text: (row) => (row.target_basis === "monthly" && row.achievement_percent != null ? pct(row.achievement_percent) : "Not set") },
 				{ label: "Days Worked", text: (row) => String(row.days ?? 0) },
 			], (row) => (row.worked_by && row.worked_by !== "Unassigned" ? attr("data-person", row.worked_by) : listAttrs(span, "Van Daily Report", "date")))
 		) +
@@ -762,15 +784,19 @@ function monthlyReportSection(data, scope) {
 	const totals = report.totals || {};
 	const salesNote = "Collections: " + rupee(kpis.collections, false) +
 		(kpis.collection_percent == null ? "" : " (" + pct(kpis.collection_percent) + ")");
-	const targetNote = rupee(report.daily_target_total, false) + "/day × " + String(report.calendar_days || 0) +
-		" days · " + String(report.van_count || 0) + " vans";
-	const achieveNote = "Pro-rata (days worked): " + (kpis.pro_rata_percent == null ? "—" : pct(kpis.pro_rata_percent));
+	const unsetCount = Number(kpis.vans_without_target || 0);
+	const targetNote = (kpis.monthly_target == null ? "Not set" : "Saved monthly targets") +
+		" · " + String(report.van_count || 0) + " vans" +
+		(unsetCount ? " · " + unsetCount + " with no target" : "");
+	const achieveNote = kpis.achievement_percent == null
+		? "Not set"
+		: "Like for like on vans with a target · pro-rata " + (kpis.pro_rata_percent == null ? "—" : pct(kpis.pro_rata_percent));
 	const daysNote = String(kpis.days_missed || 0) + " days missed · " + indianGroup(Math.round(Number(kpis.counters) || 0)) + " counters";
 	const achieveTone = statusTone(totals.status || statusFromPercent(kpis.achievement_percent));
 	const cards = [
 		monthlyKpi("sales", "Total MTD Sales", rupee(kpis.sales, false), salesNote, "is-sales", scope),
-		monthlyKpi("target", report.range_kind === "month" ? "Monthly Target" : "Period Target", rupee(kpis.monthly_target, false), targetNote, "is-target", scope),
-		monthlyKpi("achievement", "Overall Achievement", kpis.achievement_percent == null ? "—" : pct(kpis.achievement_percent), achieveNote, achieveTone, scope),
+		monthlyKpi("target", report.range_kind === "month" ? "Monthly Target" : "Period Target", kpis.monthly_target == null ? "Not set" : rupee(kpis.monthly_target, false), targetNote, "is-target", scope),
+		monthlyKpi("achievement", "Overall Achievement", kpis.achievement_percent == null ? "Not set" : pct(kpis.achievement_percent), achieveNote, achieveTone, scope),
 		monthlyKpi("days", "Total Van-Days Worked", String(kpis.van_days_worked || 0), daysNote, "is-days", scope),
 	].join("");
 	return (
@@ -818,15 +844,25 @@ function monthlyTable(report, scope) {
 function monthlyRow(row, open) {
 	const status = row.status || {};
 	const tone = statusTone(status);
+	const targetText = row.monthly_target == null || row.target_basis !== "monthly" ? "Not set" : rupee(row.monthly_target, false);
+	const lines = (row.split && row.split.length ? row.split : [{ name: "Unassigned", days: row.days_worked || 0, sales: row.sales || 0, collections: row.collections || 0 }])
+		.map(
+			(line) =>
+				'<span class="vans-sr-line"' + (line.name && line.name !== "Unassigned" ? ' data-person="' + esc(line.name) + '"' : "") + ">" +
+				esc(line.name || "Unassigned") + " · " + esc(String(line.days || 0)) + " days · " + esc(rupee(line.sales, false)) +
+				(line.collections == null ? "" : " · collected " + esc(rupee(line.collections, false))) +
+				"</span>"
+		)
+		.join("");
 	return (
 		'<button type="button" class="vans-monthly-row vans-tap' + (open ? " is-open" : "") + '" data-monthly-van="' + esc(row.key || row.van || "") + '" role="row">' +
-		'<span data-label="Van Name">' + esc(row.van || "—") + "</span>" +
-		'<span data-label="SR Name"' + (row.sr_name && row.sr_name !== "Unassigned" ? ' data-person="' + esc(row.sr_name) + '"' : "") + ">" + esc(row.sr_label || row.sr_name || "Unassigned") + "</span>" +
+		'<span data-label="Van Name">' + esc(row.van || "—") + (row.hidden ? " · hidden" : "") + "</span>" +
+		'<span data-label="SR Name" class="vans-sr-lines">' + lines + "</span>" +
 		'<span data-label="MTD Sales (₹)" class="vans-sales-cell ' + tone + '">' + esc(rupee(row.sales, false)) + "</span>" +
-		'<span data-label="Target for the Month (₹)">' + esc(rupee(row.monthly_target, false)) + "</span>" +
+		'<span data-label="Target for the Month (₹)">' + esc(targetText) + "</span>" +
 		'<span data-label="Working Days">' + esc(String(row.days_worked || 0)) + "</span>" +
-		'<span data-label="% of Target" class="vans-pct-cell ' + tone + '">' + esc(row.achievement_percent == null ? "—" : pct(row.achievement_percent)) + "</span>" +
-		'<span data-label="Status"><span class="vans-status ' + tone + '">' + esc(status.label || "—") + "</span></span>" +
+		'<span data-label="% of Target" class="vans-pct-cell ' + tone + '">' + esc(row.achievement_percent == null ? "Not set" : pct(row.achievement_percent)) + "</span>" +
+		'<span data-label="Status"><span class="vans-status ' + tone + '">' + esc(row.achievement_percent == null ? "Not set" : status.label || "—") + "</span></span>" +
 		"</button>"
 	);
 }
@@ -838,9 +874,9 @@ function monthlyTotalRow(totals) {
 		'<div class="vans-monthly-row is-total" role="row">' +
 		"<span>" + esc(totals.label || "TOTAL") + "</span><span>—</span>" +
 		'<span class="vans-sales-cell">' + esc(rupee(totals.sales, false)) + "</span>" +
-		"<span>" + esc(rupee(totals.monthly_target, false)) + "</span>" +
+		"<span>" + esc(totals.monthly_target == null ? "Not set" : rupee(totals.monthly_target, false)) + "</span>" +
 		"<span>" + esc(String(totals.days_worked || 0)) + "</span>" +
-		'<span class="vans-pct-cell ' + tone + '">' + esc(totals.achievement_percent == null ? "—" : pct(totals.achievement_percent)) + "</span>" +
+		'<span class="vans-pct-cell ' + tone + '">' + esc(totals.achievement_percent == null ? "Not set" : pct(totals.achievement_percent)) + "</span>" +
 		'<span><span class="vans-status ' + tone + '">' + esc(status.label || "—") + "</span></span></div>"
 	);
 }
@@ -1501,7 +1537,8 @@ const VANS_CSS = `
 .vans-target-sheet {
 	position: fixed;
 	inset: 0;
-	z-index: 40;
+	z-index: 1040;
+	padding-top: 64px;
 	background: rgba(28, 25, 23, 0.45);
 	display: flex;
 	align-items: flex-end;
@@ -1676,7 +1713,9 @@ const VANS_CSS = `
 }
 .vans-exec[hidden] { display: none !important; }
 .vans-exec-brand { margin: 0 0 6px; color: #f3d48a; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
-.vans-exec h1 { margin: 0; font-size: 1.45rem; line-height: 1.2; font-weight: 800; }
+.vans-exec h1 { margin: 0; font-size: 1.55rem; line-height: 1.25; font-weight: 800; color: #fff; }
+.vans-sr-lines { display: flex; flex-direction: column; gap: 4px; }
+.vans-sr-line { display: block; font-size: 13px; font-weight: 700; }
 .vans-exec-meta { text-align: right; }
 .vans-exec-company { margin: 0; font-weight: 800; }
 .vans-exec-period { margin: 4px 0 0; color: #f3d48a; font-weight: 700; }
@@ -1757,7 +1796,8 @@ const VANS_CSS = `
 	.vans-exec { padding: 14px; }
 	.vans-exec h1 { font-size: 1.2rem; }
 	.vans-exec-meta { text-align: left; width: 100%; }
-	.vans-monthly-row, .vans-monthly-row.is-head, .vans-monthly-row.is-total {
+	.vans-monthly-row { grid-template-columns: 1fr; }
+	.vans-monthly-row.is-head, .vans-monthly-row.is-total {
 		grid-template-columns: 1fr 1fr;
 		gap: 6px 10px;
 	}
