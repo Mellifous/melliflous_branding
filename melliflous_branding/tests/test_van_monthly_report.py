@@ -88,12 +88,11 @@ class TestVanMonthlyReport(unittest.TestCase):
 		]
 		split = sr_split_for_van(van, reports)
 		self.assertTrue(split["shared"])
-		self.assertEqual(split["sr_name"], "Asha Rao")
-		self.assertEqual(split["sr_label"], "Asha Rao*")
+		self.assertEqual(split["sr_label"], "Asha Rao, Vikram Sen, Meera Das")
 		by_name = {row["name"]: row for row in split["split"]}
 		self.assertEqual(by_name["Asha Rao"]["days"], 2)
 		self.assertEqual(by_name["Asha Rao"]["sales"], 1800)
-		self.assertEqual(by_name["Asha Rao"]["role"], "Dedicated SR")
+		self.assertEqual(by_name["Asha Rao"]["role"], "SR")
 		self.assertEqual(by_name["Vikram Sen"]["role"], "Sales Officer (SO)")
 		self.assertEqual(by_name["Meera Das"]["sales"], 200)
 		solo = sr_split_for_van(van, reports[:2])
@@ -127,16 +126,17 @@ class TestVanMonthlyReport(unittest.TestCase):
 		self.assertEqual([row["van"] for row in report["rows"]], ["ALPHA VAN", "BETA VAN", "DELTA VAN", "GAMMA VAN"])
 		alpha = report["rows"][0]
 		self.assertEqual(alpha["sales"], 18000)
-		self.assertEqual(alpha["monthly_target"], 310000)
+		self.assertIsNone(alpha["monthly_target"])
+		self.assertEqual(alpha["target_label"], "Not set")
 		self.assertEqual(alpha["days_worked"], 2)
-		self.assertEqual(alpha["status"]["key"], "red")
+		self.assertEqual(alpha["status"]["key"], "none")
 		beta = report["rows"][1]
-		self.assertEqual(beta["sr_label"], "Arun Mehta*")
+		self.assertEqual([line["name"] for line in beta["split"]], ["Arun Mehta", "Kiran Bose"])
 		self.assertEqual(len(beta["split"]), 2)
 		gamma = report["rows"][3]
 		self.assertEqual(gamma["sr_name"], "Unassigned")
 		self.assertEqual(gamma["days_worked"], 0)
-		self.assertEqual(gamma["achievement_percent"], 0.0)
+		self.assertIsNone(gamma["achievement_percent"])
 		delta = report["rows"][2]
 		self.assertIsNone(delta["achievement_percent"])
 		self.assertEqual(delta["status"]["key"], "none")
@@ -144,9 +144,9 @@ class TestVanMonthlyReport(unittest.TestCase):
 		self.assertEqual(report["kpis"]["sales"], 24500)
 		self.assertEqual(report["kpis"]["collections"], 22000)
 		self.assertEqual(report["kpis"]["van_days_worked"], 5)
+		self.assertIsNone(report["kpis"]["achievement_percent"])
 		self.assertEqual(report["totals"]["label"], "TOTAL (4 VANS)")
-		self.assertTrue(any("BETA VAN" in note and "Kiran Bose" in note for note in report["notes"]))
-		self.assertTrue(any("GAMMA VAN" in note and "dedicated SR" in note for note in report["notes"]))
+		self.assertTrue(any("no target set" in note for note in report["notes"]))
 		payload = assemble_dashboard(vans, reports, [], [], [], "2026-12-02", "2026-12-01", "2026-12-31")
 		self.assertEqual(payload["monthly_report"]["kpis"]["sales"], 24500)
 
@@ -161,7 +161,12 @@ class TestVanMonthlyReport(unittest.TestCase):
 			_day("YELLOW VAN", "2026-11-03", 750, "Omar Ali"),
 			_day("RED VAN", "2026-11-03", 400, "Sana Iqbal"),
 		]
-		report = build_monthly_sales_report(vans, reports, "2026-11-03", "2026-11-03", "2026-11-03")
+		targets = [
+			{"month": "2026-11-01", "van": "GREEN VAN", "amount": 30000, "target_kind": "Van"},
+			{"month": "2026-11-01", "van": "YELLOW VAN", "amount": 30000, "target_kind": "Van"},
+			{"month": "2026-11-01", "van": "RED VAN", "amount": 30000, "target_kind": "Van"},
+		]
+		report = build_monthly_sales_report(vans, reports, "2026-11-03", "2026-11-03", "2026-11-03", monthly_targets=targets)
 		self.assertEqual(report["title"], "Van 360 Daily Sales Report")
 		self.assertEqual(report["range_kind"], "day")
 		self.assertEqual(report["calendar_days"], 1)
@@ -172,7 +177,8 @@ class TestVanMonthlyReport(unittest.TestCase):
 		custom = build_monthly_sales_report(vans, reports, "2026-11-04", "2026-11-02", "2026-11-04")
 		self.assertEqual(custom["range_kind"], "custom")
 		self.assertIn("Custom range", custom["period_label"])
-		self.assertEqual(custom["rows"][0]["monthly_target"], 3000)
+		self.assertIsNone(custom["rows"][0]["monthly_target"])
+		self.assertEqual(custom["rows"][0]["target_label"], "Not set")
 
 	def test_page_keeps_filters_exports_and_lower_sections(self):
 		page = (Path(__file__).resolve().parents[1] / "melliflous_branding/page/vans_360/vans_360.js").read_text()

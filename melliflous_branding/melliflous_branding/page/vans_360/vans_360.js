@@ -121,6 +121,9 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		fieldname: "van",
 		fieldtype: "Link",
 		options: "Van",
+		get_query() {
+			return { filters: { hidden: 0 } };
+		},
 		label: __("All vans"),
 		change: onVan,
 		onchange: onVan,
@@ -433,7 +436,7 @@ frappe.pages["vans-360"].on_page_load = function (wrapper) {
 		frappe.call({
 			method: "melliflous_branding.van_records.van_report_download",
 			args: {
-				kind: "Detailed sales",
+				kind: "Monthly report",
 				company: state.company,
 				division: state.division,
 				preset: "Custom",
@@ -540,6 +543,7 @@ function openTargetSheet(state, copyLast) {
 		if (window.frappe && frappe.msgprint) frappe.msgprint(__("Choose a company first."));
 		return;
 	}
+	drawTargetSheet(state, { loading: true, company: state.company, month: selectedMonth(state) });
 	frappe.call({
 		method: "melliflous_branding.van_records.van_target_sheet",
 		args: {
@@ -550,6 +554,9 @@ function openTargetSheet(state, copyLast) {
 		},
 		callback(response) {
 			drawTargetSheet(state, (response && response.message) || {});
+		},
+		error() {
+			drawTargetSheet(state, { error: true, company: state.company, month: selectedMonth(state) });
 		},
 	});
 }
@@ -568,7 +575,7 @@ function drawTargetSheet(state, sheet) {
 				esc(row.van || "—") +
 				"</strong><small>" +
 				esc(row.sr_name || "Unassigned") +
-				(row.has_monthly ? "" : " · fallback daily " + rupee(row.fallback_daily, false)) +
+				(row.has_monthly ? "" : " · Not set") +
 				"</small></span>" +
 				'<input type="number" min="0" step="1" inputmode="decimal" data-target-van="' +
 				esc(row.van || "") +
@@ -594,13 +601,27 @@ function drawTargetSheet(state, sheet) {
 				'"></label>'
 		)
 		.join("");
+	if (sheet.loading || sheet.error) {
+		overlay.innerHTML =
+			'<div class="vans-target-card">' +
+			'<div class="vans-target-head"><h2>Set Targets</h2>' +
+			'<button type="button" class="vans-btn" data-target-close>Close</button></div>' +
+			"<p>" + esc(sheet.loading ? "Loading targets…" : "Could not load targets.") + "</p>" +
+			(sheet.error ? '<button type="button" class="vans-btn vans-btn-solid" data-target-retry>Retry</button>' : "") +
+			"</div>";
+		overlay.addEventListener("click", (event) => {
+			if (event.target === overlay || event.target.closest("[data-target-close]")) overlay.remove();
+			if (event.target.closest("[data-target-retry]")) openTargetSheet(state, false);
+		});
+		document.body.appendChild(overlay);
+		return;
+	}
 	overlay.innerHTML =
 		'<div class="vans-target-card">' +
 		'<div class="vans-target-head"><h2>Set Targets</h2>' +
 		'<button type="button" class="vans-btn" data-target-close>Close</button></div>' +
 		"<p>" +
-		esc((sheet.company || state.company || "") + " · " + (sheet.month || selectedMonth(state))) +
-		". Type one monthly amount per van. Daily target is monthly ÷ calendar days.</p>" +
+		"Type one amount for each van for this month.</p>" +
 		'<div class="vans-target-actions">' +
 		'<button type="button" class="vans-btn" data-target-copy>Copy last month</button>' +
 		'<button type="button" class="vans-btn vans-btn-solid" data-target-save>Save</button>' +
@@ -719,15 +740,15 @@ function draw(host, data, scope) {
 			"</div>"
 		: "";
 	host.innerHTML =
-		ownerPrompt +
 		safeHtml("Monthly sales report", () => monthlyReportSection(data, span)) +
+		ownerPrompt +
 		safeHtml("View by", () => reportSection(data, span)) +
 		safeHtml("Leaderboard", () =>
 			sectionBlock("Leaderboard", "M4 18V6M10 18V10M16 18V4M22 18H2", true, data.leaderboard, [
 				{ label: "Salesperson", text: (row) => row.worked_by || "—" },
 				{ label: "Achieved", text: (row) => rupee(row.sales, true) },
-				{ label: "Target", text: (row) => rupee(row.target, true) },
-				{ label: "%", text: (row) => (row.achievement_percent == null ? "—" : pct(row.achievement_percent)) },
+				{ label: "Target", text: (row) => (row.target_basis === "monthly" ? rupee(row.target, true) : "Not set") },
+				{ label: "%", text: (row) => (row.target_basis === "monthly" && row.achievement_percent != null ? pct(row.achievement_percent) : "Not set") },
 				{ label: "Days Worked", text: (row) => String(row.days ?? 0) },
 			], (row) => (row.worked_by && row.worked_by !== "Unassigned" ? attr("data-person", row.worked_by) : listAttrs(span, "Van Daily Report", "date")))
 		) +
@@ -762,15 +783,19 @@ function monthlyReportSection(data, scope) {
 	const totals = report.totals || {};
 	const salesNote = "Collections: " + rupee(kpis.collections, false) +
 		(kpis.collection_percent == null ? "" : " (" + pct(kpis.collection_percent) + ")");
-	const targetNote = rupee(report.daily_target_total, false) + "/day × " + String(report.calendar_days || 0) +
-		" days · " + String(report.van_count || 0) + " vans";
-	const achieveNote = "Pro-rata (days worked): " + (kpis.pro_rata_percent == null ? "—" : pct(kpis.pro_rata_percent));
-	const daysNote = String(kpis.days_missed || 0) + " days missed · " + indianGroup(Math.round(Number(kpis.counters) || 0)) + " counters";
+	const unsetCount = Number(kpis.vans_without_target || 0);
+	const targetNote = (kpis.monthly_target == null ? "Not set" : "Saved monthly targets") +
+		" · " + String(report.van_count || 0) + " vans" +
+		(unsetCount ? " · " + unsetCount + " with no target" : "");
+	const achieveNote = kpis.achievement_percent == null
+		? "Not set"
+		: "Like for like on vans with a target · pro-rata " + (kpis.pro_rata_percent == null ? "—" : pct(kpis.pro_rata_percent));
+	const daysNote = dayCountLabel(kpis.days_missed) + " missed · " + indianGroup(Math.round(Number(kpis.counters) || 0)) + " counters";
 	const achieveTone = statusTone(totals.status || statusFromPercent(kpis.achievement_percent));
 	const cards = [
 		monthlyKpi("sales", "Total MTD Sales", rupee(kpis.sales, false), salesNote, "is-sales", scope),
-		monthlyKpi("target", report.range_kind === "month" ? "Monthly Target" : "Period Target", rupee(kpis.monthly_target, false), targetNote, "is-target", scope),
-		monthlyKpi("achievement", "Overall Achievement", kpis.achievement_percent == null ? "—" : pct(kpis.achievement_percent), achieveNote, achieveTone, scope),
+		monthlyKpi("target", report.range_kind === "month" ? "Monthly Target" : "Period Target", kpis.monthly_target == null ? "Not set" : rupee(kpis.monthly_target, false), targetNote, "is-target", scope),
+		monthlyKpi("achievement", "Overall Achievement", kpis.achievement_percent == null ? "Not set" : pct(kpis.achievement_percent), achieveNote, achieveTone, scope),
 		monthlyKpi("days", "Total Van-Days Worked", String(kpis.van_days_worked || 0), daysNote, "is-days", scope),
 	].join("");
 	return (
@@ -818,15 +843,25 @@ function monthlyTable(report, scope) {
 function monthlyRow(row, open) {
 	const status = row.status || {};
 	const tone = statusTone(status);
+	const targetText = row.monthly_target == null || row.target_basis !== "monthly" ? "Not set" : rupee(row.monthly_target, false);
+	const lines = (row.split && row.split.length ? row.split : [{ name: "Unassigned", days: row.days_worked || 0, sales: row.sales || 0, collections: row.collections || 0 }])
+		.map(
+			(line) =>
+				'<span class="vans-sr-line"' + (line.name && line.name !== "Unassigned" ? ' data-person="' + esc(line.name) + '"' : "") + ">" +
+				esc(line.name || "Unassigned") + " · " + esc(dayCountLabel(line.days)) + " · " + esc(rupee(line.sales, false)) +
+				(line.collections == null ? "" : " · collected " + esc(rupee(line.collections, false))) +
+				"</span>"
+		)
+		.join("");
 	return (
 		'<button type="button" class="vans-monthly-row vans-tap' + (open ? " is-open" : "") + '" data-monthly-van="' + esc(row.key || row.van || "") + '" role="row">' +
-		'<span data-label="Van Name">' + esc(row.van || "—") + "</span>" +
-		'<span data-label="SR Name"' + (row.sr_name && row.sr_name !== "Unassigned" ? ' data-person="' + esc(row.sr_name) + '"' : "") + ">" + esc(row.sr_label || row.sr_name || "Unassigned") + "</span>" +
+		'<span data-label="Van Name">' + esc(row.van || "—") + (row.hidden ? " · hidden" : "") + "</span>" +
+		'<span data-label="SR Name" class="vans-sr-lines">' + lines + "</span>" +
 		'<span data-label="MTD Sales (₹)" class="vans-sales-cell ' + tone + '">' + esc(rupee(row.sales, false)) + "</span>" +
-		'<span data-label="Target for the Month (₹)">' + esc(rupee(row.monthly_target, false)) + "</span>" +
+		'<span data-label="Target for the Month (₹)">' + esc(targetText) + "</span>" +
 		'<span data-label="Working Days">' + esc(String(row.days_worked || 0)) + "</span>" +
-		'<span data-label="% of Target" class="vans-pct-cell ' + tone + '">' + esc(row.achievement_percent == null ? "—" : pct(row.achievement_percent)) + "</span>" +
-		'<span data-label="Status"><span class="vans-status ' + tone + '">' + esc(status.label || "—") + "</span></span>" +
+		'<span data-label="% of Target" class="vans-pct-cell ' + tone + '">' + esc(row.achievement_percent == null ? "Not set" : pct(row.achievement_percent)) + "</span>" +
+		'<span data-label="Status"><span class="vans-status ' + tone + '">' + esc(row.achievement_percent == null ? "Not set" : status.label || "—") + "</span></span>" +
 		"</button>"
 	);
 }
@@ -838,9 +873,9 @@ function monthlyTotalRow(totals) {
 		'<div class="vans-monthly-row is-total" role="row">' +
 		"<span>" + esc(totals.label || "TOTAL") + "</span><span>—</span>" +
 		'<span class="vans-sales-cell">' + esc(rupee(totals.sales, false)) + "</span>" +
-		"<span>" + esc(rupee(totals.monthly_target, false)) + "</span>" +
+		"<span>" + esc(totals.monthly_target == null ? "Not set" : rupee(totals.monthly_target, false)) + "</span>" +
 		"<span>" + esc(String(totals.days_worked || 0)) + "</span>" +
-		'<span class="vans-pct-cell ' + tone + '">' + esc(totals.achievement_percent == null ? "—" : pct(totals.achievement_percent)) + "</span>" +
+		'<span class="vans-pct-cell ' + tone + '">' + esc(totals.achievement_percent == null ? "Not set" : pct(totals.achievement_percent)) + "</span>" +
 		'<span><span class="vans-status ' + tone + '">' + esc(status.label || "—") + "</span></span></div>"
 	);
 }
@@ -854,7 +889,7 @@ function monthlyDrill(report, scope) {
 			(item) =>
 				'<button type="button" class="vans-split-row vans-tap"' + attr("data-person", item.name) + ">" +
 				"<span>" + esc(item.name) + "</span><span>" + esc(item.role || "") + "</span><span>" +
-				esc(String(item.days || 0)) + " days</span><span>" + esc(rupee(item.sales, false)) + "</span></button>"
+				esc(dayCountLabel(item.days)) + "</span><span>" + esc(rupee(item.sales, false)) + "</span></button>"
 		)
 		.join("");
 	const lines = days
@@ -1079,10 +1114,13 @@ function reportCells(row, open, total) {
 	const close = total ? "</div>" : "</button>";
 	return (
 		tag +
-		"><span>" + esc(row.label || "—") + "</span><span>" + esc(sales) + "</span><span>" +
-		esc(rupee(row.collections, true)) + "</span><span>" + esc(String(row.days_worked || 0)) + "</span><span>" +
-		esc(String(row.days_missed || 0)) + "</span><span>" + esc(String(row.counters || 0)) + "</span><span>" +
-		esc(strike) + "</span>" + close
+		"><span data-label=\"" + esc(total ? "Total" : "Name") + "\">" + esc(row.label || "—") + "</span>" +
+		'<span data-label="Sales">' + esc(sales) + "</span>" +
+		'<span data-label="Collections">' + esc(rupee(row.collections, true)) + "</span>" +
+		'<span data-label="Days worked">' + esc(String(row.days_worked || 0)) + "</span>" +
+		'<span data-label="Days missed">' + esc(String(row.days_missed || 0)) + "</span>" +
+		'<span data-label="Counters">' + esc(String(row.counters || 0)) + "</span>" +
+		'<span data-label="Strike">' + esc(strike) + "</span>" + close
 	);
 }
 
@@ -1297,6 +1335,11 @@ function icon(path) {
 	return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
 }
 
+function dayCountLabel(count) {
+	const days = Number(count) || 0;
+	return days === 1 ? "1 day" : String(days) + " days";
+}
+
 function rupee(value, short) {
 	const number = Number(value);
 	if (!Number.isFinite(number)) return "—";
@@ -1493,7 +1536,8 @@ const VANS_CSS = `
 .vans-360-mark { display: inline-flex; width: 22px; height: 22px; margin-right: 8px; color: #44403c; flex: 0 0 auto; }
 .vans-360-mark svg { width: 22px; height: 22px; }
 .vans-360-page .layout-main-section { margin-top: 0 !important; background: transparent; border: 0; box-shadow: none; }
-.vans-360 { padding: 12px 12px 80px; color: #1c1917; max-width: 1180px; background: #fbf6ee; }
+.vans-360 { padding: 12px 12px 80px; color: #1c1917; width: 100%; max-width: min(1180px, 100%); background: #fbf6ee; box-sizing: border-box; overflow-x: hidden; }
+.vans-360 *, .vans-360 *::before, .vans-360 *::after { box-sizing: border-box; }
 .vans-actions, .vans-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .vans-actions .vans-btn { flex: 1 1 calc(50% - 8px); }
 .vans-actions { margin-bottom: 12px; }
@@ -1501,7 +1545,8 @@ const VANS_CSS = `
 .vans-target-sheet {
 	position: fixed;
 	inset: 0;
-	z-index: 40;
+	z-index: 1040;
+	padding-top: 64px;
 	background: rgba(28, 25, 23, 0.45);
 	display: flex;
 	align-items: flex-end;
@@ -1558,10 +1603,11 @@ const VANS_CSS = `
 .vans-btn-solid { background: #1c1917; color: #fff; border-color: #1c1917; }
 .vans-text-link { color: #44403c; font-size: 13px; font-weight: 600; margin-left: auto; }
 .vans-toolbar { margin-bottom: 10px; }
-.vans-period { display: flex; flex: 1 1 220px; padding: 3px; border-radius: 999px; background: #efefef; }
-.vans-view { display: flex; flex-wrap: wrap; gap: 6px; }
+.vans-period { display: flex; flex-wrap: wrap; flex: 1 1 220px; max-width: 100%; padding: 3px; border-radius: 16px; background: #efefef; }
+.vans-view { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 .vans-period button, .vans-kind button, .vans-view button {
-	flex: 1;
+	flex: 1 1 auto;
+	min-width: 0;
 	min-height: 44px;
 	border: 0;
 	border-radius: 999px;
@@ -1571,19 +1617,19 @@ const VANS_CSS = `
 	cursor: pointer;
 }
 .vans-period button.is-on, .vans-kind button.is-on, .vans-view button.is-on { background: #fff; color: #1c1917; box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08); }
-.vans-report { margin-top: 16px; }
+.vans-report { margin-top: 16px; max-width: 100%; }
 .vans-report-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .vans-report-bar h2 { margin: 0 8px 0 0; font-size: 1.05rem; }
-.vans-report-table { margin-top: 8px; overflow-x: auto; }
-.vans-report-row { display: grid; grid-template-columns: 1.4fr repeat(6, minmax(4.5rem, 1fr)); gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 0; border: 0; border-bottom: 1px solid #e7e5e4; background: transparent; text-align: left; font: inherit; color: inherit; }
+.vans-report-table { margin-top: 8px; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.vans-report-row { display: grid; grid-template-columns: 1.4fr repeat(6, minmax(4.5rem, 1fr)); gap: 8px; align-items: center; width: 100%; min-width: 36rem; min-height: 44px; padding: 0; border: 0; border-bottom: 1px solid #e7e5e4; background: transparent; text-align: left; font: inherit; color: inherit; }
 .vans-report-row.is-head, .vans-report-row.is-total { font-weight: 700; }
-.vans-drill .vans-report-row { grid-template-columns: repeat(8, minmax(4.5rem, 1fr)); }
-.vans-custom { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.vans-drill .vans-report-row { grid-template-columns: repeat(8, minmax(4.5rem, 1fr)); min-width: 40rem; }
+.vans-custom { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; width: 100%; max-width: 100%; }
 .vans-custom[hidden] { display: none !important; }
-.vans-custom input { min-height: 44px; font-size: 16px; }
-.vans-range { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
-.vans-kind { display: flex; flex: 1 1 220px; padding: 3px; border-radius: 999px; background: #efefef; }
-.vans-picker { display: flex; flex: 1 1 220px; align-items: center; gap: 8px; }
+.vans-custom input { min-height: 44px; font-size: 16px; flex: 1 1 9rem; min-width: 0; max-width: 100%; width: 100%; }
+.vans-range { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; width: 100%; max-width: 100%; }
+.vans-kind { display: flex; flex-wrap: wrap; flex: 1 1 220px; max-width: 100%; padding: 3px; border-radius: 16px; background: #efefef; }
+.vans-picker { display: flex; flex: 1 1 220px; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .vans-step, .vans-date, .vans-month {
 	min-height: 44px;
 	border: 1px solid #d6d3d1;
@@ -1593,7 +1639,7 @@ const VANS_CSS = `
 	font-size: 16px;
 }
 .vans-step { width: 44px; font-size: 22px; cursor: pointer; }
-.vans-date, .vans-month { flex: 1; padding: 0 10px; }
+.vans-date, .vans-month { flex: 1; min-width: 0; max-width: 100%; padding: 0 10px; }
 .vans-range-label { flex: 1 1 100%; margin: 0; font-weight: 800; color: #1c1917; }
 .vans-filter-panel { display: grid; gap: 8px; margin: 0 0 12px; }
 .vans-filter-panel[hidden] { display: none !important; }
@@ -1676,7 +1722,9 @@ const VANS_CSS = `
 }
 .vans-exec[hidden] { display: none !important; }
 .vans-exec-brand { margin: 0 0 6px; color: #f3d48a; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
-.vans-exec h1 { margin: 0; font-size: 1.45rem; line-height: 1.2; font-weight: 800; }
+.vans-exec h1 { margin: 0; font-size: 1.55rem; line-height: 1.25; font-weight: 800; color: #fff; }
+.vans-sr-lines { display: flex; flex-direction: column; gap: 4px; }
+.vans-sr-line { display: block; font-size: 13px; font-weight: 700; }
 .vans-exec-meta { text-align: right; }
 .vans-exec-company { margin: 0; font-weight: 800; }
 .vans-exec-period { margin: 4px 0 0; color: #f3d48a; font-weight: 700; }
@@ -1757,7 +1805,8 @@ const VANS_CSS = `
 	.vans-exec { padding: 14px; }
 	.vans-exec h1 { font-size: 1.2rem; }
 	.vans-exec-meta { text-align: left; width: 100%; }
-	.vans-monthly-row, .vans-monthly-row.is-head, .vans-monthly-row.is-total {
+	.vans-monthly-row { grid-template-columns: 1fr; }
+	.vans-monthly-row.is-head, .vans-monthly-row.is-total {
 		grid-template-columns: 1fr 1fr;
 		gap: 6px 10px;
 	}
@@ -1772,6 +1821,22 @@ const VANS_CSS = `
 	.vans-monthly-day { grid-template-columns: 1fr 1fr; }
 	.vans-monthly-day.is-head { display: none; }
 	.vans-period, .vans-kind, .vans-view { width: 100%; }
-	.vans-period button, .vans-kind button, .vans-view button { flex: 1 1 30%; min-width: 5.5rem; }
+	.vans-period button, .vans-kind button, .vans-view button { flex: 1 1 30%; min-width: 0; }
+	.vans-report-table { overflow: visible; }
+	.vans-report-row, .vans-drill .vans-report-row {
+		grid-template-columns: 1fr 1fr;
+		min-width: 0;
+		width: 100%;
+		gap: 6px 10px;
+		padding: 10px 0;
+	}
+	.vans-report-row.is-head { display: none; }
+	.vans-report-row span[data-label]::before {
+		content: attr(data-label);
+		display: block;
+		color: #78716c;
+		font-size: 11px;
+		font-weight: 700;
+	}
 }
 `;

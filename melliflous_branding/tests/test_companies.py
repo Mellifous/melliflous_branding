@@ -10,6 +10,7 @@ from melliflous_branding.companies import (
 	company_allowed,
 	company_in_sql,
 	customer_visible,
+	restrict_company_rows,
 	plan_customer_companies,
 	sees_all_companies,
 	tick_action,
@@ -32,6 +33,19 @@ class TestCompanySeparation(unittest.TestCase):
 		self.assertEqual(company_in_sql([], False), " and 1=0")
 		self.assertEqual(company_in_sql(["Foods"], True), "")
 		self.assertEqual(company_in_sql(["Foods", "Spices"], False, "si"), " and si.company in ('Foods', 'Spices')")
+
+	def test_restricted_rows_stay_inside_assigned_companies(self):
+		rows = [
+			{"code": "NORTH VAN", "company": "Foods"},
+			{"code": "OTHER VAN", "company": "Spices"},
+		]
+		empty = restrict_company_rows(rows, "", ["Foods"], False)
+		self.assertEqual([row["code"] for row in empty], ["NORTH VAN"])
+		own = restrict_company_rows(rows, "Foods", ["Foods"], False)
+		self.assertEqual([row["code"] for row in own], ["NORTH VAN"])
+		other = restrict_company_rows(rows, "Spices", ["Foods"], False)
+		self.assertEqual(other, [])
+		self.assertFalse(company_allowed("Spices", ["Foods"], False))
 
 	def test_a_customer_is_shared_only_when_a_company_is_listed(self):
 		self.assertTrue(customer_visible("Foods", [], ["Foods"], False))

@@ -8,7 +8,7 @@
  "field_order": ["date", "van", "second_beat", "worked", "reason", "column_break_main", "company", "division", "worked_by", "coverage", "second_sr", "sales_officer", "beat", "money_section", "target", "sales", "discount", "cash", "online", "credit", "cash_held_by", "total_collected", "mismatch", "counters_section", "counters_visited", "productive_counters", "new_outlets", "missed_counters", "entry_mode", "stock_updated", "stock_pending", "stock_entry", "items_section", "items", "footer_section", "done_today", "pending_reason", "help_needed", "photo"],
  "fields": [
   {"fieldname": "date", "fieldtype": "Date", "label": "Date", "reqd": 1, "in_list_view": 1, "search_index": 1},
-  {"fieldname": "van", "fieldtype": "Link", "label": "Van", "options": "Van", "reqd": 1, "in_list_view": 1, "search_index": 1},
+  {"fieldname": "van", "fieldtype": "Link", "label": "Van", "options": "Van", "reqd": 1, "in_list_view": 1, "search_index": 1, "link_filters": "[[\"Van\",\"hidden\",\"=\",0]]"},
   {"fieldname": "second_beat", "fieldtype": "Check", "label": "Second beat", "default": "0", "hidden": 1},
   {"fieldname": "worked", "fieldtype": "Select", "label": "Worked", "options": "Yes\nNo", "default": "Yes", "reqd": 1, "in_list_view": 1},
   {"fieldname": "reason", "fieldtype": "Select", "label": "Reason", "options": "\nHoliday\nSR Absent", "depends_on": "eval:doc.worked=='No'"},
