@@ -37,6 +37,14 @@ from melliflous_branding.vans import (
 	place_vans_360_app,
 	plain_row,
 	assemble_dashboard,
+	build_monthly_sales_report,
+	can_set_van_targets,
+	duplicate_target_problem,
+	empty_monthly_sales_report,
+	month_start,
+	prepare_monthly_target_row,
+	previous_month_start,
+	target_sheet_rows,
 	report_action_allowed,
 	report_sees_every_company,
 	report_figures,
@@ -480,37 +488,266 @@ def vans_dashboard(company=None, division=None, preset="MTD", start=None, end=No
 		refuse_company(company)
 	day = today() if callable(today) else None
 	start_d, end_d = period_bounds(preset or "MTD", day, start, end)
-	vans = [plain_row(row) for row in _vans(company, division, van)]
-	_attach_territory(vans)
+	try:
+		vans = [plain_row(row) for row in _vans(company, division, van)]
+	except Exception:
+		vans = []
+	try:
+		_attach_territory(vans)
+	except Exception:
+		pass
 	codes = [clean_code(row) for row in vans if clean_code(row)]
-	reports = _reports(codes, start_d, end_d) if codes else []
-	lines = _report_lines(reports)
-	invoices = _invoices(codes, start_d, end_d) if codes else []
-	beats = _beats(codes) if codes else []
-	transfers = _transfers(company, division, start_d, end_d)
-	payload = assemble_dashboard(vans, reports, invoices, beats, transfers, day, start_d, end_d)
-	cash_reports, cash_transfers = van_cash_rows(company, division, codes)
-	snapshot = summarize_van_cash(cash_reports, cash_transfers, day)
-	payload["cash"] = {
-		"balances": snapshot["balances"],
-		"transfers": (payload.get("cash") or {}).get("transfers") or [],
-		"month": snapshot["month"],
-		"all_time": snapshot["all_time"],
-		"holders": snapshot["holders"],
-	}
+	try:
+		reports = _reports(codes, start_d, end_d) if codes else []
+	except Exception:
+		reports = []
+	try:
+		lines = _report_lines(reports)
+	except Exception:
+		lines = []
+	try:
+		invoices = _invoices(codes, start_d, end_d) if codes else []
+	except Exception:
+		invoices = []
+	try:
+		beats = _beats(codes) if codes else []
+	except Exception:
+		beats = []
+	try:
+		transfers = _transfers(company, division, start_d, end_d)
+	except Exception:
+		transfers = []
+	try:
+		monthly_targets = _monthly_targets(company, start_d)
+	except Exception:
+		monthly_targets = []
+	payload = assemble_dashboard(vans, reports, invoices, beats, transfers, day, start_d, end_d, monthly_targets)
+	try:
+		cash_reports, cash_transfers = van_cash_rows(company, division, codes)
+		snapshot = summarize_van_cash(cash_reports, cash_transfers, day)
+		payload["cash"] = {
+			"balances": snapshot["balances"],
+			"transfers": (payload.get("cash") or {}).get("transfers") or [],
+			"month": snapshot["month"],
+			"all_time": snapshot["all_time"],
+			"holders": snapshot["holders"],
+		}
+	except Exception:
+		payload.setdefault("cash", {"balances": [], "transfers": [], "month": 0, "all_time": 0, "holders": 0})
 	from melliflous_branding.vans import select_selling_documents, selling_documents, van_party_names
 
-	payload["selling"] = selling_documents(
-		select_selling_documents(
-			_selling_rows(company, division, start_d, end_d),
-			van,
-			van_party_names(vans, van),
+	try:
+		payload["selling"] = selling_documents(
+			select_selling_documents(
+				_selling_rows(company, division, start_d, end_d),
+				van,
+				van_party_names(vans, van),
+			)
 		)
-	)
-	payload["show_owner_banner"] = show_owner_banner(frappe.session.user, frappe.get_roles(frappe.session.user))
-	payload["stock"] = _stock(vans)
-	payload["report"] = build_report_views(vans, reports, lines, start_d, end_d)
+	except Exception:
+		payload["selling"] = []
+	try:
+		payload["show_owner_banner"] = show_owner_banner(frappe.session.user, frappe.get_roles(frappe.session.user))
+	except Exception:
+		payload["show_owner_banner"] = False
+	try:
+		payload["stock"] = _stock(vans)
+	except Exception:
+		payload["stock"] = []
+	try:
+		payload["report"] = build_report_views(vans, reports, lines, start_d, end_d)
+	except Exception:
+		payload["report"] = {"van": {"rows": [], "totals": {}}, "employee": {"rows": [], "totals": {}}, "territory": {"rows": [], "totals": {}}}
+	try:
+		payload["monthly_report"] = build_monthly_sales_report(
+			vans, reports, day, start_d, end_d, company or "", division or "", monthly_targets
+		)
+	except Exception:
+		payload["monthly_report"] = empty_monthly_sales_report(day, start_d, end_d)
+		payload["monthly_report"]["error"] = "Monthly report could not be built."
+	try:
+		email = frappe.db.get_value("User", frappe.session.user, "email") or ""
+		payload["can_set_targets"] = can_set_van_targets(frappe.session.user, email, frappe.get_roles(frappe.session.user))
+	except Exception:
+		payload["can_set_targets"] = False
 	return payload
+
+
+def monthly_target_permission_query(user) -> str:
+	from melliflous_branding.company_records import doctype_condition, merge_conditions
+
+	email = frappe.db.get_value("User", user, "email") if user else ""
+	roles = frappe.get_roles(user) if user else []
+	if not can_set_van_targets(user, email, roles):
+		return "1=0"
+	return merge_conditions("", doctype_condition(user, "Van Monthly Target"))
+
+
+def has_monthly_target_permission(doc, ptype, user) -> bool:
+	from melliflous_branding.company_records import doc_company_allowed
+
+	email = frappe.db.get_value("User", user, "email") if user else ""
+	roles = frappe.get_roles(user) if user else []
+	if not can_set_van_targets(user, email, roles):
+		return False
+	if not doc:
+		return True
+	return doc_company_allowed(doc, user, "company")
+
+
+def _require_target_manager() -> None:
+	user = frappe.session.user
+	email = frappe.db.get_value("User", user, "email") if user else ""
+	if not can_set_van_targets(user, email, frappe.get_roles(user)):
+		frappe.throw(_("You cannot set van targets."), frappe.PermissionError)
+
+
+def _monthly_targets(company, month):
+	"""Load stored monthly targets for the report. Readers see the figures, not the form."""
+	if not frappe.db.table_exists("Van Monthly Target"):
+		return []
+	start = month_start(month)
+	if not start:
+		return []
+	filters = {"month": start.isoformat()}
+	if company:
+		filters["company"] = company
+	try:
+		return [
+			plain_row(row)
+			for row in frappe.get_all(
+				"Van Monthly Target",
+				filters=filters,
+				fields=["name", "company", "month", "target_kind", "van", "person", "amount", "unique_key"],
+				limit=2000,
+			)
+		]
+	except Exception:
+		return []
+
+
+def _sheet_people(vans, reports) -> list:
+	names = []
+	seen = set()
+	for van in vans or []:
+		for field in ("dedicated_sr", "sales_officer"):
+			person = clean(van.get(field))
+			if person and person.casefold() not in seen:
+				seen.add(person.casefold())
+				names.append(person)
+	for row in reports or []:
+		person = clean(row.get("worked_by"))
+		if person and person.casefold() not in seen:
+			seen.add(person.casefold())
+			names.append(person)
+	return names
+
+
+@frappe.whitelist()
+def van_target_sheet(company=None, month=None, division=None, copy_last=0):
+	"""Month sheet for managers. Copy last month only pre-fills; it does not save."""
+	from melliflous_branding.company_records import refuse_company
+
+	_require_target_manager()
+	company = clean(company)
+	if not company:
+		frappe.throw(_("Choose a company."))
+	refuse_company(company)
+	start = month_start(month or today())
+	if not start:
+		frappe.throw(_("Choose a month."))
+	vans = [plain_row(row) for row in _vans(company, division, None)]
+	codes = [clean_code(row) for row in vans if clean_code(row)]
+	end = start.replace(day=calendar_days_in_month_safe(start))
+	reports = _reports(codes, start, end) if codes else []
+	current = _monthly_targets(company, start)
+	previous = _monthly_targets(company, previous_month_start(start)) if cint(copy_last) else None
+	sheet = target_sheet_rows(vans, _sheet_people(vans, reports), current, previous)
+	sheet["company"] = company
+	sheet["month"] = start.isoformat()
+	sheet["previous_month"] = previous_month_start(start).isoformat()
+	return sheet
+
+
+def calendar_days_in_month_safe(value) -> int:
+	from melliflous_branding.vans import calendar_days_in_month
+
+	return calendar_days_in_month(value) or 28
+
+
+@frappe.whitelist()
+def save_van_monthly_targets(company=None, month=None, vans=None, people=None):
+	"""Save one monthly amount per van or person. A blank amount clears the stored target."""
+	from melliflous_branding.company_records import refuse_company
+
+	_require_target_manager()
+	company = clean(company)
+	if not company:
+		frappe.throw(_("Choose a company."))
+	refuse_company(company)
+	start = month_start(month or today())
+	if not start:
+		frappe.throw(_("Choose a month."))
+	if isinstance(vans, str):
+		vans = frappe.parse_json(vans)
+	if isinstance(people, str):
+		people = frappe.parse_json(people)
+	rows = []
+	for row in vans or []:
+		if row.get("amount") in (None, ""):
+			_clear_monthly_target(company, start, van=clean(row.get("van")))
+			continue
+		rows.append(
+			{
+				"company": company,
+				"month": start.isoformat(),
+				"target_kind": "Van",
+				"van": row.get("van"),
+				"amount": row.get("amount"),
+			}
+		)
+	for row in people or []:
+		if row.get("amount") in (None, ""):
+			_clear_monthly_target(company, start, person=clean(row.get("person")))
+			continue
+		rows.append(
+			{
+				"company": company,
+				"month": start.isoformat(),
+				"target_kind": "Person",
+				"person": row.get("person"),
+				"amount": row.get("amount"),
+			}
+		)
+	problem = duplicate_target_problem(rows)
+	if problem:
+		frappe.throw(_(problem))
+	saved = []
+	for row in rows:
+		saved.append(_upsert_monthly_target(row))
+	return {"saved": saved, "company": company, "month": start.isoformat()}
+
+
+def _upsert_monthly_target(row) -> str:
+	prepared = prepare_monthly_target_row(row)
+	name = frappe.db.get_value("Van Monthly Target", {"unique_key": prepared["unique_key"]}, "name")
+	if name:
+		doc = frappe.get_doc("Van Monthly Target", name)
+		doc.amount = prepared["amount"]
+		doc.save()
+		return doc.name
+	doc = frappe.get_doc({"doctype": "Van Monthly Target", **prepared})
+	doc.insert()
+	return doc.name
+
+
+def _clear_monthly_target(company, month, van="", person="") -> None:
+	from melliflous_branding.vans import unique_target_key
+
+	key = unique_target_key(company, month, van, person)
+	name = frappe.db.get_value("Van Monthly Target", {"unique_key": key, "company": company}, "name")
+	if name:
+		frappe.delete_doc("Van Monthly Target", name)
 
 
 def row_code(row) -> str:
@@ -546,10 +783,15 @@ def _vans(company, division, van):
 		filters["name"] = van
 	if not frappe.db.table_exists("Van"):
 		return []
+	fields = ["name", "code", "area", "van_type", "status", "daily_target", "company", "division", "warehouse", "distributor"]
+	if frappe.db.has_column("Van", "dedicated_sr"):
+		fields.append("dedicated_sr")
+	if frappe.db.has_column("Van", "sales_officer"):
+		fields.append("sales_officer")
 	return frappe.get_list(
 		"Van",
 		filters=filters,
-		fields=["name", "code", "area", "van_type", "status", "daily_target", "company", "division", "warehouse", "distributor"],
+		fields=fields,
 		limit=200,
 	)
 

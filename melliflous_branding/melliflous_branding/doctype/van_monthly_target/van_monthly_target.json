@@ -1,0 +1,33 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-30 04:40:00.000000",
+ "description": "One monthly sales target for a van or a person in one company. Hidden from non-admin navigation.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["company", "month", "target_kind", "van", "person", "amount", "unique_key"],
+ "fields": [
+  {"fieldname": "company", "fieldtype": "Link", "label": "Company", "options": "Company", "reqd": 1, "in_list_view": 1, "search_index": 1},
+  {"fieldname": "month", "fieldtype": "Date", "label": "Month", "reqd": 1, "in_list_view": 1, "search_index": 1},
+  {"fieldname": "target_kind", "fieldtype": "Select", "label": "Target for", "options": "Van\nPerson", "reqd": 1, "default": "Van", "in_list_view": 1},
+  {"fieldname": "van", "fieldtype": "Link", "label": "Van", "options": "Van", "depends_on": "eval:doc.target_kind=='Van'", "in_list_view": 1, "search_index": 1},
+  {"fieldname": "person", "fieldtype": "Data", "label": "Person", "depends_on": "eval:doc.target_kind=='Person'", "in_list_view": 1, "search_index": 1},
+  {"fieldname": "amount", "fieldtype": "Currency", "label": "Monthly amount", "reqd": 1, "non_negative": 1, "in_list_view": 1},
+  {"fieldname": "unique_key", "fieldtype": "Data", "label": "Unique key", "hidden": 1, "unique": 1, "read_only": 1, "no_copy": 1}
+ ],
+ "links": [],
+ "modified": "2026-12-30 04:40:00.000000",
+ "module": "Melliflous Branding",
+ "name": "Van Monthly Target",
+ "naming_rule": "Random",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1, "print": 1},
+  {"role": "Sales Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1, "export": 1, "print": 1},
+  {"role": "Van Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1, "export": 1, "print": 1},
+  {"role": "Distributor & Van Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "report": 1, "export": 1, "print": 1}
+ ],
+ "sort_field": "month",
+ "sort_order": "DESC",
+ "title_field": "unique_key",
+ "track_changes": 1
+}

@@ -62,6 +62,7 @@ COMPANY_FIELDS = {
 	"Van Daily Report": "company",
 	"Cash Transfer": "company",
 	"Van Beat": "company",
+	"Van Monthly Target": "company",
 }
 
 
