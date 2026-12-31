@@ -311,16 +311,6 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 			box.appendChild(track);
 			box.appendChild(el("p", "mx-note", __("{0}% of monthly target {1}", [String(payload.target_pct || 0), salesMoney(payload.target)])));
 		}
-		const max = Math.max(1, ...(payload.points || []).map((point) => Math.max(point.primary || 0, point.secondary || 0)));
-		const bars = el("div", "mx-bars");
-		(payload.points || []).forEach((point) => {
-			const line = el("div", "mx-bar");
-			line.appendChild(el("span", "mx-date", (point.date || "").slice(5)));
-			if (state.series !== "secondary") line.appendChild(bar(point.primary, max, "is-in", salesMoney(point.primary)));
-			if (state.series !== "primary") line.appendChild(bar(point.secondary, max, "is-van", salesMoney(point.secondary)));
-			bars.appendChild(line);
-		});
-		box.appendChild(bars);
 		box.appendChild(el("p", "mx-note", __("Primary {0} · Secondary {1}. Secondary is van daily sales and is not added into primary.", [salesMoney(payload.primary_total), salesMoney(payload.secondary_total)])));
 		return box;
 	}
@@ -363,12 +353,6 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 		if (route) node.addEventListener("click", () => go(route));
 		return node;
 	}
-	function bar(value, max, tone, title) {
-		const node = el("span", "mx-fill " + tone);
-		node.style.width = Math.max(4, (Number(value) / max) * 100) + "%";
-		node.title = title;
-		return node;
-	}
 	function el(tag, className, text) {
 		const node = document.createElement(tag);
 		if (className) node.className = className;
@@ -408,11 +392,7 @@ const MX_CSS = [
 	".mx-target{height:8px;background:#f5f5f4;border-radius:99px;overflow:hidden}",
 	".mx-target-fill{display:block;height:100%;background:#15803d}",
 	".mx-card{border:1px solid #ead9c8;border-radius:16px;padding:12px;background:#fffaf3}",
-	".mx-bars{display:flex;flex-direction:column;gap:4px;max-height:240px;overflow:auto}",
-	".mx-bar{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;min-height:28px}",
 	".mx-date{white-space:nowrap;flex-shrink:0;min-width:44px}",
-	".mx-fill{display:inline-block;height:10px;border-radius:99px;background:#4f46e5;min-width:4px}",
-	".mx-fill.is-in{background:var(--hisab-sales,#15803d)}.mx-fill.is-van{background:var(--hisab-items,#0f766e)}",
 	".mx-txn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;border:0;border-bottom:1px solid #ead9c8;background:transparent;padding:6px 0;text-align:left;cursor:pointer}",
 	".mx-txn-main{display:flex;flex-direction:column;flex:1;min-width:0}",
 	".mx-txn-party{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}",
