@@ -348,14 +348,16 @@ def guard_rename(doc, method=None, old=None, new=None, merge=False):
 	if doc.doctype not in INVOICE_DOCTYPES:
 		return
 	# Invoice No on a draft, including the save that submits it. The flag is set
-	# only for that rename. A submitted invoice with an IRN still needs an Invoice Admin.
+	# only for that rename. Once the invoice is submitted, nobody can rename it.
 	if (
 		doc.doctype == "Sales Invoice"
-		and int(doc.get("docstatus") or 0) in (0, 1)
+		and int(doc.get("docstatus") or 0) == 0
 		and getattr(frappe.flags, "melliflous_invoice_no_edit", None)
 		and not _irn(doc)
 	):
 		return
+	if int(doc.get("docstatus") or 0) == 1:
+		frappe.throw(_("A submitted bill cannot be renamed."), frappe.PermissionError)
 	reason = getattr(frappe.flags, "invoice_rename_reason", None)
 	message = rename_block(
 		getattr(frappe.session, "user", None),
@@ -389,6 +391,8 @@ def rename_invoice(doctype, old, new, reason=None):
 	if not frappe.db.exists(doctype, old):
 		frappe.throw(_("Invoice {0} was not found.").format(old))
 	doc = frappe.get_doc(doctype, old)
+	if int(doc.docstatus or 0) == 1:
+		frappe.throw(_("A submitted bill cannot be renamed."), frappe.PermissionError)
 	message = rename_block(
 		getattr(frappe.session, "user", None),
 		listed_invoice_admins(),

@@ -217,10 +217,12 @@ def with_deletion_log_shortcut(shortcuts) -> list:
 
 
 def rename_block(user, listed_users, docstatus, reason) -> str | None:
-	"""Submitted and cancelled invoices need a reason. Drafts do not."""
+	"""Drafts keep the Invoice Admin rule. A submitted bill cannot be renamed. Cancelled invoices still need a reason."""
+	status = int(docstatus or 0)
+	if status == 1:
+		return "A submitted bill cannot be renamed."
 	if not can_manage_invoices(user, listed_users):
 		return DELETE_DENIED
-	status = int(docstatus or 0)
 	if status != 0 and not clean(reason):
 		return RENAME_NEEDS_REASON
 	return None

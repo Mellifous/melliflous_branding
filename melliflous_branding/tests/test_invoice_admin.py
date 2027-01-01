@@ -74,9 +74,11 @@ class TestInvoiceAdmin(unittest.TestCase):
 			"Only an Invoice Admin can rename or delete invoices.",
 		)
 		self.assertEqual(rename_block("accounts@example.com", [], 0, "because"), "Only an Invoice Admin can rename or delete invoices.")
-		self.assertEqual(rename_block("Administrator", [], 1, ""), "Enter a reason for renaming this invoice.")
-		self.assertIsNone(rename_block("Administrator", [], 1, "Series was wrong"))
+		self.assertEqual(rename_block("Administrator", [], 1, ""), "A submitted bill cannot be renamed.")
+		self.assertEqual(rename_block("Administrator", [], 1, "Series was wrong"), "A submitted bill cannot be renamed.")
 		self.assertIsNone(rename_block("Administrator", [], 0, ""))
+		self.assertEqual(rename_block("Administrator", [], 2, ""), "Enter a reason for renaming this invoice.")
+		self.assertIsNone(rename_block("Administrator", [], 2, "Series was wrong"))
 		self.assertTrue(needs_gst_warning(1))
 		self.assertTrue(needs_gst_warning(2))
 		self.assertFalse(needs_gst_warning(0))

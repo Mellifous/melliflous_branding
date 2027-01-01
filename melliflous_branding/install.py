@@ -33,6 +33,7 @@ def run_post_migrate():
 		("Customer company", _customer_company),
 		("Company access", _company_access),
 		("Invoice admin", _invoice_admin),
+		("Bill lock", _bill_lock),
 		("Invoice numbers", _invoice_numbers),
 		("Divisions", _divisions),
 		("Recipes", _recipes),
@@ -112,6 +113,12 @@ def _invoice_admin():
 	from melliflous_branding.invoice_admin_records import ensure_invoice_admin
 
 	ensure_invoice_admin()
+
+
+def _bill_lock():
+	from melliflous_branding.bill_lock_records import ensure_bill_lock
+
+	ensure_bill_lock()
 
 
 def _invoice_numbers():

@@ -11,6 +11,7 @@ function mountInlinePayment(frm) {
 	if (!frm.fields_dict || !frm.doc || frm.doc.is_return) return;
 	if (cint(frm.doc.docstatus) === 2) return;
 	applyFastChrome(frm);
+	if (cint(frm.doc.docstatus) === 1) showBillLocked(frm);
 	const host = fieldHost(frm, "items") || fieldHost(frm, "grand_total") || (frm.layout && frm.layout.wrapper && frm.layout.wrapper.get(0));
 	if (!host) return;
 	let panel = host.parentElement && host.parentElement.querySelector(".melliflous-pay");
@@ -176,6 +177,16 @@ function mountFastButtons(frm, remember) {
 			frm.save();
 		});
 	}
+}
+
+function showBillLocked(frm) {
+	const host = (frm.page && frm.page.wrapper && frm.page.wrapper.find(".page-title").get(0)) || null;
+	if (!host || host.querySelector(".melliflous-locked")) return;
+	const badge = document.createElement("span");
+	badge.className = "melliflous-locked";
+	badge.textContent = __("Locked");
+	badge.style.cssText = "margin-left:8px;display:inline-flex;align-items:center;min-height:24px;padding:2px 8px;border-radius:999px;background:#ffedd5;color:#9a3412;font-weight:700";
+	host.appendChild(badge);
 }
 
 function paintFullyPaid(panel, frm) {

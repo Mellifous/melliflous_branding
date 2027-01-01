@@ -13,9 +13,11 @@ function melliflousInvoiceAdmin(frm) {
 	}
 	setTimeout(() => {
 		hideInvoiceMenus(manage, sales);
+		lockSubmittedBill(frm);
 		if (!einvoice) hideEInvoiceButtons(frm);
 		if (sales) showDeleteInvoiceButton(frm);
 	}, 0);
+	wrapBillCancel(frm);
 	if (sales && !frm._melliflous_sales_delete_wrapped && frm.savetrash) {
 		frm._melliflous_sales_delete_wrapped = true;
 		frm.savetrash = () => deleteSalesInvoiceWithReason(frm);
@@ -82,6 +84,99 @@ function deleteSalesInvoiceWithReason(frm) {
 		return;
 	}
 	ask();
+}
+
+function canCancelBill() {
+	const boot = window.frappe && frappe.boot;
+	return !!(boot && boot.melliflous_can_cancel_bill);
+}
+
+function showLockedBadge(frm) {
+	if (!frm || !frm.doc || cint(frm.doc.docstatus) !== 1) return;
+	if (frm.dashboard && frm.dashboard.add_comment) {
+		frm.page && frm.page.set_indicator && frm.page.set_indicator(__("Locked"), "orange");
+	}
+	const host = (frm.page && frm.page.wrapper && frm.page.wrapper.find(".page-title").get(0)) || null;
+	if (!host || host.querySelector(".melliflous-locked")) return;
+	const badge = document.createElement("span");
+	badge.className = "melliflous-locked indicator-pill orange";
+	badge.textContent = __("Locked");
+	badge.style.cssText = "margin-left:8px;display:inline-flex;align-items:center;min-height:24px;padding:2px 8px;border-radius:999px;background:#ffedd5;color:#9a3412;font-weight:700";
+	host.appendChild(badge);
+}
+
+function hideBillActions(frm) {
+	const submitted = frm && frm.doc && cint(frm.doc.docstatus) === 1;
+	const cancelled = frm && frm.doc && cint(frm.doc.docstatus) === 2;
+	const allowCancel = canCancelBill();
+	document.querySelectorAll(".dropdown-menu li, .dropdown-menu .dropdown-item, .page-actions .btn, .custom-actions .btn").forEach((item) => {
+		const text = (item.textContent || "").replace(/\s+/g, " ").trim();
+		const hideRename = text === "Rename" && submitted;
+		const hideCancel = text === "Cancel" && submitted && !allowCancel;
+		const hideAmend = text === "Amend" && cancelled && !allowCancel;
+		if (hideRename || hideCancel || hideAmend) {
+			const node = item.closest("li") || item;
+			node.remove();
+		}
+	});
+	if (submitted && frm.page && frm.page.clear_secondary_action) {
+		/* keep the page actions that are not Cancel */
+	}
+}
+
+function lockSubmittedBill(frm) {
+	showLockedBadge(frm);
+	hideBillActions(frm);
+}
+
+function wrapBillCancel(frm) {
+	if (!frm || frm._melliflous_cancel_wrapped || !frm.savecancel) return;
+	frm._melliflous_cancel_wrapped = true;
+	const original = frm.savecancel.bind(frm);
+	frm.savecancel = () => {
+		if (!frm.doc || cint(frm.doc.docstatus) !== 1) {
+			original();
+			return;
+		}
+		if (!canCancelBill()) {
+			frappe.msgprint(__("Only Administrator or a person allowed to cancel bills can cancel this."));
+			return;
+		}
+		askCancelReason(frm);
+	};
+}
+
+function askCancelReason(frm) {
+	const dialog = new frappe.ui.Dialog({
+		title: __("Cancel"),
+		fields: [
+			{ fieldname: "reason", fieldtype: "Small Text", label: __("Reason for cancellation"), reqd: 1 },
+			{ fieldname: "server_error", fieldtype: "HTML" },
+		],
+		primary_action_label: __("Cancel bill"),
+		primary_action(values) {
+			const reason = ((values && values.reason) || "").replace(/\s+/g, " ").trim();
+			if (!reason) {
+				showDeletionError(dialog, __("Enter a reason for cancelling this bill."));
+				return;
+			}
+			dialog.disable_primary_action();
+			frappe
+				.call({
+					method: "melliflous_branding.bill_lock_records.cancel_bill",
+					args: { doctype: frm.doc.doctype, name: frm.doc.name, reason },
+				})
+				.then(() => {
+					dialog.hide();
+					frm.reload_doc();
+				})
+				.catch((error) => {
+					dialog.enable_primary_action();
+					showDeletionError(dialog, serverErrorText(error));
+				});
+		},
+	});
+	dialog.show();
 }
 
 function hideInvoiceMenus(manage, sales) {
@@ -177,6 +272,10 @@ function askDeletionReason(names, done) {
 }
 
 function renameInvoiceWithReason(frm, originalRename) {
+	if (cint(frm.doc.docstatus) === 1) {
+		frappe.msgprint(__("A submitted bill cannot be renamed."));
+		return;
+	}
 	if (cint(frm.doc.docstatus) === 0) {
 		originalRename();
 		return;
@@ -253,6 +352,8 @@ function serverErrorText(error) {
 }
 
 function melliflousPaymentDelete(frm) {
+	setTimeout(() => lockSubmittedBill(frm), 0);
+	wrapBillCancel(frm);
 	if (!frm.doc || frm.is_new() || cint(frm.doc.docstatus) !== 2) return;
 	const ticket = (frm._delete_payment_ticket || 0) + 1;
 	frm._delete_payment_ticket = ticket;

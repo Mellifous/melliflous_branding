@@ -10,6 +10,7 @@
   "show_bulk_and_quick_invoice",
   "invoice_section",
   "invoice_admin_users",
+  "bill_cancel_users",
   "allow_auto_einvoice",
   "invoice_help",
   "invoice_number_section",
@@ -48,6 +49,13 @@
    "fieldtype": "Table",
    "label": "Invoice Admin Users",
    "options": "Invoice Admin User"
+  },
+  {
+   "description": "These users, and Administrator, may cancel or amend a submitted Sales Invoice, Purchase Invoice, or Payment Entry. A cancel needs a reason. Invoice Admin Users cannot cancel unless they are also on this list.",
+   "fieldname": "bill_cancel_users",
+   "fieldtype": "Table",
+   "label": "Bill Cancel Users",
+   "options": "Bill Cancel User"
   },
   {
    "default": "0",
