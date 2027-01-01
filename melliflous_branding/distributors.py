@@ -306,7 +306,14 @@ def profile_changes(current, incoming, customer, company, today) -> dict:
 		"settlement_note",
 	):
 		raw = incoming.get(field) if field in incoming else current.get(field)
-		prepared[field] = clean_text(raw) or None
+		kept = clean_text(raw)
+		# A blank from the dialog must not wipe a saved assignment unless the
+		# user explicitly clears that field.
+		if field in ("account_manager", "sales_person", "salesman") and not kept and not incoming.get("clear_" + field):
+			kept = clean_text(current.get(field))
+		prepared[field] = kept or None
+	if prepared.get("is_active") and not current.get("name") and not prepared.get("account_manager"):
+		raise DistributorError("A new active distributor needs an account manager.")
 	for field in ("exit_date", "security_cheque_returned_on"):
 		raw = incoming.get(field) if field in incoming else current.get(field)
 		prepared[field] = as_date(raw)
@@ -1337,6 +1344,27 @@ def build_dashboard(bundle, today, growth_pct=GROWTH_DEFAULT, settings=None) -> 
 	}
 
 
+def fill_assignments(profile, customer=None, sales_team=None) -> dict:
+	"""Use the profile first. Empty fields fall back to the Customer."""
+	row = dict(profile or {})
+	customer = customer or {}
+	team = [clean_text(name) for name in (sales_team or []) if clean_text(name)]
+	if not clean_text(row.get("account_manager")):
+		row["account_manager"] = clean_text(customer.get("account_manager"))
+	if not clean_text(row.get("sales_person")) and team:
+		row["sales_person"] = team[0]
+	row["sales_team"] = team
+	row["salesmen"] = []
+	for name in [clean_text(row.get("sales_person")), clean_text(row.get("salesman"))] + team:
+		if name and name not in row["salesmen"]:
+			row["salesmen"].append(name)
+	return row
+
+
+def missing_account_manager(rows) -> list:
+	return [row for row in rows or [] if not clean_text((row or {}).get("account_manager"))]
+
+
 def profile_save_payload(doc) -> dict:
 	"""What Save returns to Distributor 360. The card reloads, and still reads these fields."""
 	data = doc.as_dict() if hasattr(doc, "as_dict") else doc
@@ -1354,6 +1382,8 @@ def _profile_view(profile):
 		"account_manager": clean_text(profile.get("account_manager")),
 		"sales_person": clean_text(profile.get("sales_person")),
 		"salesman": clean_text(profile.get("salesman")),
+		"sales_team": list(profile.get("sales_team") or []),
+		"salesmen": list(profile.get("salesmen") or []),
 		"territory": clean_text(profile.get("territory")),
 		"area": clean_text(profile.get("area")),
 		"counters": clean_count(profile.get("counters"), "Counters served"),
@@ -2021,7 +2051,7 @@ def build_distributor_mis(profiles, metrics, filters, today, month_starts=None, 
 	settings = settings or {}
 	filters = filters or {}
 	activity = clean_text(filters.get("activity")) or "All"
-	if activity not in ("All", "Active", "Inactive"):
+	if activity not in ("All", "Active", "Inactive", "No account manager"):
 		activity = "All"
 	search = clean_text(filters.get("search")).casefold()
 	territory = clean_text(filters.get("territory"))
@@ -2056,6 +2086,8 @@ def build_distributor_mis(profiles, metrics, filters, today, month_starts=None, 
 		shown = [row for row in matched if row["active"]]
 	elif activity == "Inactive":
 		shown = [row for row in matched if not row["active"]]
+	elif activity == "No account manager":
+		shown = missing_account_manager(matched)
 	else:
 		shown = list(matched)
 	shown.sort(key=lambda row: (row["name"].casefold(), row["distributor"]))

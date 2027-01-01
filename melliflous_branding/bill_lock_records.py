@@ -176,7 +176,7 @@ def _ensure_cancel_fields() -> None:
 
 
 def _seed_cancel_user() -> None:
-	if not frappe.db.table_exists(CANCEL_CHILD) or not frappe.db.table_exists(SETTINGS):
+	if not frappe.db.table_exists(CANCEL_CHILD) or not frappe.db.exists("DocType", SETTINGS):
 		return
 	existing = listed_bill_cancel_users()
 	if existing:
