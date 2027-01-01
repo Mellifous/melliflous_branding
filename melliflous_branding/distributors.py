@@ -1365,6 +1365,81 @@ def missing_account_manager(rows) -> list:
 	return [row for row in rows or [] if not clean_text((row or {}).get("account_manager"))]
 
 
+def address_lines(text) -> list:
+	"""Split a stored address on <br> tags. Other markup stays plain text."""
+	raw = str(text or "")
+	parts = []
+	cursor = 0
+	lower = raw.casefold()
+	while True:
+		start = lower.find("<br", cursor)
+		if start < 0:
+			parts.append(raw[cursor:])
+			break
+		parts.append(raw[cursor:start])
+		end = raw.find(">", start)
+		cursor = len(raw) if end < 0 else end + 1
+	return [part.strip() for part in parts if part.strip()]
+
+
+def linked_vans(vans, beats, customer, company=None) -> list:
+	"""Vans whose distributor is this customer, plus vans named on this customer's beats."""
+	customer = clean_text(customer)
+	company = clean_text(company)
+	beat_vans = {
+		clean_text(row.get("van"))
+		for row in beats or []
+		if clean_text(row.get("distributor")) == customer and clean_text(row.get("van"))
+	}
+	found = []
+	seen = set()
+	for van in vans or []:
+		name = clean_text(van.get("name") or van.get("code"))
+		code = clean_text(van.get("code"))
+		if not name or name in seen:
+			continue
+		if str(van.get("hidden") or "").strip() in {"1", "True", "true"}:
+			continue
+		if company and clean_text(van.get("company")) and clean_text(van.get("company")) != company:
+			continue
+		if clean_text(van.get("distributor")) != customer and name not in beat_vans and code not in beat_vans:
+			continue
+		team = []
+		for person in [van.get("sales_officer")] + list(van.get("team") or []):
+			label = clean_text(person)
+			if label and label not in team and label != clean_text(van.get("dedicated_sr")):
+				team.append(label)
+		found.append(
+			{
+				"name": name,
+				"status": clean_text(van.get("status")),
+				"dedicated_sr": clean_text(van.get("dedicated_sr")),
+				"team": team,
+			}
+		)
+		seen.add(name)
+	return found
+
+
+def people_with_van_team(people, vans) -> list:
+	"""Add each van SR and team member once."""
+	rows = []
+	seen = set()
+	for row in people or []:
+		name = clean_text((row or {}).get("name"))
+		if not name or name in seen:
+			continue
+		rows.append({"role": clean_text(row.get("role")), "name": name})
+		seen.add(name)
+	for van in vans or []:
+		for role, name in [("Van SR", van.get("dedicated_sr"))] + [("Van team", person) for person in van.get("team") or []]:
+			label = clean_text(name)
+			if label and label not in seen:
+				rows.append({"role": role, "name": label})
+				seen.add(label)
+	return rows
+
+
 def profile_save_payload(doc) -> dict:
 	"""What Save returns to Distributor 360. The card reloads, and still reads these fields."""
 	data = doc.as_dict() if hasattr(doc, "as_dict") else doc
@@ -2095,7 +2170,7 @@ def build_distributor_mis(profiles, metrics, filters, today, month_starts=None, 
 	target_total = money(sum(float(row["target"] or 0) for row in shown))
 	achievement = round(primary_total / target_total * 100, 2) if target_total else None
 	summary = {
-		"distributors": active_count + inactive_count,
+		"distributors": len(shown),
 		"shown": len(shown),
 		"active": active_count,
 		"inactive": inactive_count,

@@ -138,7 +138,7 @@ class DistributorHomeTests(unittest.TestCase):
 		self.assertIn("column.list", page)
 		self.assertNotIn('transaction_date: ["Between", month]', page)
 		self.assertIn("openDistributorLedger", page)
-		self.assertIn("Outstanding invoices", page)
+		self.assertIn("No ledger entries or outstanding invoices", page)
 		self.assertIn('openList("Customer Primary Target"', page)
 		self.assertIn("is-clickable", page)
 		self.assertIn('__("+ New")', page)
