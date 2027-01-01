@@ -1080,7 +1080,7 @@ class TestDistributorBook(unittest.TestCase):
 				"sales_person": "Ravi",
 				"salesman": "ravi@example.com",
 			},
-			{"account_manager": "", "sales_person": "", "salesman": "", "company": "Foods"},
+			{"company": "Foods", "notes": "Call first"},
 			"AJ Traders",
 			"Foods",
 			TODAY,
@@ -1090,7 +1090,7 @@ class TestDistributorBook(unittest.TestCase):
 		self.assertEqual(saved["salesman"], "ravi@example.com")
 		cleared = profile_changes(
 			{"name": "DP-1", "customer": "AJ Traders", "company": "Foods", "account_manager": "priya@example.com"},
-			{"account_manager": "", "clear_account_manager": 1, "company": "Foods"},
+			{"account_manager": "", "company": "Foods"},
 			"AJ Traders",
 			"Foods",
 			TODAY,

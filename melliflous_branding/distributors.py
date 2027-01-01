@@ -307,9 +307,9 @@ def profile_changes(current, incoming, customer, company, today) -> dict:
 	):
 		raw = incoming.get(field) if field in incoming else current.get(field)
 		kept = clean_text(raw)
-		# A blank from the dialog must not wipe a saved assignment unless the
-		# user explicitly clears that field.
-		if field in ("account_manager", "sales_person", "salesman") and not kept and not incoming.get("clear_" + field):
+		# A field the dialog did not send keeps the saved assignment.
+		# A blank that was sent is an explicit clear.
+		if field in ("account_manager", "sales_person", "salesman") and field not in incoming:
 			kept = clean_text(current.get(field))
 		prepared[field] = kept or None
 	if prepared.get("is_active") and not current.get("name") and not prepared.get("account_manager"):
