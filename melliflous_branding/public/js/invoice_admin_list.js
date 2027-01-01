@@ -1,7 +1,17 @@
 // Bulk action on the Sales Invoice list. The label is "Delete with reason"
 // so a script that removes an item labelled exactly "Delete" leaves it alone.
 // Who sees it is decided by the server on load, not by boot.
+function lockedIndicator(doc) {
+	if (cint(doc.docstatus) === 1) {
+		const status = (doc.status || __("Submitted")).replace(/\s+/g, " ").trim();
+		return [status + " · " + __("Locked"), "orange", "docstatus,=,1"];
+	}
+	if (cint(doc.docstatus) === 2) return [__("Cancelled"), "red", "docstatus,=,2"];
+	return [__("Draft"), "red", "docstatus,=,0"];
+}
+
 frappe.listview_settings["Sales Invoice"] = {
+	get_indicator: lockedIndicator,
 	onload(listview) {
 		frappe
 			.call({ method: "melliflous_branding.invoice_admin_records.may_delete_sales_invoice" })
@@ -104,7 +114,12 @@ function serverErrorText(error) {
 	return (holder.textContent || "").replace(/\s+/g, " ").trim() || __("Could not delete this document.");
 }
 
+frappe.listview_settings["Purchase Invoice"] = {
+	get_indicator: lockedIndicator,
+};
+
 frappe.listview_settings["Payment Entry"] = {
+	get_indicator: lockedIndicator,
 	onload(listview) {
 		frappe
 			.call({ method: "melliflous_branding.invoice_admin_records.may_delete_sales_invoice" })

@@ -119,9 +119,16 @@ doc_events = {
 		"on_cancel": [
 			"melliflous_branding.pipeline_records.note_pipeline_document",
 			"melliflous_branding.hisab_events.publish_doc_changed",
+			"melliflous_branding.bill_lock_records.log_cancel",
 		],
-		"before_rename": "melliflous_branding.invoice_admin_records.guard_rename",
+		"before_rename": [
+			"melliflous_branding.bill_lock_records.guard_rename",
+			"melliflous_branding.invoice_admin_records.guard_rename",
+		],
 		"after_rename": "melliflous_branding.invoice_admin_records.log_rename",
+		"before_cancel": "melliflous_branding.bill_lock_records.guard_cancel",
+		"before_update_after_submit": "melliflous_branding.bill_lock_records.guard_update_after_submit",
+		"before_insert": "melliflous_branding.bill_lock_records.guard_amend",
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
 	},
 	"Purchase Invoice": {
@@ -131,9 +138,18 @@ doc_events = {
 		],
 		"on_update": ["melliflous_branding.hisab_events.publish_doc_changed"],
 		"on_submit": ["melliflous_branding.hisab_events.publish_doc_changed"],
-		"on_cancel": ["melliflous_branding.hisab_events.publish_doc_changed"],
-		"before_rename": "melliflous_branding.invoice_admin_records.guard_rename",
+		"before_rename": [
+			"melliflous_branding.bill_lock_records.guard_rename",
+			"melliflous_branding.invoice_admin_records.guard_rename",
+		],
 		"after_rename": "melliflous_branding.invoice_admin_records.log_rename",
+		"before_cancel": "melliflous_branding.bill_lock_records.guard_cancel",
+		"on_cancel": [
+			"melliflous_branding.hisab_events.publish_doc_changed",
+			"melliflous_branding.bill_lock_records.log_cancel",
+		],
+		"before_update_after_submit": "melliflous_branding.bill_lock_records.guard_update_after_submit",
+		"before_insert": "melliflous_branding.bill_lock_records.guard_amend",
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
 	},
 	"Sales Order": {
@@ -193,7 +209,12 @@ doc_events = {
 			"melliflous_branding.pipeline_records.note_pipeline_document",
 			"melliflous_branding.payment_sync_records.sync_party_payment",
 			"melliflous_branding.hisab_events.publish_doc_changed",
+			"melliflous_branding.bill_lock_records.log_cancel",
 		],
+		"before_rename": "melliflous_branding.bill_lock_records.guard_rename",
+		"before_cancel": "melliflous_branding.bill_lock_records.guard_cancel",
+		"before_update_after_submit": "melliflous_branding.bill_lock_records.guard_update_after_submit",
+		"before_insert": "melliflous_branding.bill_lock_records.guard_amend",
 		"on_trash": "melliflous_branding.invoice_admin_records.guard_delete",
 	},
 	"Journal Entry": {
@@ -267,6 +288,7 @@ doctype_js = {
 doctype_list_js = {
 	"Customer": "public/js/customer_list.js",
 	"Sales Invoice": "public/js/invoice_admin_list.js",
+	"Purchase Invoice": "public/js/invoice_admin_list.js",
 	"Payment Entry": "public/js/invoice_admin_list.js",
 	"Employee Checkin": "public/js/employee_checkin_list.js",
 	"Van": "public/js/van_list.js",

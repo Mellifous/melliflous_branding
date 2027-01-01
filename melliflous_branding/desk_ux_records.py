@@ -751,7 +751,7 @@ def _recent(company, division) -> list:
 		filters = {"company": company, "docstatus": ["<", 2]}
 		if division and frappe.db.has_column(doctype, "division"):
 			filters["division"] = division
-		fields = ["name", f"{date_field} as posting_date", "status"]
+		fields = ["name", f"{date_field} as posting_date", "status", "docstatus"]
 		if frappe.db.has_column(doctype, party):
 			fields.append(f"{party} as party")
 		if frappe.db.has_column(doctype, amount):
@@ -769,6 +769,7 @@ def _recent(company, division) -> list:
 					"party": row.get("party"),
 					"amount": row.get("amount"),
 					"status": row.get("status"),
+					"docstatus": row.get("docstatus"),
 				}
 			)
 	return found

@@ -324,7 +324,8 @@ frappe.pages["command-home"].on_page_load = function (wrapper) {
 			line.appendChild(el("span", "mx-date", (row.date || "").slice(5)));
 			const main = el("span", "mx-txn-main", "");
 			main.appendChild(el("span", "mx-txn-party", row.party || row.name || ""));
-			main.appendChild(el("span", "mx-txn-meta", [row.doctype, row.name, row.status].filter(Boolean).join(" · ")));
+			const locked = Number(row.docstatus) === 1 && ["Sales Invoice", "Purchase Invoice", "Payment Entry"].indexOf(row.doctype) !== -1;
+			main.appendChild(el("span", "mx-txn-meta", [row.doctype, row.name, row.status, locked ? __("Locked") : ""].filter(Boolean).join(" · ")));
 			line.appendChild(main);
 			line.appendChild(el("strong", "mx-txn-amt", money(row.amount)));
 			line.addEventListener("click", () => {

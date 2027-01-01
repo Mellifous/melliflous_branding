@@ -255,6 +255,7 @@ def latest_transactions(rows, limit=12) -> list:
 				"party": clean(row.get("party")),
 				"amount": money(row.get("amount")),
 				"status": clean(row.get("status")),
+				"docstatus": int(row.get("docstatus") or 0),
 				"kind": clean(row.get("kind")) or doctype,
 			}
 		)

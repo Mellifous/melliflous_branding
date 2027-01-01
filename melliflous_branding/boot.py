@@ -80,6 +80,9 @@ def boot_session(bootinfo):
 		from melliflous_branding.invoice_admin_records import apply_invoice_boot
 
 		apply_invoice_boot(bootinfo)
+		from melliflous_branding.bill_lock_records import apply_bill_lock_boot
+
+		apply_bill_lock_boot(bootinfo)
 	except Exception:
 		frappe.logger("melliflous_branding").exception("Could not apply invoice admin")
 	try:

@@ -466,7 +466,7 @@ def _apply_global_name(chosen, current, plan) -> dict:
 def _rename_draft(doc, new_name) -> None:
 	status = int(doc.docstatus or 0)
 	if status == 2 or (status == 1 and not _was_draft(doc)):
-		frappe.throw(_("This invoice is already submitted. An Invoice Admin can rename it from the menu."))
+		frappe.throw(_("This invoice is already submitted. A submitted bill cannot be renamed."))
 	if clean(doc.get("irn")):
 		frappe.throw(_("This invoice has an IRN. Cancel the e-invoice before changing the number."))
 	old = doc.name
