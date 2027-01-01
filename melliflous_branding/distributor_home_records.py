@@ -113,7 +113,7 @@ def distributor_home(customer, company=None) -> dict:
 		"orders": [_order_row(row) for row in orders],
 		"deliveries": [_doc_row(row, "posting_date", "status", "Delivery Note") for row in deliveries],
 		"targets": history,
-		"ledger": [_doc_row(row, "promised_date", "follow_up_status", "Payment Follow-up") for row in follows],
+		"ledger": _ledger_rows(customer, company, outstanding_rows, follows),
 		"stock": [_stock_row(statement)] if statement else [],
 		"schemes": [_scheme_row(row) for row in schemes],
 		"claims": [_doc_row(row, "claim_type", "claim_status", "Scheme Claim") for row in claims],
@@ -211,6 +211,47 @@ def _draft_order(customer, company) -> str:
 	if int(doc.docstatus or 0):
 		frappe.throw(_("The order must stay a draft."))
 	return doc.name
+
+
+def _ledger_rows(customer, company, outstanding_rows, follows) -> list:
+	"""Outstanding invoices and GL entries for this distributor, then payment follow-ups."""
+	rows = []
+	for row in outstanding_rows or []:
+		rows.append(
+			{
+				"name": row.get("name"),
+				"doctype": "Sales Invoice",
+				"title": row.get("name"),
+				"date": str(row.get("posting_date") or ""),
+				"status": "Outstanding",
+				"detail": row.get("outstanding_amount"),
+			}
+		)
+	if frappe.db.table_exists("GL Entry"):
+		filters = {"party_type": "Customer", "party": customer, "is_cancelled": 0}
+		if company:
+			filters["company"] = company
+		for row in frappe.get_all(
+			"GL Entry",
+			filters=filters,
+			fields=["name", "posting_date", "voucher_type", "voucher_no", "debit", "credit", "account"],
+			order_by="posting_date desc",
+			limit_page_length=40,
+		) or []:
+			amount = row.get("debit") or row.get("credit") or 0
+			rows.append(
+				{
+					"name": row.get("voucher_no") or row.get("name"),
+					"doctype": row.get("voucher_type") or "GL Entry",
+					"title": row.get("voucher_no") or row.get("name"),
+					"date": str(row.get("posting_date") or ""),
+					"status": row.get("account") or "Ledger",
+					"detail": amount,
+				}
+			)
+	for row in follows or []:
+		rows.append(_doc_row(row, "promised_date", "follow_up_status", "Payment Follow-up"))
+	return rows
 
 
 def _invoices(customer, company):

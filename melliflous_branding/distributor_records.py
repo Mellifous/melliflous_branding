@@ -1527,20 +1527,66 @@ def _distributor_details(customer, company, profile) -> dict:
 					"email": clean_text(row.get("email_id")),
 				}
 			)
-	vans = []
 	beats = []
+	beat_rows = []
 	if frappe.db.table_exists("Van Beat"):
 		beat_rows = frappe.get_all(
 			"Van Beat",
 			filters={"distributor": customer} if frappe.db.has_column("Van Beat", "distributor") else {},
-			fields=["name", "beat_name", "van"] if frappe.db.has_column("Van Beat", "beat_name") else ["name"],
+			fields=["name", "beat_name", "van", "distributor"] if frappe.db.has_column("Van Beat", "beat_name") else ["name", "van", "distributor"],
 			limit_page_length=50,
 		) or []
 		for row in beat_rows:
 			beats.append(clean_text(row.get("beat_name")) or row.get("name"))
-			van = clean_text(row.get("van"))
-			if van and van not in vans:
-				vans.append(van)
+	van_rows = []
+	if frappe.db.table_exists("Van"):
+		fields = ["name", "status", "distributor", "company", "dedicated_sr", "sales_officer"]
+		if frappe.db.has_column("Van", "hidden"):
+			fields.append("hidden")
+		if frappe.db.has_column("Van", "code"):
+			fields.append("code")
+		# Van is named by its code. Read the vans booked to this distributor,
+		# plus any van named on one of this distributor's beats.
+		seen_vans = set()
+		direct = frappe.get_all(
+			"Van",
+			filters={"distributor": customer} if frappe.db.has_column("Van", "distributor") else {},
+			fields=fields,
+			limit_page_length=200,
+		) or []
+		beat_names = [clean_text(row.get("van")) for row in beat_rows if clean_text(row.get("van"))]
+		extra = []
+		if beat_names:
+			extra = frappe.get_all(
+				"Van",
+				filters={"name": ["in", beat_names]},
+				fields=fields,
+				limit_page_length=200,
+			) or []
+			if frappe.db.has_column("Van", "code"):
+				extra += frappe.get_all(
+					"Van",
+					filters={"code": ["in", beat_names]},
+					fields=fields,
+					limit_page_length=200,
+				) or []
+		for van in list(direct) + list(extra):
+			name = clean_text(van.get("name"))
+			if not name or name in seen_vans:
+				continue
+			seen_vans.add(name)
+			van_rows.append(van)
+		if frappe.db.table_exists("Van Cover"):
+			for van in van_rows:
+				van["team"] = frappe.get_all(
+					"Van Cover",
+					filters={"parent": van.get("name"), "parenttype": "Van"},
+					pluck="sales_person",
+					limit_page_length=20,
+				) or []
+	from melliflous_branding.distributors import linked_vans, people_with_van_team
+
+	vans = linked_vans(van_rows, beat_rows, customer, company)
 	people = []
 	for label, value in (
 		("Account manager", filled.get("account_manager")),
@@ -1552,6 +1598,7 @@ def _distributor_details(customer, company, profile) -> dict:
 	for name in sales_team:
 		if clean_text(name):
 			people.append({"role": "Sales Team", "name": clean_text(name)})
+	people = people_with_van_team(people, vans)
 	return {
 		"addresses": addresses,
 		"contacts": contacts,

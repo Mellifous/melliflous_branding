@@ -687,6 +687,7 @@
 .melliflous-360 .d360-stat { background: var(--card-bg, var(--fg-color, #fffaf3)); color: var(--text-color, #1c1917); border: 1px solid var(--border-color, #ead9c8); border-radius: 16px; padding: 12px; min-height: 5.5rem; }
 .melliflous-360 .d360-stat-label { display: block; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted, #57534e); }
 .melliflous-360 .d360-stat-value { display: block; margin-top: 6px; font-size: 1.55rem; line-height: 1.1; }
+.melliflous-360 .d360-stat-note { display: block; margin-top: 4px; font-size: 0.85rem; }
 .melliflous-360 .d360-stat.is-green { border-top: 4px solid #15803d; }
 .melliflous-360 .d360-stat.is-amber { border-top: 4px solid #d97706; }
 .melliflous-360 .d360-stat.is-red { border-top: 4px solid var(--melliflous-red, #c8102e); }
@@ -1810,8 +1811,8 @@
 			const summary = payload.summary || {};
 			const strip = el("div", "d360-strip");
 			[
-				[__("MTD target"), moneyText(summary.target, data.currency), "blue"],
-				[__("Achieved"), moneyText(summary.achieved, data.currency), Number(summary.percent) >= 100 ? "green" : "amber"],
+				[__("MTD target"), moneyText(summary.target, data.currency), "blue", String(summary.percent || 0) + "% achieved"],
+				[__("Achieved"), moneyText(summary.achieved, data.currency), Number(summary.percent) >= 100 ? "green" : "amber", String(summary.percent || 0) + "% achieved"],
 				[__("Outstanding"), moneyText(summary.outstanding, data.currency), "blue"],
 				[__("Overdue"), moneyText(summary.overdue, data.currency), Number(summary.overdue) > 0 ? "red" : "green"],
 				[__("Credit"), summary.credit_status || __("No limit"), summary.credit_crossed ? "red" : "green"],
@@ -1823,6 +1824,7 @@
 				const node = el("article", "d360-stat is-clickable is-" + card[2]);
 				node.appendChild(el("span", "d360-stat-label", card[0]));
 				node.appendChild(el("strong", "d360-stat-value", card[1]));
+				if (card[3]) node.appendChild(el("span", "d360-stat-note", card[3]));
 				node.addEventListener("click", () => openSummary(index, data));
 				strip.appendChild(node);
 			});
@@ -1887,7 +1889,13 @@
 				});
 				return;
 			}
-			if (area === "ledger") panel.appendChild(ageingBlocks(payload.ageing || {}));
+			if (area === "ledger") {
+				panel.appendChild(ageingBlocks(payload.ageing || {}));
+				const entries = payload.ledger || [];
+				if (!entries.length) panel.appendChild(el("p", "d360-empty", __("No ledger entries or outstanding invoices for this distributor.")));
+				entries.forEach((row) => panel.appendChild(homeCard(row)));
+				return;
+			}
 			if (area === "scorecard") {
 				panel.appendChild(scoreBlock(payload.scorecard || {}));
 				return;
@@ -1984,30 +1992,19 @@
 			const home = body.querySelector(".d360-home");
 			const ledgerTab = home && home.querySelector('.d360-tab[data-area="ledger"]');
 			if (ledgerTab) ledgerTab.click();
-			const list = el("section", "d360-details");
-			list.appendChild(el("h2", "", overdueOnly ? __("Overdue invoices") : __("Outstanding invoices")));
-			frappe.call({
-				method: "frappe.client.get_list",
-				args: {
-					doctype: "Sales Invoice",
-					fields: ["name", "posting_date", "outstanding_amount", "due_date"],
-					filters: overdueOnly
-						? { customer: customer, company: company, docstatus: 1, outstanding_amount: [">", 0], due_date: ["<", todayText()] }
-						: { customer: customer, company: company, docstatus: 1, outstanding_amount: [">", 0] },
-					limit_page_length: 50,
-				},
-				callback(response) {
-					const rows = (response && response.message) || [];
-					if (!rows.length) list.appendChild(el("p", "", __("No outstanding invoices for this distributor.")));
-					rows.forEach((row) => {
-						const button = el("button", "d360-card-title", row.name + " · " + moneyText(row.outstanding_amount, data.currency));
-						button.type = "button";
-						button.addEventListener("click", () => openForm("Sales Invoice", row.name));
-						list.appendChild(button);
-					});
-				},
-			});
-			body.insertBefore(list, body.firstChild);
+			const panel = home && home.querySelector(".d360-panel");
+			if (panel && overdueOnly) {
+				panel.querySelectorAll(".d360-card").forEach((card) => {
+					card.hidden = (card.textContent || "").indexOf("Outstanding") === -1 && (card.textContent || "").indexOf("Overdue") === -1;
+				});
+			}
+		}
+
+		function addressLines(text) {
+			return String(text || "")
+				.split(/<br\s*\/?>/i)
+				.map((part) => part.trim())
+				.filter(Boolean);
 		}
 
 		function detailsSection(data) {
@@ -2015,14 +2012,25 @@
 			const box = el("section", "d360-details");
 			box.appendChild(el("h2", "", __("Distributor details")));
 			(details.addresses || []).forEach((row) => {
-				box.appendChild(el("p", "", (row.kind || __("Address")) + ": " + (row.text || "")));
+				const line = el("p", "");
+				line.appendChild(document.createTextNode((row.kind || __("Address")) + ": "));
+				addressLines(row.text).forEach((part, index) => {
+					if (index) line.appendChild(document.createElement("br"));
+					line.appendChild(document.createTextNode(part));
+				});
+				box.appendChild(line);
 			});
 			if (!(details.addresses || []).length) box.appendChild(el("p", "", __("No address on file.")));
 			(details.contacts || []).forEach((row) => {
 				box.appendChild(el("p", "", [row.name, row.mobile, row.email].filter(Boolean).join(" · ")));
 			});
 			if (!(details.contacts || []).length) box.appendChild(el("p", "", __("No contact on file.")));
-			box.appendChild(el("p", "", __("Vans") + ": " + ((details.vans || []).join(", ") || __("None"))));
+			const vans = details.vans || [];
+			if (!vans.length) box.appendChild(el("p", "", __("Vans") + ": " + __("None")));
+			vans.forEach((van) => {
+				const team = (van.team || []).join(", ");
+				box.appendChild(el("p", "", [van.name, van.status, van.dedicated_sr ? __("SR") + " " + van.dedicated_sr : "", team ? __("Team") + " " + team : ""].filter(Boolean).join(" · ")));
+			});
 			box.appendChild(el("p", "", __("Beats") + ": " + ((details.beats || []).join(", ") || __("None"))));
 			(details.people || []).forEach((row) => {
 				box.appendChild(el("p", "", (row.role || "") + ": " + (row.name || "")));

@@ -46,6 +46,9 @@ from melliflous_branding.distributors import (
 	profile_save_payload,
 	fill_assignments,
 	missing_account_manager,
+	address_lines,
+	linked_vans,
+	people_with_van_team,
 	product_pace,
 	quote_tone,
 	received_by_item,
@@ -1124,6 +1127,52 @@ class TestDistributorBook(unittest.TestCase):
 		records = (PACKAGE / "distributor_records.py").read_text()
 		self.assertIn("fill_assignments", records)
 		self.assertIn("The assignment was not saved", records)
+
+	def test_van_details_address_ledger_and_manager_count(self):
+		self.assertEqual(address_lines("Shop<br>Road<br/>Town"), ["Shop", "Road", "Town"])
+		vans = linked_vans(
+			[
+				{
+					"name": "Purnia Van",
+					"distributor": "A.R PHARMA",
+					"company": "Foods",
+					"status": "Live",
+					"dedicated_sr": "KUNAL KUMAR",
+					"sales_officer": "Anjanendra Mishra",
+					"hidden": 0,
+				},
+				{"name": "Hidden Van", "distributor": "A.R PHARMA", "company": "Foods", "status": "Live", "hidden": 1},
+				{"name": "Beat Van", "code": "BV-1", "distributor": "Other", "company": "Foods", "status": "Idle", "dedicated_sr": "Asha", "hidden": 0},
+			],
+			[{"van": "BV-1", "distributor": "A.R PHARMA"}],
+			"A.R PHARMA",
+			"Foods",
+		)
+		self.assertEqual([row["name"] for row in vans], ["Purnia Van", "Beat Van"])
+		self.assertEqual(vans[0]["dedicated_sr"], "KUNAL KUMAR")
+		self.assertEqual(vans[0]["team"], ["Anjanendra Mishra"])
+		people = people_with_van_team([{"role": "Sales Team", "name": "KUNAL KUMAR"}], vans)
+		self.assertEqual([row["name"] for row in people], ["KUNAL KUMAR", "Anjanendra Mishra", "Asha"])
+		built = build_distributor_mis(
+			[
+				{"customer": "One", "customer_name": "One", "company": "Foods", "account_manager": "", "is_active": 1},
+				{"customer": "Two", "customer_name": "Two", "company": "Foods", "account_manager": "priya@example.com", "is_active": 1},
+				{"customer": "Three", "customer_name": "Three", "company": "Foods", "account_manager": "", "is_active": 1},
+			],
+			{},
+			{"activity": "No account manager"},
+			TODAY,
+		)
+		self.assertEqual(len(built["rows"]), 2)
+		self.assertEqual(built["summary"]["distributors"], 2)
+		self.assertEqual(built["summary"]["shown"], 2)
+		home = (PACKAGE / "distributor_home_records.py").read_text()
+		self.assertIn("GL Entry", home)
+		self.assertIn("Outstanding", home)
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		self.assertIn("addressLines", page)
+		self.assertIn("% achieved", page)
+		self.assertIn("dedicated_sr", page)
 
 
 if __name__ == "__main__":
