@@ -95,3 +95,6 @@ class TestBillLock(unittest.TestCase):
 		self.assertIn("Locked", home)
 		self.assertIn(SEED_CANCEL_USER, (PACKAGE / "bill_lock.py").read_text())
 		self.assertNotIn("Custom DocPerm", (PACKAGE / "bill_lock_records.py").read_text())
+		seed = (PACKAGE / "bill_lock_records.py").read_text().split("def _seed_cancel_user", 1)[1].split("\ndef ", 1)[0]
+		self.assertIn('frappe.db.exists("DocType", SETTINGS)', seed)
+		self.assertNotIn("table_exists(SETTINGS)", seed)

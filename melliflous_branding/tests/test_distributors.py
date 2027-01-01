@@ -44,6 +44,8 @@ from melliflous_branding.distributors import (
 	prepare_profile_values,
 	profile_changes,
 	profile_save_payload,
+	fill_assignments,
+	missing_account_manager,
 	product_pace,
 	quote_tone,
 	received_by_item,
@@ -1067,6 +1069,61 @@ class TestDistributorBook(unittest.TestCase):
 		self.assertIn("_visible_profiles", query)
 		self.assertNotIn('["disabled"', query)
 		self.assertNotIn("customer_group", query)
+
+	def test_blank_save_keeps_assignment_and_customer_fallback(self):
+		saved = profile_changes(
+			{
+				"name": "DP-1",
+				"customer": "AJ Traders",
+				"company": "Foods",
+				"account_manager": "priya@example.com",
+				"sales_person": "Ravi",
+				"salesman": "ravi@example.com",
+			},
+			{"company": "Foods", "notes": "Call first"},
+			"AJ Traders",
+			"Foods",
+			TODAY,
+		)
+		self.assertEqual(saved["account_manager"], "priya@example.com")
+		self.assertEqual(saved["sales_person"], "Ravi")
+		self.assertEqual(saved["salesman"], "ravi@example.com")
+		cleared = profile_changes(
+			{"name": "DP-1", "customer": "AJ Traders", "company": "Foods", "account_manager": "priya@example.com"},
+			{"account_manager": "", "company": "Foods"},
+			"AJ Traders",
+			"Foods",
+			TODAY,
+		)
+		self.assertIsNone(cleared["account_manager"])
+		with self.assertRaises(DistributorError):
+			profile_changes(
+				{"customer": "New Shop", "company": "Foods"},
+				{"company": "Foods", "status": "Active"},
+				"New Shop",
+				"Foods",
+				TODAY,
+			)
+		filled = fill_assignments(
+			{"account_manager": "", "sales_person": ""},
+			{"account_manager": "anukumari@example.com"},
+			["Ravindar Kumar", "Asha"],
+		)
+		self.assertEqual(filled["account_manager"], "anukumari@example.com")
+		self.assertEqual(filled["sales_person"], "Ravindar Kumar")
+		self.assertEqual(filled["salesmen"], ["Ravindar Kumar", "Asha"])
+		missing = missing_account_manager(
+			[{"account_manager": ""}, {"account_manager": "priya@example.com"}]
+		)
+		self.assertEqual(len(missing), 1)
+		page = (PACKAGE / "melliflous_branding/page/distributor_360/distributor_360.js").read_text()
+		self.assertIn("No account manager", page)
+		self.assertIn("openDistributorLedger", page)
+		self.assertIn("% achieved", page)
+		self.assertIn('__("Edit")', page)
+		records = (PACKAGE / "distributor_records.py").read_text()
+		self.assertIn("fill_assignments", records)
+		self.assertIn("The assignment was not saved", records)
 
 
 if __name__ == "__main__":

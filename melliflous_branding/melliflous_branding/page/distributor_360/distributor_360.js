@@ -26,7 +26,8 @@
 	const PAGE_STYLE = `
 /* Distributor 360. Light desk theme, cards stack on a phone. */
 .melliflous-quick.melliflous-360 {
-	max-width: 76rem;
+	max-width: min(76rem, 100%);
+	overflow-x: hidden;
 	color: #1c1917;
 }
 .melliflous-360 .toolbar {
@@ -475,6 +476,7 @@
 	align-items: flex-end;
 	margin-top: 12px;
 }
+.melliflous-360 .mis-filters[hidden] { display: none; }
 .melliflous-360 .mis-filters .filter-slot {
 	min-width: 10rem;
 }
@@ -692,7 +694,7 @@
 .melliflous-360 .d360-stat.is-grey { border-top: 4px solid #78716c; }
 .melliflous-360 .d360-banner { border-radius: 12px; padding: 10px 12px; font-weight: 700; }
 .melliflous-360 .d360-banner.is-red { background: #fef2f2; color: #991b1b; }
-.melliflous-360 .d360-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; margin: 8px 0 12px; -webkit-overflow-scrolling: touch; }
+.melliflous-360 .d360-tabs { display: flex; gap: 8px; overflow-x: auto; max-width: 100%; padding-bottom: 8px; margin: 8px 0 12px; -webkit-overflow-scrolling: touch; }
 .melliflous-360 .d360-tab { flex: 0 0 auto; min-height: 44px; border-radius: 999px; border: 1px solid var(--border-color, #ead9c8); background: var(--card-bg, #fff); color: var(--text-color, #1c1917); padding: 0 14px; font-weight: 700; }
 .melliflous-360 .d360-tab.is-on { background: var(--melliflous-red, #c8102e); color: #fff; border-color: transparent; }
 .melliflous-360 .d360-head { display: flex; align-items: center; gap: 10px; }
@@ -724,6 +726,10 @@
 .melliflous-360 .d360-rating.is-green { color: #15803d; }
 .melliflous-360 .d360-rating.is-amber { color: #d97706; }
 .melliflous-360 .d360-rating.is-red { color: #c8102e; }
+.melliflous-360 .d360-details { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid #ead9c8; border-radius: 16px; background: #fff; }
+.melliflous-360 .d360-details h2 { margin: 0; font-size: 1rem; }
+.melliflous-360 .d360-details p { margin: 0; overflow-wrap: anywhere; }
+.melliflous-360 .d360-target-line { margin: 6px 0 0; font-weight: 650; }
 @media (max-width: 720px) {
 	.melliflous-360 .d360-strip, .melliflous-360 .d360-age, .melliflous-360 .d360-cards { grid-template-columns: 1fr; }
 	.melliflous-360 .d360-stat-value { font-size: 1.8rem; }
@@ -970,7 +976,7 @@
 		filterBar.hidden = true;
 		const activityRow = el("div", "btn-row");
 		const activityButtons = {};
-		["All", "Active", "Inactive"].forEach((label) => {
+		["All", "Active", "Inactive", "No account manager"].forEach((label) => {
 			const button = pill(__(label), "ghost", () => {
 				filters.activity = label;
 				paintActivity();
@@ -1724,6 +1730,7 @@
 			const overview = el("div", "d360-overview");
 			body.appendChild(home);
 			body.appendChild(overview);
+			if (data.details) body.insertBefore(detailsSection(data), home);
 			paintDistributorHome(home, overview, data);
 			const currency = data.currency || "";
 			const signals = data.signals || {};
@@ -1858,6 +1865,28 @@
 				panel.appendChild(pill(__(action[0]), "target d360-primary", () => runHomeAction(action[1], data, payload)));
 			}
 			if (area === "targets") panel.appendChild(targetBlock(payload, data));
+			if (area === "targets") {
+				(payload.targets || []).forEach((row) => {
+					const card = el("article", "d360-card");
+					card.appendChild(el("strong", "", row.title || row.name || ""));
+					card.appendChild(el("p", "d360-target-line", __("{0} of {1} · {2}% achieved", [
+						moneyText(row.achieved, data.currency),
+						moneyText(row.target_amount, data.currency),
+						String(row.achievement_pct == null ? 0 : row.achievement_pct),
+					])));
+					if (canSetTargets()) {
+						card.appendChild(pill(__("Edit"), "ghost", () => openSetTarget({
+							customer: data.customer,
+							company: data.company,
+							target: row.target_amount,
+							target_source: row.status,
+							target_month: row.from_date,
+						})));
+					}
+					panel.appendChild(card);
+				});
+				return;
+			}
 			if (area === "ledger") panel.appendChild(ageingBlocks(payload.ageing || {}));
 			if (area === "scorecard") {
 				panel.appendChild(scoreBlock(payload.scorecard || {}));
@@ -1903,14 +1932,8 @@
 				openList("Customer Primary Target", { customer, company, period_type: "Monthly", from_date: monthStart() });
 			} else if (index === 1) {
 				openList("Sales Invoice", { customer, company, docstatus: 1, posting_date: ["Between", month] });
-			} else if (index === 2) {
-				if (window.melliflousOpenReport) window.melliflousOpenReport("Accounts Receivable");
-				else {
-					frappe.route_options = { company, customer, report_date: todayText() };
-					frappe.set_route("query-report", "Accounts Receivable");
-				}
-			} else if (index === 3) {
-				openList("Sales Invoice", { customer, company, docstatus: 1, outstanding_amount: [">", 0], due_date: ["<", todayText()] });
+			} else if (index === 2 || index === 3) {
+				openDistributorLedger(data, index === 3);
 			} else if (index === 4 || index === 5) {
 				openForm("Customer", customer);
 			} else if (index === 6) {
@@ -1953,10 +1976,65 @@
 			return card;
 		}
 
+		function openDistributorLedger(data, overdueOnly) {
+			const customer = data && data.customer;
+			const company = (data && data.company) || selectedCompany();
+			if (!customer) return;
+			homeMemory("tab", "ledger");
+			const home = body.querySelector(".d360-home");
+			const ledgerTab = home && home.querySelector('.d360-tab[data-area="ledger"]');
+			if (ledgerTab) ledgerTab.click();
+			const list = el("section", "d360-details");
+			list.appendChild(el("h2", "", overdueOnly ? __("Overdue invoices") : __("Outstanding invoices")));
+			frappe.call({
+				method: "frappe.client.get_list",
+				args: {
+					doctype: "Sales Invoice",
+					fields: ["name", "posting_date", "outstanding_amount", "due_date"],
+					filters: overdueOnly
+						? { customer: customer, company: company, docstatus: 1, outstanding_amount: [">", 0], due_date: ["<", todayText()] }
+						: { customer: customer, company: company, docstatus: 1, outstanding_amount: [">", 0] },
+					limit_page_length: 50,
+				},
+				callback(response) {
+					const rows = (response && response.message) || [];
+					if (!rows.length) list.appendChild(el("p", "", __("No outstanding invoices for this distributor.")));
+					rows.forEach((row) => {
+						const button = el("button", "d360-card-title", row.name + " · " + moneyText(row.outstanding_amount, data.currency));
+						button.type = "button";
+						button.addEventListener("click", () => openForm("Sales Invoice", row.name));
+						list.appendChild(button);
+					});
+				},
+			});
+			body.insertBefore(list, body.firstChild);
+		}
+
+		function detailsSection(data) {
+			const details = data.details || {};
+			const box = el("section", "d360-details");
+			box.appendChild(el("h2", "", __("Distributor details")));
+			(details.addresses || []).forEach((row) => {
+				box.appendChild(el("p", "", (row.kind || __("Address")) + ": " + (row.text || "")));
+			});
+			if (!(details.addresses || []).length) box.appendChild(el("p", "", __("No address on file.")));
+			(details.contacts || []).forEach((row) => {
+				box.appendChild(el("p", "", [row.name, row.mobile, row.email].filter(Boolean).join(" · ")));
+			});
+			if (!(details.contacts || []).length) box.appendChild(el("p", "", __("No contact on file.")));
+			box.appendChild(el("p", "", __("Vans") + ": " + ((details.vans || []).join(", ") || __("None"))));
+			box.appendChild(el("p", "", __("Beats") + ": " + ((details.beats || []).join(", ") || __("None"))));
+			(details.people || []).forEach((row) => {
+				box.appendChild(el("p", "", (row.role || "") + ": " + (row.name || "")));
+			});
+			if (!(details.people || []).length) box.appendChild(el("p", "", __("No salesperson linked.")));
+			return box;
+		}
+
 		function targetBlock(payload, data) {
 			const summary = payload.summary || {};
 			const wrap = el("div", "d360-progress");
-			wrap.appendChild(el("p", "", __("{0} of {1} ({2}%)", [moneyText(summary.achieved, data.currency), moneyText(summary.target, data.currency), String(summary.percent || 0)])));
+			wrap.appendChild(el("p", "d360-target-line", __("{0} of {1} · {2}% achieved", [moneyText(summary.achieved, data.currency), moneyText(summary.target, data.currency), String(summary.percent || 0)])));
 			const track = el("div", "d360-track");
 			const fill = el("span", "d360-fill is-" + (summary.target_tone && summary.target_tone !== "neutral" ? summary.target_tone : "grey"));
 			fill.style.width = Math.max(0, Math.min(100, Number(summary.percent) || 0)) + "%";
@@ -2031,8 +2109,12 @@
 				showTasks({ distributor: data.customer });
 				return;
 			}
-			if (kind === "visit" || kind === "complaint" || kind === "statement" || kind === "target") {
-				const doctype = { visit: "Distributor Visit", complaint: "Distributor Complaint", statement: "Distributor Stock Statement", target: "Customer Primary Target" }[kind];
+			if (kind === "target") {
+				openSetTarget({ customer: data.customer, company: data.company, target: (payload.summary || {}).target, target_source: (payload.summary || {}).target_source });
+				return;
+			}
+			if (kind === "visit" || kind === "complaint" || kind === "statement") {
+				const doctype = { visit: "Distributor Visit", complaint: "Distributor Complaint", statement: "Distributor Stock Statement" }[kind];
 				frappe.route_options = { distributor: data.customer, customer: data.customer, company: data.company || "" };
 				frappe.new_doc(doctype);
 				return;
@@ -2097,7 +2179,7 @@
 			people.appendChild(
 				person(
 					__("Salesman"),
-					(profile && (profile.sales_person || profile.salesman)) || "",
+					(profile && ((profile.salesmen && profile.salesmen.length) ? profile.salesmen.join(", ") : (profile.sales_person || profile.salesman))) || "",
 					true,
 					data.can_edit_profile ? () => editProfile(data) : null
 				)
@@ -2709,7 +2791,7 @@
 				Number(data.overdue_amount) > 0
 					? __("Overdue {0}", [moneyText(data.overdue_amount, currency)])
 					: __("Nothing overdue"),
-				() => openList("Sales Invoice", { customer, company: selectedCompany(), docstatus: 1, outstanding_amount: [">", 0] })
+				() => openDistributorLedger(data, false)
 			);
 			grid.appendChild(owing);
 			const due = data.profile && data.profile.next_visit_due;
@@ -4318,7 +4400,7 @@
 						fieldtype: "Date",
 						label: __("Month"),
 						reqd: 1,
-						default: frappe.datetime.month_start(),
+						default: row.target_month || frappe.datetime.month_start(),
 					},
 					{
 						fieldname: "note",

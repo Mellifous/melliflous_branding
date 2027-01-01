@@ -47,6 +47,7 @@ from melliflous_branding.distributors import (
 	prepare_profile_values,
 	profile_changes,
 	profile_save_payload,
+	fill_assignments,
 	received_by_item,
 	recommended_monthly_target,
 	statement_period,
@@ -1062,8 +1063,12 @@ def save_distributor_profile(customer, company=None, values=None):
 	refuse_company(company, user)
 	if current and not person["all"] and not has_floor_role(person["roles"]) and clean_text(current.get("company")) not in set(person["companies"]):
 		frappe.throw(_("You cannot edit this distributor."), frappe.PermissionError)
+	customer_row, sales_team = _customer_assignments(customer)
+	baseline = fill_assignments(current or {"customer": customer, "company": company}, customer_row, sales_team)
+	if current:
+		baseline["name"] = current.get("name")
 	try:
-		cleaned = profile_changes(current, values, customer, company, getdate(frappe.utils.today()))
+		cleaned = profile_changes(baseline, values, customer, company, getdate(frappe.utils.today()))
 	except DistributorError as exc:
 		_throw(exc)
 	refuse_company(cleaned.get("company"), user)
@@ -1104,6 +1109,16 @@ def save_distributor_profile(customer, company=None, values=None):
 		for field in writable:
 			doc.set(field, cleaned.get(field))
 		doc.insert(ignore_permissions=True)
+	stored = frappe.db.get_value(
+		"Distributor Profile",
+		doc.name,
+		["account_manager", "sales_person", "salesman"],
+		as_dict=True,
+	) or {}
+	for field in ("account_manager", "sales_person", "salesman"):
+		wanted = clean_text(cleaned.get(field))
+		if wanted and clean_text(stored.get(field)) != wanted:
+			frappe.throw(_("The assignment was not saved. Try again."))
 	return profile_save_payload(doc)
 
 
@@ -1123,6 +1138,9 @@ def dashboard(customer, company=None, growth_pct=None, history_preset=None):
 	person = company_viewer()
 	if profile and not person["all"] and not has_floor_role(person["roles"]) and clean_text(profile.get("company")) not in set(person["companies"]):
 		profile = None
+	customer_row, sales_team = _customer_assignments(customer)
+	if profile or customer_row:
+		profile = fill_assignments(profile or {"customer": customer}, customer_row, sales_team)
 	if not is_manager(viewer) and not can_see_profile(viewer, profile):
 		frappe.throw(_("This distributor is not assigned to you."), frappe.PermissionError)
 	company = clean_text(company) or (profile or {}).get("company") or frappe.defaults.get_user_default("company")
@@ -1137,6 +1155,7 @@ def dashboard(customer, company=None, growth_pct=None, history_preset=None):
 		window = history_window(history_preset, today, fiscal_start_month())
 		built["history"] = build_history(_history_facts(customer, company, window), today, window["preset"], fiscal_start_month())
 		built["can_edit_profile"] = can_edit_distributor_profile(person["user"], person["email"], person["roles"])
+		built["details"] = _distributor_details(customer, company, profile)
 		_quietly("Distributor pipeline", lambda: built.update(_profile_dispatch(customer, company, person["user"])))
 		built.setdefault("order_timeline", [])
 		built.setdefault("dispatch_sources", [])
@@ -1388,7 +1407,12 @@ def _visible_profiles(company):
 	homes = {name: clean_text((details.get(name) or {}).get("custom_company")) for name in known}
 	labels = {name: clean_text((details.get(name) or {}).get("customer_name")) for name in known}
 	rows = profiles_for_board(profiles, homes, labels, linked, company)
-	return [frappe._dict(row) for row in rows]
+	filled = []
+	for row in rows:
+		customer = clean_text(row.get("customer") or row.get("name"))
+		customer_row, sales_team = _customer_assignments(customer)
+		filled.append(frappe._dict(fill_assignments(row, customer_row, sales_team)))
+	return filled
 
 
 def _company_distributor_customers(company) -> set:
@@ -1422,6 +1446,120 @@ def _company_distributor_customers(company) -> set:
 			if clean_text(name):
 				found.add(clean_text(name))
 	return found
+
+
+def _customer_assignments(customer):
+	"""Customer account manager and Sales Team, used when the profile is missing or blank."""
+	customer = clean_text(customer)
+	row = {}
+	team = []
+	if customer and frappe.db.table_exists("Customer"):
+		fields = ["name"]
+		if frappe.db.has_column("Customer", "account_manager"):
+			fields.append("account_manager")
+		row = frappe.db.get_value("Customer", customer, fields, as_dict=True) or {}
+	if customer and frappe.db.table_exists("Sales Team"):
+		team = frappe.get_all(
+			"Sales Team",
+			filters={"parent": customer, "parenttype": "Customer"},
+			pluck="sales_person",
+			limit_page_length=50,
+		) or []
+	return row, team
+
+
+def _distributor_details(customer, company, profile) -> dict:
+	"""Read-only card: addresses, contacts, vans, beats, and every linked person."""
+	profile = profile or {}
+	customer_row, sales_team = _customer_assignments(customer)
+	filled = fill_assignments(profile, customer_row, sales_team)
+	addresses = []
+	if frappe.db.table_exists("Customer"):
+		primary = frappe.db.get_value("Customer", customer, ["customer_primary_address", "primary_address"], as_dict=True) or {}
+		for key in ("primary_address", "customer_primary_address"):
+			text = clean_text(primary.get(key))
+			if text and text not in [item.get("text") for item in addresses]:
+				addresses.append({"kind": "Primary", "text": text})
+	if frappe.db.table_exists("Dynamic Link") and frappe.db.table_exists("Address"):
+		links = frappe.get_all(
+			"Dynamic Link",
+			filters={"link_doctype": "Customer", "link_name": customer, "parenttype": "Address"},
+			pluck="parent",
+			limit_page_length=20,
+		) or []
+		for name in links:
+			address = frappe.db.get_value(
+				"Address",
+				name,
+				["address_type", "address_line1", "address_line2", "city", "state", "pincode", "is_primary_address", "is_shipping_address"],
+				as_dict=True,
+			) or {}
+			text = ", ".join(
+				clean_text(address.get(key))
+				for key in ("address_line1", "address_line2", "city", "state", "pincode")
+				if clean_text(address.get(key))
+			)
+			kind = clean_text(address.get("address_type")) or "Address"
+			if address.get("is_primary_address"):
+				kind = "Billing"
+			elif address.get("is_shipping_address"):
+				kind = "Shipping"
+			if text:
+				addresses.append({"kind": kind, "text": text, "name": name})
+	contacts = []
+	if frappe.db.table_exists("Customer"):
+		contact = frappe.db.get_value("Customer", customer, ["mobile_no", "email_id", "customer_primary_contact"], as_dict=True) or {}
+		if clean_text(contact.get("mobile_no")) or clean_text(contact.get("email_id")):
+			contacts.append({"name": clean_text(contact.get("customer_primary_contact")), "mobile": clean_text(contact.get("mobile_no")), "email": clean_text(contact.get("email_id"))})
+	if frappe.db.table_exists("Dynamic Link") and frappe.db.table_exists("Contact"):
+		links = frappe.get_all(
+			"Dynamic Link",
+			filters={"link_doctype": "Customer", "link_name": customer, "parenttype": "Contact"},
+			pluck="parent",
+			limit_page_length=20,
+		) or []
+		for name in links:
+			row = frappe.db.get_value("Contact", name, ["first_name", "last_name", "mobile_no", "email_id", "phone"], as_dict=True) or {}
+			contacts.append(
+				{
+					"name": " ".join(part for part in (clean_text(row.get("first_name")), clean_text(row.get("last_name"))) if part) or name,
+					"mobile": clean_text(row.get("mobile_no")) or clean_text(row.get("phone")),
+					"email": clean_text(row.get("email_id")),
+				}
+			)
+	vans = []
+	beats = []
+	if frappe.db.table_exists("Van Beat"):
+		beat_rows = frappe.get_all(
+			"Van Beat",
+			filters={"distributor": customer} if frappe.db.has_column("Van Beat", "distributor") else {},
+			fields=["name", "beat_name", "van"] if frappe.db.has_column("Van Beat", "beat_name") else ["name"],
+			limit_page_length=50,
+		) or []
+		for row in beat_rows:
+			beats.append(clean_text(row.get("beat_name")) or row.get("name"))
+			van = clean_text(row.get("van"))
+			if van and van not in vans:
+				vans.append(van)
+	people = []
+	for label, value in (
+		("Account manager", filled.get("account_manager")),
+		("Sales Person", filled.get("sales_person")),
+		("Salesman", filled.get("salesman")),
+	):
+		if clean_text(value):
+			people.append({"role": label, "name": clean_text(value)})
+	for name in sales_team:
+		if clean_text(name):
+			people.append({"role": "Sales Team", "name": clean_text(name)})
+	return {
+		"addresses": addresses,
+		"contacts": contacts,
+		"vans": vans,
+		"beats": beats,
+		"people": people,
+		"salesmen": filled.get("salesmen") or [],
+	}
 
 
 def _customer_details(customers) -> dict:
